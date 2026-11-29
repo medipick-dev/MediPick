@@ -72,12 +72,25 @@ public class HospitalService {
         List<Criteria> filters = new ArrayList<>();
         if (!name.isBlank()) {
             Criteria field = Criteria.where("name");
-            filters.add(exactName ? field.is(name) : field.regex(Pattern.quote(name), "i"));
+            if (exactName) filters.add(field.is(name));
+            else {
+                String pattern = namePattern(name);
+                if (!pattern.isEmpty()) filters.add(field.regex(pattern, "i"));
+            }
         }
         if (!region.isBlank()) {
             for (String token : region.split("\\s+")) filters.add(Criteria.where("address").regex(regionPattern(token), "i"));
         }
         return filters;
+    }
+
+    private String namePattern(String name) {
+        StringBuilder pattern = new StringBuilder();
+        name.codePoints().filter(ch -> !Character.isWhitespace(ch) && !Character.isSpaceChar(ch)).forEach(ch -> {
+            if (!pattern.isEmpty()) pattern.append("[\\s\\p{Z}]*");
+            pattern.append(Pattern.quote(new String(Character.toChars(ch))));
+        });
+        return pattern.toString();
     }
 
     private String regionPattern(String token) {

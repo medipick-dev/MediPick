@@ -154,7 +154,7 @@ PATCH `/api/auth/email`은 `{email,emailVerificationToken}`을 받고 새 주소
 
 ## 병원·상담
 
-검색 파라미터는 `query`, `region`, `department`, `exactName`입니다. 기본 병원명 검색은 부분 일치이며, `exactName=true`이면 입력한 병원명 전체가 대소문자까지 일치하는 자료를 조회합니다. 응답은 `{items,source,message?,fetchedAt?}`이며 `hospitals`의 활성 자료 중 `hospitalRegistrations.status=ACTIVE`인 병원만 이름·ID 순서로 최대 30건 반환합니다. `department`는 병원이 등록한 활성 의료진의 운영 진료과를 검색합니다. 검색 요청은 기본 공공 API를 호출하지 않으며 저장된 자료의 `source`는 `CACHE`입니다. 등록 병원이 없으면 빈 목록을 반환하며 미등록 병원이나 시연 병원으로 대체하지 않습니다. AI 추천 후보도 같은 등록 조건을 적용합니다.
+검색 파라미터는 `query`, `region`, `department`, `exactName`입니다. 기본 병원명 검색은 검색어와 저장된 이름의 공백·영문 대소문자를 무시하는 부분 일치입니다. 일반 공백·연속 공백·탭·유니코드 구분 공백을 허용하며 정규식 특수문자는 문자 그대로 검색합니다. `exactName=true`이면 기존처럼 입력한 병원명 전체가 공백·대소문자까지 일치하는 자료를 조회합니다. 응답은 `{items,source,message?,fetchedAt?}`이며 `hospitals`의 활성 자료 중 `hospitalRegistrations.status=ACTIVE`인 병원만 이름·ID 순서로 최대 30건 반환합니다. `department`는 병원이 등록한 활성 의료진의 운영 진료과를 검색합니다. 검색 요청은 기본 공공 API를 호출하지 않으며 저장된 자료의 `source`는 `CACHE`입니다. 등록 병원이 없으면 빈 목록을 반환하며 미등록 병원이나 시연 병원으로 대체하지 않습니다. AI 추천 후보도 같은 등록 조건을 적용합니다.
 
 상세는 현재 기본 카탈로그에 저장된 병원의 최신 기본 필드와 상세 캐시를 합칩니다. 상세 3종(진료과·특수진료·전문병원 지정)은 기존처럼 필요할 때 조회하고 완전한 결과를 1시간 캐시합니다. 이때 성공한 외부 상세 조회는 `LIVE`, 저장된 상세 재사용은 `CACHE`이며, 근거마다 출처·조회 시점을 포함합니다. 기본 카탈로그에 없는 ID는 404, 비활성화된 병원은 410입니다. 명시된 샘플 병원 상세는 `SAMPLE`을 유지합니다. 의료진은 `isVirtual:true`인 저장된 가상 자료입니다.
 

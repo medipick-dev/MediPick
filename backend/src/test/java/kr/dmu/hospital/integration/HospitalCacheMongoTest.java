@@ -29,6 +29,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.hamcrest.Matchers.containsInAnyOrder;
 import static org.mockito.Mockito.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -86,23 +87,33 @@ class HospitalCacheMongoTest {
     }
 
     @Test
-    void exactNameUsesTheFullCatalogNameAndStillAppliesRegionAndDepartment() throws Exception {
+    void ordinarySearchIgnoresWhitespaceInBothNamesWhileExactSearchKeepsCatalogSpellingAndFilters() throws Exception {
         String name = "서울대학교병원";
+        String storedWithSpaces = "서울\u00a0대학\u3000교  병원";
         String address = "서울특별시 종로구";
         insert(basic("main", name, address, "05"));
+        insert(basic("spaced", storedWithSpaces, address, "05"));
         insert(basic("branch", name + " 분원", address, "05"));
         insert(basic("other-region", name, "경기도 성남시", "05"));
         insert(basic("other-department", name, address, "01"));
         insert(basic("retired", name, address, "05").append("active", false));
         insert(basic("other-provider", name, address, "05").append("provider", "OTHER"));
+        mongo.insert(basic("unregistered", name, address, "05"), HospitalCatalog.COLLECTION);
 
         var mvc = MockMvcBuilders.standaloneSetup(new HospitalController(service)).build();
-        mvc.perform(get("/api/hospitals").param("query", name).param("region", "서울특별시").param("department", "05"))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.items.length()").value(2));
+        for (String query : List.of(name, "서울 대학교 병원", "  서울\u00a0대\t학\u3000교   병원  ", "서울 대학교 병")) {
+            mvc.perform(get("/api/hospitals").param("query", query).param("region", "서울특별시").param("department", "05"))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.items[*].id", containsInAnyOrder(id("main"), id("spaced"), id("branch"))));
+        }
         mvc.perform(get("/api/hospitals").param("query", name).param("region", "서울특별시").param("department", "05")
                         .param("exactName", "true"))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.source").value("CACHE"))
                 .andExpect(jsonPath("$.items.length()").value(1)).andExpect(jsonPath("$.items[0].id").value(id("main")));
+        mvc.perform(get("/api/hospitals").param("query", storedWithSpaces).param("region", "서울특별시").param("department", "05")
+                        .param("exactName", "true"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.items.length()").value(1)).andExpect(jsonPath("$.items[0].id").value(id("spaced")));
+        mvc.perform(get("/api/hospitals").param("query", "서울 대학교 병원").param("exactName", "true"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.items.length()").value(0));
         assertEquals(0, mongo.getCollection("hospitalDetails").countDocuments());
         verifyNoInteractions(hira);
     }
@@ -178,9 +189,9 @@ class HospitalCacheMongoTest {
         service.search("이전", "서울", "01");
         mongo.updateFirst(Query.query(Criteria.where("_id").is(id("edited"))),
                 new Update().set("name", "[새] 병원").set("address", "수원 영통"), HospitalCatalog.COLLECTION);
-        List<?> items = (List<?>) service.search("[새]", "수원 영통", "01").get("items");
+        List<?> items = (List<?>) service.search("[ 새 ]병원", "수원 영통", "01").get("items");
         assertEquals(1, items.size());
-        assertTrue(((List<?>) service.search(".*", "", "").get("items")).isEmpty());
+        assertTrue(((List<?>) service.search(". *", "", "").get("items")).isEmpty());
         verifyNoInteractions(hira);
     }
 

@@ -68,8 +68,40 @@ function HospitalWithdrawal({onWithdrawn}:{onWithdrawn:(result:DeleteMemberResul
 
 function DoctorsPanel({doctors,departments,refresh,notify}:{doctors:Doctor[];departments:Department[];refresh:Refresh;notify:(message:string)=>void}){
   const [editing,setEditing]=useState<Doctor|null|undefined>();
-  return <section className="panel hospital-section"><div className="section-heading"><div><h2>등록한 의료진 <span className="count-pill">{doctors.length}</span></h2><p>의료진의 진료과와 전문 분야를 설정하세요.</p></div><button className="button primary small" onClick={()=>setEditing(null)}><Plus size={17}/>의료진 등록</button></div>
-    {doctors.length?<div className="managed-doctors">{doctors.map(doctor=><article className="managed-doctor" key={doctor.id}><div className="managed-doctor-icon"><Stethoscope size={27}/></div><div><span className={`status-badge ${doctor.active===false?'canceled':''}`}>{doctor.active===false?'예약 중지':'진료 중'}</span><h3>{doctor.name}</h3><p>{departments.find(d=>d.code===doctor.departmentCode)?.name||doctor.departmentCode}</p><small>{doctor.specialty||'전문 분야 미등록'}</small></div><button className="button outline small" onClick={()=>setEditing(doctor)}>수정</button></article>)}</div>:<div className="empty-inline"><Stethoscope size={35}/><h3>첫 의료진을 등록해 주세요</h3><p>의료진을 등록한 다음 진료 일정과 예약 정원을 설정할 수 있어요.</p></div>}
+  const [departmentCode,setDepartmentCode]=useState('');
+  const [nameSearch,setNameSearch]=useState('');
+  const departmentNames=new Map([...DEPARTMENTS,...departments].map(department=>[department.code,department.name]));
+  const departmentCodes=[...new Set(doctors.map(doctor=>doctor.departmentCode))];
+  if(departmentCode&&!departmentCodes.includes(departmentCode))departmentCodes.push(departmentCode);
+  departmentCodes.sort();
+  const search=nameSearch.trim().toLowerCase();
+  const filtered=!!departmentCode||!!search;
+  const visibleDoctors=doctors.filter(doctor=>
+    (!departmentCode||doctor.departmentCode===departmentCode)&&doctor.name.toLowerCase().includes(search)
+  );
+  function clearFilters(){setDepartmentCode('');setNameSearch('');}
+  return <section className="panel hospital-section">
+    <div className="section-heading"><div><h2>등록한 의료진 <span className="count-pill">{doctors.length}</span></h2><p>의료진의 진료과와 전문 분야를 설정하세요.</p></div><button className="button primary small" onClick={()=>setEditing(null)}><Plus size={17}/>의료진 등록</button></div>
+    <div className="hospital-filters">
+      <label className="field">진료과
+        <select value={departmentCode} onChange={event=>setDepartmentCode(event.target.value)}>
+          <option value="">전체 진료과</option>
+          {departmentCodes.map(code=><option key={code} value={code}>{departmentNames.get(code)||code}</option>)}
+        </select>
+      </label>
+      <div className="hospital-filter-end">
+        <label className="field">의료진 이름
+          <input type="search" autoComplete="off" value={nameSearch} onChange={event=>setNameSearch(event.target.value)} placeholder="이름으로 검색"/>
+        </label>
+        <button type="button" className="button secondary small" onClick={clearFilters} disabled={!departmentCode&&!nameSearch}>초기화</button>
+      </div>
+    </div>
+    {filtered&&<p className="managed-doctor-result" role="status">검색 결과 {visibleDoctors.length}명</p>}
+    {visibleDoctors.length?<div className="managed-doctors">{visibleDoctors.map(doctor=><article className="managed-doctor" key={doctor.id}>
+      <div className="managed-doctor-icon"><Stethoscope size={27}/></div>
+      <div><span className={`status-badge ${doctor.active===false?'canceled':''}`}>{doctor.active===false?'예약 중지':'진료 중'}</span><h3>{doctor.name}</h3><p>{departmentNames.get(doctor.departmentCode)||doctor.departmentCode}</p><small>{doctor.specialty||'전문 분야 미등록'}</small></div>
+      <button className="button outline small" onClick={()=>setEditing(doctor)}>수정</button>
+    </article>)}</div>:doctors.length?<div className="empty-inline"><Stethoscope size={35}/><h3>조건에 맞는 의료진이 없어요</h3><p>진료과나 이름을 바꿔서 검색해 주세요.</p></div>:<div className="empty-inline"><Stethoscope size={35}/><h3>첫 의료진을 등록해 주세요</h3><p>의료진을 등록한 다음 진료 일정과 예약 정원을 설정할 수 있어요.</p></div>}
     {editing!==undefined&&<DoctorEditor doctor={editing} departments={departments} close={()=>setEditing(undefined)} saved={()=>{setEditing(undefined);refresh();notify(editing?'의료진 정보를 수정했어요.':'의료진을 등록했어요.');}} deleted={()=>{setEditing(undefined);refresh();notify('의료진을 삭제했어요.');}}/>}
   </section>;
 }
@@ -111,7 +143,7 @@ function SchedulePanel({userId,doctors,refresh,notify}:{userId:string;doctors:Do
   const doctor=doctors.find(d=>d.id===doctorId);
   const slots=useQuery({queryKey:['hospital-manage',userId,'slots',doctorId,date],queryFn:()=>api<{items:Slot[]}>(base+'/slots?'+queryString({doctorId,date})),enabled:!!doctorId&&!!date});
   return <section className="panel hospital-section"><div className="section-heading"><div><h2>진료 일정과 정원</h2><p>예약 가능한 시간을 만들고 시간대별 정원을 관리하세요.</p></div><button className="button primary small" disabled={!doctor||doctor.active===false||!date} onClick={()=>setGenerate(true)}><Plus size={17}/>시간표 등록</button></div>
-    <div className="hospital-schedule-filters"><label className="field">의료진<select value={doctorId} onChange={e=>setDoctor(e.target.value)}><option value="">의료진 선택</option>{doctors.map(d=><option value={d.id} key={d.id}>{d.name}{d.active===false?' (예약 중지)':''}</option>)}</select></label><label className="field">날짜<input type="date" value={date} min={today()} max={today(365)} onChange={e=>{if(e.target.value&&e.target.validity.valid)setDate(e.target.value);}}/></label></div>
+    <div className="hospital-filters"><label className="field">의료진<select value={doctorId} onChange={e=>setDoctor(e.target.value)}><option value="">의료진 선택</option>{doctors.map(d=><option value={d.id} key={d.id}>{d.name}{d.active===false?' (예약 중지)':''}</option>)}</select></label><label className="field">날짜<input type="date" value={date} min={today()} max={today(365)} onChange={e=>{if(e.target.value&&e.target.validity.valid)setDate(e.target.value);}}/></label></div>
     {!doctor?<div className="empty-inline"><CalendarDays size={35}/><h3>의료진을 먼저 등록해 주세요</h3><p>등록된 의료진을 선택하면 일정을 설정할 수 있어요.</p></div>:slots.isLoading?<Loading/>:slots.isError?<ErrorNotice error={slots.error} retry={()=>slots.refetch()}/>:<>
       <div className="admin-slots">{slots.data?.items.map(slot=><button key={slot.id} className={`admin-slot ${slot.closed?'closed':slot.remaining<=0?'full':''}`} onClick={()=>setEditing(slot)}><span>{timeLabel(slot.startAt)}</span><strong>{slot.closed?'휴진':`${slot.reservedCount} / ${slot.capacity}`}</strong><small>{slot.closed?'예약 불가':`잔여 ${slot.remaining}명`}</small><Settings2 size={15}/></button>)}</div>
       {!slots.data?.items.length&&<div className="empty-inline"><Clock3 size={31}/><h3>등록된 진료 일정이 없어요</h3><p>선택한 날짜의 시간표를 등록해 주세요.</p></div>}
@@ -145,7 +177,7 @@ function ReservationsPanel({userId,doctors,refresh,notify}:{userId:string;doctor
   function confirmCompletion(){if(!completing||complete.isPending||completeInFlight.current)return;completeInFlight.current=true;complete.mutate({reservation:completing,key:completeKey});}
   const statusLabels={RESERVED:'예약 중',COMPLETED:'진료 완료',CANCELED:'취소 완료'};
   const items=reservations.data?.items||[];
-  return <section className="panel hospital-section"><div className="section-heading"><div><h2>병원 예약 관리</h2><p>우리 병원으로 들어온 예약만 표시돼요.</p></div><span className="count-pill">{items.length}건</span></div><div className="hospital-schedule-filters"><label className="field">예약 상태<select value={status} onChange={e=>setStatus(e.target.value)}><option value="RESERVED">예약 중</option><option value="COMPLETED">완료 내역</option><option value="CANCELED">취소 내역</option><option value="">전체</option></select></label><label className="field">예약 날짜<input type="date" value={date} onChange={e=>setDate(e.target.value)}/></label><button className="button secondary small" disabled={!date} onClick={()=>setDate('')}>전체 날짜</button></div>
+  return <section className="panel hospital-section"><div className="section-heading"><div><h2>병원 예약 관리</h2><p>우리 병원으로 들어온 예약만 표시돼요.</p></div><span className="count-pill">{items.length}건</span></div><div className="hospital-filters"><label className="field">예약 상태<select value={status} onChange={e=>setStatus(e.target.value)}><option value="RESERVED">예약 중</option><option value="COMPLETED">완료 내역</option><option value="CANCELED">취소 내역</option><option value="">전체</option></select></label><div className="hospital-filter-end"><label className="field">예약 날짜<input type="date" value={date} onChange={e=>setDate(e.target.value)}/></label><button className="button secondary small" disabled={!date} onClick={()=>setDate('')}>전체 날짜</button></div></div>
     {reservations.isLoading?<Loading/>:reservations.isError?<ErrorNotice error={reservations.error} retry={()=>reservations.refetch()}/>:items.length?<div className="managed-reservations">{items.map(reservation=>{
       const editable=reservation.status==='RESERVED'&&Date.parse(reservation.startAt)>Date.now();
       return <article className="managed-reservation" key={reservation.id}><div className="managed-reservation-time"><CalendarCheck2 size={22}/><strong>{dateLabel(reservation.startAt)}</strong><span>{timeLabel(reservation.startAt)}</span></div><div className="managed-reservation-detail"><span className={`status-badge ${reservation.status==='CANCELED'?'canceled':reservation.status==='COMPLETED'?'completed':''}`}>{statusLabels[reservation.status]}</span><h3>{reservation.patientName||'예약자'}</h3><p>{reservation.patientPhone?formatPhone(reservation.patientPhone):'연락처 미등록'}</p><p>{reservation.departmentName} · {reservation.doctorName}</p>{reservation.status==='COMPLETED'&&reservation.completedAt&&<p className="reservation-completed-time">완료 처리 · {dateLabel(reservation.completedAt)} {timeLabel(reservation.completedAt)}</p>}<small>예약 번호 {reservation.id.slice(0,8).toUpperCase()}</small></div>
