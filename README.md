@@ -77,16 +77,20 @@
 화면은 React SPA가 구성하고 Spring Boot는 API 데이터를 JSON으로 반환합니다. `/hospitals/{병원 ID}`는 화면 주소이고 `/api/hospitals/{병원 ID}`는 병원 데이터를 읽는 API 주소입니다. 화면 주소를 직접 열거나 새로고침하면 Vercel이 `index.html`을 제공하고 React가 해당 경로를 표시합니다. API 요청은 내장 Tomcat과 서블릿 필터를 거쳐 `DispatcherServlet`이 매핑된 컨트롤러를 호출합니다.
 
 ```mermaid
-flowchart TD
-    Request["HTTP API 요청"] --> Tomcat["내장 Tomcat"]
-    Tomcat --> Cors["CORS 필터"]
-    Cors --> Filters["저장 구조 점검 · Spring Security · JWT 필터"]
-    Filters --> Dispatcher["DispatcherServlet / HandlerAdapter"]
-    Dispatcher --> Aspect["컨트롤러 AOP 프록시"]
-    Aspect --> Controller["RestController → Service"]
-    Controller --> Converter["반환값 → HttpMessageConverter"]
-    Converter --> Response["JSON HTTP 응답"]
-    Response --> View["React 화면 갱신"]
+flowchart TB
+    subgraph request["1. 요청 수신과 컨트롤러 매핑"]
+        direction LR
+        Request["HTTP API 요청"] --> Tomcat["내장 Tomcat"] --> Cors["CORS 필터"]
+        Cors --> Filters["저장 구조 점검<br/>Spring Security · JWT 필터"]
+        Filters --> Dispatcher["DispatcherServlet<br/>HandlerAdapter"]
+    end
+    subgraph response["2. 컨트롤러 실행과 응답"]
+        direction LR
+        Aspect["컨트롤러<br/>AOP 프록시"] --> Controller["RestController<br/>→ Service"]
+        Controller --> Converter["반환값<br/>→ HttpMessageConverter"]
+        Converter --> Response["JSON HTTP 응답"] --> View["React 화면 갱신"]
+    end
+    request --> response
 ```
 
 정상 API 요청의 흐름이며, 필터에서 거절된 요청이나 예외는 해당 단계에서 오류 응답으로 끝납니다. AOP는 컨트롤러 메서드를 감싸는 프록시로 실행되고, 컨트롤러가 반환한 뒤 JSON 변환이 진행됩니다. 서버에서 JSP·Thymeleaf 뷰를 선택하는 `ViewResolver` 단계는 이 API 응답 흐름에 사용하지 않습니다. [상세 구조와 코드 위치](docs/architecture.md#요청-처리-구조)
