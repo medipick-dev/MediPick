@@ -1,0 +1,137 @@
+.medipick-home .vr-stage {
+  gap: clamp(14px, 2.2vh, 24px);
+}
+.vr-ratings {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: clamp(8px, 1vw, 16px);
+}
+.vr-rating-card, .vr-reader {
+  color: #213449;
+  border: 1px solid #e3e5e5;
+  border-radius: clamp(16px, 2vw, 28px);
+  background: #fffdf9;
+  box-shadow: 0 8px 22px -19px #21344985;
+}
+.vr-rating-card {
+  display: grid;
+  grid-template-rows: auto 1fr auto auto;
+  align-content: start;
+  min-width: 0;
+  padding: clamp(14px, 2vw, 30px);
+  text-align: left;
+}
+.vr-rating-card:nth-child(2) { background: #fdf8f4; }
+.vr-card-type {
+  color: #5b6573;
+  font-size: .8rem;
+  font-weight: 650;
+}
+.vr-card-name, .vr-reader-header h3 {
+  overflow-wrap: anywhere;
+  word-break: keep-all;
+  letter-spacing: -.05em;
+  line-height: 1.28;
+}
+.vr-card-name { margin-block: 7px; font-size: clamp(1.1rem, 1.8vw, 1.85rem); }
+.vr-score {
+  display: flex;
+  align-items: baseline;
+  gap: .24em;
+  margin: clamp(14px, 3vh, 30px) 0;
+  line-height: 1;
+  white-space: nowrap;
+}
+.vr-score svg { align-self: center; width: clamp(18px, 2vw, 32px); height: auto; color: #ad701b; fill: #f6ca80; }
+.vr-score strong { font-size: clamp(2.25rem, 4.5vw, 5rem); letter-spacing: -.07em; }
+.vr-score small { color: #657283; font-size: .85rem; font-weight: 600; }
+.vr-card-foot {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding-top: 12px;
+  border-top: 1px solid #dcdedc;
+  color: #4b5f70;
+  font-size: .84rem;
+  font-weight: 650;
+}
+.vr-scene-link, .vr-status-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: .5em;
+  width: fit-content;
+  min-height: 39px;
+  padding: 7px 14px;
+  border: 1px solid #d1d7de;
+  border-radius: 999px;
+  background: #fff;
+  color: #334655;
+  font-size: .86rem;
+  font-weight: 650;
+  text-decoration: none;
+}
+.vr-scene-link:hover, .vr-status-button:hover, .vr-rating-card:hover { border-color: #899bab; }
+.vr-reader { padding: clamp(18px, 2.3vw, 34px); background: #fff; }
+.vr-reader-header, .vr-targets, .vr-library-links { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.vr-reader-header {
+  justify-content: space-between;
+  background: none;
+  border: 0;
+  padding: 0;
+}
+.vr-reader-header h3 { margin: 0; font-size: clamp(1.1rem, 1.8vw, 1.8rem); }
+.vr-targets { margin: 16px 0 0; padding-bottom: 12px; border-bottom: 1px solid #e3e7eb; }
+.vr-targets button {
+  padding: 4px 10px;
+  border: 1px solid transparent;
+  border-radius: 20px;
+  color: #647184;
+  background: #f1f4f7;
+  font-size: .84rem;
+  font-weight: 650;
+}
+.vr-targets button[aria-pressed=true] { background: #e2ecf5; color: #2b4f76; border-color: #a9c0d7; }
+.vr-reader .vr-published { margin: 16px 0 0; padding: 0; }
+.vr-reader .published-review-comment { font-size: clamp(1.1rem, 1.65vw, 1.55rem); line-height: 1.55; letter-spacing: -.035em; }
+.vr-reader .review-like-button { min-width: 46px; }
+.vr-status, .vr-reader .vr-status-button { margin: 15px 0 0; }
+.vr-status { color: #586778; font-size: .9rem; }
+.vr-status button { border: 0; color: #355d85; background: none; text-decoration: underline; }
+@media (prefers-reduced-motion: no-preference) {
+  /* The ticket recedes as two sides of the visit open into separate rating cards. */
+  .medipick-home .ls-ticket {
+    scale: calc(1 - .075 * var(--reviews-reveal, 0));
+    translate: 0 calc(-26px * var(--reviews-reveal, 0));
+  }
+  .vr-rating-card {
+    --fold: calc(1 - var(--reviews-reveal, 1));
+    --side: 1;
+    transform-origin: right bottom;
+    transform: perspective(1100px)
+      translate3d(calc(var(--side) * var(--fold) * 30%), calc(var(--fold) * 54px), 0)
+      rotateX(calc(var(--fold) * 16deg)) rotateY(calc(var(--side) * var(--fold) * -18deg));
+  }
+  .vr-rating-card:nth-child(2) {
+    --fold: calc(1 - var(--second-rating-reveal, 1));
+    --side: -1;
+    transform-origin: left bottom;
+  }
+  /* The selected review becomes readable as the review page turns into view. */
+  .vr-reader {
+    --turn: calc(1 - var(--likes-reveal, 1));
+    transform-origin: right center;
+    transform: perspective(1100px) translateX(calc(var(--turn) * 58px)) rotateY(calc(var(--turn) * -16deg));
+  }
+  .vr-reader .vr-published {
+    opacity: var(--review-text-reveal, 1);
+    translate: 0 calc((1 - var(--review-text-reveal, 1)) * 16px);
+  }
+}
+@media (max-width: 760px) {
+  .vr-reader { padding: 16px; }
+  .vr-card-name { font-size: 1.1rem; }
+  .vr-score { margin: 16px 0; }
+  .vr-library-links { gap: 5px; }
+  .vr-scene-link { padding-inline: 10px; }
+}

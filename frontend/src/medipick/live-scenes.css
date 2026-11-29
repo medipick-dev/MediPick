@@ -9,6 +9,8 @@
 .medipick-home .sc-map-stage { opacity:var(--map-opacity,0); clip-path:var(--map-ui-mask,inset(100%)); mask-image:var(--map-cutout,none); }
 .medipick-home .sc-doctors-stage { opacity:var(--doctors-opacity,0); clip-path:var(--doctors-ui-mask,inset(100%)); mask-image:var(--doctors-cutout,none); }
 .medipick-home .sc-book-stage { opacity:var(--book-opacity,0); clip-path:var(--book-ui-mask,inset(100%)); mask-image:var(--book-cutout,none); }
+.medipick-home .sc-reviews-stage { opacity: var(--reviews-opacity, 0); clip-path: var(--reviews-ui-mask, inset(100%)); }
+.medipick-home .sc-likes-stage { opacity: var(--likes-opacity, 0); clip-path: var(--likes-ui-mask, inset(100%)); }
 .medipick-home .ls-stack {
   position:absolute; left:var(--ls-left); right:var(--ls-right); top:var(--ls-top); bottom:var(--ls-bottom); display:flex; flex-direction:column;
   justify-content:safe center; align-items:stretch; gap:clamp(12px,2vh,22px); overflow-y:auto; scrollbar-width:thin; padding:4px;

@@ -232,7 +232,7 @@ export default function App(){
   </div></header>
     <main id="main-content" tabIndex={-1}>
       {!authReady&&!isHome&&pagePath!=='/auth/social/callback'?<div className="page-wrap"><Loading text="로그인 정보를 확인하고 있어요"/></div>:profilePending&&user?<SocialProfile key={user.id} user={user} onSuccess={completeSocialLogin} onCancel={logout} onExistingLogin={existingAccountLogin}/>:<>
-      {isHome&&<><MedipickHome recommendation={homeScene?viewedRecommendation:undefined} initialScene={homeScene} onBooking={(h,d,draft)=>startBooking(h,d,undefined,draft)} onAccount={()=>go(user?.role==='HOSPITAL'?'/hospital':'/mypage')}/><FeaturedHospitals onBooking={startBooking}/></>}
+      {isHome&&<><MedipickHome user={user} onLogin={()=>setAuthMode('login')} recommendation={homeScene?viewedRecommendation:undefined} initialScene={homeScene} onBooking={(h,d,draft)=>startBooking(h,d,undefined,draft)} onAccount={()=>go(user?.role==='HOSPITAL'?'/hospital':'/mypage')}/><FeaturedHospitals onBooking={startBooking}/></>}
       {isSearchRoute(route)&&<SearchPage key={route} route={route} onBooking={startBooking}/>}
       {chatRoute&&<div hidden={!(pagePath==='/chat')}><ChatPage key={chatRoute} route={chatRoute} onBooking={startBooking} onExplore={showRecommendation}/></div>}
       {pagePath==='/booking'&&(user?.role==='HOSPITAL'?<EmptyPage icon={<Building2/>} title="병원 예약 관리 메뉴를 이용해 주세요" body="병원 계정에서는 소속 병원으로 들어온 예약을 확인하고 관리할 수 있어요." action="우리 병원 관리" onAction={()=>go('/hospital')}/>:booking?<BookingPage selection={booking} onDraft={(department,draft)=>setBooking(previous=>previous && {...previous,department,draft})} user={user} login={()=>setAuthMode('login')} onDone={()=>{setToast(booking.reservation?'예약 일정을 변경했어요.':'예약이 완료되었어요.');queryClient.invalidateQueries({queryKey:['reservations']});go('/reservations');}}/>:<EmptyPage icon={<CalendarDays/>} title="예약할 병원을 먼저 선택해 주세요" body="병원을 검색하거나 AI 상담에서 안내받은 병원의 예약을 시작할 수 있어요." action="병원 찾기" onAction={()=>go('/search')}/>)}
@@ -609,7 +609,8 @@ function BookingPage({selection,onDraft,user,login,onDone}:{selection:BookingSel
 
 function ReservationsPage({user,ready,login,onBooking,notify}:{user:User|null;ready:boolean;login:()=>void;onBooking:(hospital:Hospital,department?:string,reservation?:Reservation)=>void;notify:(message:string)=>void}){
   const queryClient=useQueryClient();
-  const [tab,setTab]=useState<Reservation['status']>('RESERVED');
+  const [tab,setTab]=useState<Reservation['status']>(()=>
+    new URLSearchParams(window.location.search).get('tab')==='completed'?'COMPLETED':'RESERVED');
   const [cancelTarget,setCancelTarget]=useState<Reservation|null>(null);
   const [changeError,setChangeError]=useState('');
   const [changing,setChanging]=useState('');

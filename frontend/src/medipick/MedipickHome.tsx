@@ -8,17 +8,23 @@ import './film.css'
 import ScenePanes from './LiveScenes'
 import FilmVisual from './FilmVisual'
 import { advanceFilmPosition } from './filmMotion'
+import { observeFilmHeight } from './filmLayout'
+import './film-composition.css'
+import './film-split-spacing.css'
+import './film-map-spacing.css'
 
 type FrameStyle = CSSProperties & Record<string, string | number>
 const Scenes = memo(ScenePanes)
 const homeDepartments = ['01', '05', '13', '14', '11', '23'].map(code => ({ code, name: departmentName(code) }))
 const chapters = [
   { id: 'top', pane: '', name: '시작', short: '시작', title: ['내게 맞는 병원,', '여기서 찾아요.'], detail: '' },
-  { id: 'consult', pane: 'chat', name: 'AI 상담', short: '상담', title: ['어디가', '불편하세요?'], detail: '불편한 점과 진료 목적을 이야기해 주세요. 가까운 의원과 전문 진료기관 중 원하는 방향을 함께 찾아요.' },
-  { id: 'reasons', pane: 'reasons', name: '추천 이유', short: '추천 이유', title: ['이 병원을', '살펴보는 이유.'], detail: '내가 찾는 지역과 진료과를 비교해요. 전문 진료기관을 추천받았다면 AI가 참고한 자료도 살펴보세요.' },
-  { id: 'discover', pane: 'map', name: '병원 찾기', short: '지도', title: ['내가 찾던 병원,', '지도 위에.'], detail: '병원을 선택해 주소를 보고, 카카오맵에서 출발지를 정해 경로와 예상 시간을 확인해요.' },
-  { id: 'doctors', pane: 'doctors', name: '의료진 선택', short: '의료진', title: ['누구에게', '진료받을까요?'], detail: '병원이 직접 등록한 의료진과 진료 분야를 살펴보세요.' },
-  { id: 'reserve', pane: 'book', name: '예약', short: '예약', title: ['원하는 시간에,', '진료 약속을.'], detail: '병원이 등록한 진료 일정에서 원하는 시간을 예약해요. 저장한 일정은 내 예약에서 변경하거나 취소할 수 있어요.' },
+  { id: 'consult', pane: 'chat', name: 'AI 상담', short: '상담', title: ['어디가', '불편하세요?'], detail: '평소 쓰는 말로 증상을 알려주세요.\nAI와 함께 어느 진료과부터 살펴볼지 찾아봐요.' },
+  { id: 'reasons', pane: 'reasons', name: '추천 이유', short: '추천', title: ['왜 이 병원을', '추천했을까요?'], detail: '원하는 지역과 진료과가 맞는지 살펴보세요. AI가 추천한 병원은 추천 이유도 함께 확인할 수 있어요.' },
+  { id: 'discover', pane: 'map', name: '병원 찾기', short: '지도', title: ['병원까지', '어떻게 갈까요?'], detail: '지도에서 위치를 확인하고, 카카오맵으로 가는 길을 찾아보세요.' },
+  { id: 'doctors', pane: 'doctors', name: '의료진 선택', short: '의료진', title: ['내 진료를', '맡아줄 사람.'], detail: '병원이 등록한 의료진과 전문 분야를 살펴보고 진료받을 의사를 선택하세요.' },
+  { id: 'reserve', pane: 'book', name: '진료 예약', short: '예약', title: ['내 일정에 맞춰', '진료를 예약해요.'], detail: '날짜를 고르면 예약 가능한 시간이 보여요.\n예약한 일정은 내 예약에서 확인하세요.' },
+  { id: 'reviews', pane: 'reviews', name: '방문자 리뷰', short: '리뷰', title: ['오늘 진료,', '어떠셨나요?'], detail: '진료가 끝나면 일주일 동안 병원과 의료진에 각각 별점을 줄 수 있어요.\n남기고 싶은 말은 50자까지 적어주세요.' },
+  { id: 'likes', pane: 'likes', name: '리뷰 좋아요', short: '좋아요', title: ['도움이 된 말에', '하트를 남겨요.'], detail: '어떤 후기가 다른 사람에게 도움이 됐을까요?\n좋아요순으로 읽고, 내가 하트를 누른 리뷰는 마이페이지에서 다시 보세요.' },
 ]
 const lastChapter = chapters.length - 1
 const clamp = (v: number, maximum = 1) => Math.max(0, Math.min(maximum, v))
@@ -33,6 +39,18 @@ function chapterWipe(key: string, amount: number) {
   if (amount <= 0) return { enter: shut, leave: open, cutout: 'none' }
   if (amount >= 1) return { enter: open, leave: shut, cutout: 'none' }
   const percent = (n: number) => n.toFixed(2) + '%'
+  if (key === 'reviews') {
+    // The rating cards rise from the lower edge of the appointment ticket.
+    const left = percent(116 - 116 * amount), right = percent(100 - 116 * amount)
+    return {
+      enter: `polygon(0 ${left}, 100% ${right}, 100% 100%, 0 100%)`,
+      leave: `polygon(0 0, 100% 0, 100% ${right}, 0 ${left})`, cutout: 'none',
+    }
+  }
+  if (key === 'likes') {
+    const edge = percent(100 * (1 - amount))
+    return { enter: `inset(0 0 0 ${edge})`, leave: `inset(0 ${percent(100 * amount)} 0 0)`, cutout: 'none' }
+  }
   if (key === 'reasons') {
     const top = percent(136 * amount), bottom = percent(136 * amount - 36)
     return {
@@ -83,7 +101,7 @@ function HomeSearch() {
   </section>
 }
 
-export default function MedipickHome({ onBooking, onAccount, recommendation, initialScene }: HomeProps) {
+export default function MedipickHome({ onBooking, onAccount, onLogin, user, recommendation, initialScene }: HomeProps) {
   const [{ opening, progress }, setPosition] = useState({ opening: 0, progress: 0 })
   const track = useRef<HTMLElement>(null)
   const stage = useRef<HTMLDivElement>(null)
@@ -216,6 +234,8 @@ export default function MedipickHome({ onBooking, onAccount, recommendation, ini
     vars['--' + key + '-reveal'] = smooth(-.66, -.025, delta)
   }
   vars['--map-controls-opacity'] = mapOpening * Number(vars['--map-opacity'])
+  vars['--second-rating-reveal'] = smooth(5.43, 6, progress)
+  vars['--review-text-reveal'] = smooth(6.53, 6.97, progress)
   return <div className="medipick-home">
     <section ref={track} className="film-scroll" style={{ '--travel-steps': lastChapter } as FrameStyle} aria-label="스크롤로 둘러보는 메디픽">
       <span ref={openingEnd} className="film-opening-end" aria-hidden="true"/>
@@ -224,12 +244,12 @@ export default function MedipickHome({ onBooking, onAccount, recommendation, ini
         <div className="film-screen">
         <div className="film-layout">
           <div className="film-camera"><FilmVisual phase={phase} progress={progress} opening={opening}>
-            <Scenes phase={phase} onBooking={onBooking} onAccount={onAccount} goToChapter={goToChapter} recommendation={recommendation}/>
+            <Scenes phase={phase} onBooking={onBooking} onAccount={onAccount} onLogin={onLogin} user={user} goToChapter={goToChapter} recommendation={recommendation}/>
           </FilmVisual></div>
         </div>
-        <div className="film-intro" aria-hidden={progress > .44} inert={progress > .44}>
+        <div className="film-intro" ref={observeFilmHeight} data-film-measure="intro-caption" aria-hidden={progress > .44} inert={progress > .44}>
           <h1><span>내게 맞는 병원,</span>{' '}<br className="intro-break"/><span>여기서 찾아요.</span></h1>
-          <p>증상에 맞는 병원 찾기부터 예약까지.</p>
+          <p>첫 상담부터 진료 후 남긴 별점까지.</p>
           <div className="film-intro-actions">
             <a href="/chat"><Sparkles size={17} aria-hidden="true"/>AI 상담 시작</a>
             <a href="/search"><Search size={17} aria-hidden="true"/>병원 직접 찾기</a>
@@ -238,8 +258,11 @@ export default function MedipickHome({ onBooking, onAccount, recommendation, ini
           <div className="film-story-copy">
             {chapters.slice(1).map((chapter, i) => {
               const index = i + 1, delta = progress - index
-              return <div className="film-word-frame" key={chapter.id} data-pane={chapter.pane} aria-hidden={phase !== index} inert={phase !== index}
-                style={{ opacity: exposure(delta), transform: 'translate3d(0,' + (-Math.max(-1, Math.min(1, delta)) * 54) + 'px,0)',
+              // Clear the recommendation caption before the travelling map pin reaches it.
+              const opacity = chapter.pane === 'reasons' && delta > 0 ? 1 - smooth(.04, .21, delta) : exposure(delta)
+              const inactive = phase !== index || opacity === 0
+              return <div className="film-word-frame" key={chapter.id} ref={observeFilmHeight} data-pane={chapter.pane} data-film-measure={chapter.pane + '-caption'} aria-hidden={inactive} inert={inactive}
+                style={{ opacity, transform: 'translate3d(0,' + (-Math.max(-1, Math.min(1, delta)) * 54) + 'px,0)',
                   '--word-lift': (1 - smooth(-.67, -.09, delta)) * 65 + '%',
                   '--word-trail': (1 - smooth(-.49, -.01, delta)) * 75 + '%',
                 } as FrameStyle}>
@@ -251,7 +274,7 @@ export default function MedipickHome({ onBooking, onAccount, recommendation, ini
               </div>
             })}
           </div>
-        <div className="film-controls">
+        <div className="film-controls" ref={observeFilmHeight} data-film-measure="controls">
           <nav className="film-steps" aria-label="장면 선택">
             {chapters.map((item, i) => <button key={item.id} type="button" onClick={() => goToChapter(i)} aria-label={item.name} aria-current={phase === i ? 'step' : undefined}><i aria-hidden="true"/><span>{item.short}</span></button>)}
             <span className="film-line" aria-hidden="true"><i/></span>

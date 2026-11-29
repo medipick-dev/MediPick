@@ -7,11 +7,36 @@ import {go} from '../navigation'
 import type {Doctor, Hospital, HospitalResult, Slot} from '../api'
 import {CHAT_MESSAGE_LIMIT, safeRecommendationSources, straightLineDistance} from '../chatPresentation'
 import HospitalLocation from '../HospitalLocation'
+import {observeFilmHeight} from './filmLayout'
 import {DoctorPortrait} from './FilmVisual'
+import VisitReviewScenes from './VisitReviewScenes'
 import {HOME_HOSPITAL_FILTERS, homeHospitalCandidates, type HomeProps} from './flow'
 import './live-scenes.css'
 
-type LiveProps = Pick<HomeProps,'onBooking'|'onAccount'|'recommendation'> & {phase:number;goToChapter:(phase:number)=>void}
+type LiveProps = Pick<HomeProps,'onBooking'|'onAccount'|'recommendation'|'user'|'onLogin'> & {phase:number;goToChapter:(phase:number)=>void}
+
+// Measure the card's content and fixed padding independently of its final frame height.
+function observeSplitContent(content: HTMLDivElement | null) {
+  const panel = content?.parentElement
+  const screen = panel?.closest<HTMLElement>('.film-screen')
+  const stage = screen?.closest<HTMLElement>('.film-stage')
+  const name = content?.dataset.splitContent
+  if (!content || !panel || !screen || !stage || !name) return
+  const property = '--' + name + '-natural-height'
+  const observer = new ResizeObserver(() => {
+    const box = getComputedStyle(panel)
+    const inset = [box.paddingTop, box.paddingBottom, box.borderTopWidth, box.borderBottomWidth]
+      .reduce((sum, value) => sum + parseFloat(value), 0)
+    const height = Math.max(parseFloat(box.minHeight) || 0, parseFloat(getComputedStyle(content).height) + inset)
+    stage.style.setProperty(property, height + 'px')
+  })
+  observer.observe(content)
+  observer.observe(screen)
+  return () => {
+    observer.disconnect()
+    stage.style.removeProperty(property)
+  }
+}
 
 function ConsultScene() {
   const [message,setMessage] = useState('')
@@ -20,7 +45,7 @@ function ConsultScene() {
     const content = message.trim()
     go(content ? '/chat?message=' + encodeURIComponent(content) : '/chat')
   }
-  return <div className="ls-stack ls-chat">
+  return <div className="ls-stack ls-chat" ref={observeFilmHeight} data-film-measure="chat-panel">
     <div className="ls-demo-bubble">내 증상에는 어느 진료과가 맞을까?</div>
     <div className="ls-chat-reply"><span className="ls-avatar" data-film-anchor="chat"><Sparkles/></span><p>불편한 곳이나 찾고 있는 진료 분야를 알려주세요.</p></div>
     <form className="ls-compose" onSubmit={start}>
@@ -36,7 +61,7 @@ function QueryStatus({loading,error,message,retry}:{loading?:boolean;error?:Erro
   return <div className="ls-status" role="status">{loading&&<LoaderCircle className="spin" size={17}/>}<span>{error?.message||message}</span>{error&&retry&&<button type="button" className="ls-link" onClick={retry}>다시 시도</button>}</div>
 }
 
-function ClinicStages({hospital,department,phase,goToChapter,onBooking,onAccount}:Omit<LiveProps,'recommendation'>&{hospital?:Hospital;department:string}) {
+function ClinicStages({hospital,department,phase,goToChapter,onBooking,onAccount,user,onLogin}:Omit<LiveProps,'recommendation'>&{hospital?:Hospital;department:string}) {
   const [selectedDoctor,setDoctor] = useState('')
   const [date,setDate] = useState(()=>{
     const tomorrow = today(1)
@@ -46,14 +71,14 @@ function ClinicStages({hospital,department,phase,goToChapter,onBooking,onAccount
   const doctors = useQuery({
     queryKey:['doctors',hospital?.id,department],
     queryFn:()=>api<{items:Doctor[]}>(`/hospitals/${encodeURIComponent(hospital!.id)}/doctors?department=${encodeURIComponent(department)}`),
-    enabled:!!hospital && !!department && phase>=4
+    enabled:!!hospital && !!department && phase>=3
   })
   const staff = doctors.data?.items||[]
   const doctor = staff.find(d=>d.id===selectedDoctor)||staff[0]
   const slots = useQuery({
     queryKey:['slots',doctor?.id,date],
     queryFn:()=>api<{items:Slot[]}>(`/slots?${queryString({doctorId:doctor!.id,date})}`),
-    enabled:!!doctor && phase===5
+    enabled:!!doctor && (phase===4 || phase===5)
   })
   const chosen = slots.data?.items.find(s=>s.id===selection && !s.closed && s.remaining>0 && Date.parse(s.startAt)>Date.now())
   const calendarDay = new Date(date+'T12:00:00+09:00')
@@ -64,7 +89,7 @@ function ClinicStages({hospital,department,phase,goToChapter,onBooking,onAccount
   }
   return <>
     <section className="sc-pane sc-doctors-stage" data-film-page="doctors" inert={phase!==4} aria-label="의료진">
-      <div className="ls-stack ls-staff">
+      <div className="ls-stack ls-staff" ref={observeFilmHeight} data-film-measure="doctors-panel">
         <header className="ls-heading"><small>의료진</small><h3>{hospital?.name||'진료받을 병원을 선택해 주세요'}</h3></header>
         {doctor ? <>
           <div className="ls-doctors" role="group" aria-label="의료진 선택">
@@ -83,7 +108,8 @@ function ClinicStages({hospital,department,phase,goToChapter,onBooking,onAccount
     </section>
     <section className="sc-pane sc-book-stage" data-film-page="booking" inert={phase!==5} aria-label="예약 일정">
       <div className="ls-stack ls-ticket"><div className="ls-ticket-stub" aria-hidden="true"><span>{date.slice(0,4)}년 {Number(date.slice(5,7))}월</span><b>{Number(date.slice(8))}</b><span>{calendarDay.toLocaleDateString('ko-KR',{weekday:'long',timeZone:'Asia/Seoul'})}</span></div>
-        <div className="ls-ticket-body"><header className="ls-heading"><small>{hospital?.name||'예약'}</small><h3><CalendarDays size={21} data-film-anchor="booking"/>{doctor?doctor.name+' 의사 일정':'일정 선택'}</h3></header>
+        <div className="ls-ticket-body"><div className="split-panel-content" data-split-content="book" ref={observeSplitContent}>
+          <header className="ls-heading"><small>{hospital?.name||'예약'}</small><h3><CalendarDays size={21} data-film-anchor="booking"/>{doctor?doctor.name+' 의사 일정':'일정 선택'}</h3></header>
           {doctor ? <>
             <label className="ls-date">예약 날짜<input type="date" min={today()} max={today(90)} value={date} onChange={e=>{if(e.target.validity.valid && e.target.value){setDate(e.target.value);setSelection('')}}}/></label>
             {slots.isLoading||slots.isError ? <QueryStatus loading={slots.isLoading} error={slots.error} retry={()=>slots.refetch()} message="일정을 확인하고 있어요."/> :
@@ -95,13 +121,14 @@ function ClinicStages({hospital,department,phase,goToChapter,onBooking,onAccount
             <button type="button" className="ls-primary" disabled={!chosen} onClick={continueBooking}>선택한 일정으로 예약 확인 <ChevronRight size={17}/></button>
           </>:<><p className="ls-note">병원과 의료진을 선택하면 예약 가능한 시간과 잔여 정원이 표시돼요.</p><button type="button" className="ls-primary" onClick={()=>goToChapter(hospital?4:2)}>{hospital?'의료진 선택':'병원 선택'} <ArrowRight size={16}/></button></>}
           <button type="button" className="ls-link" onClick={onAccount}>마이페이지 <ArrowRight size={14}/></button>
-        </div>
+        </div></div>
       </div>
     </section>
+    <VisitReviewScenes hospital={hospital} doctor={doctor} phase={phase} user={user} onLogin={onLogin} goToChapter={goToChapter}/>
   </>
 }
 
-export default function LiveScenes({phase,goToChapter,onBooking,onAccount,recommendation}:LiveProps) {
+export default function LiveScenes({phase,goToChapter,onBooking,onAccount,recommendation,user,onLogin}:LiveProps) {
   const [browseFilters,setBrowseFilters] = useState<{query:string;region:string;department:string}>()
   const filters = browseFilters || HOME_HOSPITAL_FILTERS
   const [region,setRegion] = useState(HOME_HOSPITAL_FILTERS.region)
@@ -111,7 +138,7 @@ export default function LiveScenes({phase,goToChapter,onBooking,onAccount,recomm
   const list = useQuery({
     queryKey:['hospitals','search',filters],
     queryFn:()=>api<HospitalResult>('/hospitals?'+queryString(filters)),
-    enabled:!consultation && phase>=2,
+    enabled:!consultation && phase>=1,
     staleTime:120_000
   })
   const results = list.data?.items||[]
@@ -138,6 +165,7 @@ export default function LiveScenes({phase,goToChapter,onBooking,onAccount,recomm
     <section className="sc-pane sc-chat-stage" data-film-page="chat" inert={phase!==1} aria-label="AI 상담"><ConsultScene/></section>
     <section className="sc-pane sc-reasons-stage" data-film-page="reasons" inert={phase!==2} aria-label="병원과 추천 근거">
       <div className="ls-stack sc-reason-sheet">
+        <div className="split-panel-content" data-split-content="reasons" ref={observeSplitContent}>
         <header className="ls-heading"><small>{consultation?'상담에서 선택한 병원':'희망 지역 · 진료과'}</small>
           <h3>{hospital?.name || '어디에서 진료받고 싶으세요?'}</h3>
         </header>
@@ -156,16 +184,19 @@ export default function LiveScenes({phase,goToChapter,onBooking,onAccount,recomm
         {!hospital&&<QueryStatus loading={pending} error={error} message={statusText} retry={()=>list.refetch()}/>}
         {hospital&&<><div className="ls-reason-choices">{candidates()}</div><button type="button" className="ls-link" onClick={()=>goToChapter(3)}>이 병원 위치 보기 <ArrowRight size={16}/></button></>}
         {consultation&&<button className="ls-link ls-secondary-link" onClick={browseHospitals}>다른 지역·진료과 찾기</button>}
+        </div>
       </div>
     </section>
     <section className="sc-pane sc-map-stage" data-film-page="map" inert={phase!==3} aria-label="선택한 병원의 지도와 길찾기">
       <div className="ls-map">
+        <div className="ls-map-panel" ref={observeFilmHeight} data-film-measure="map-panel">
         {hospital ? <>
           {phase>=2 && phase<=4 && <HospitalLocation hospital={hospital}/>}
           <div className="ls-map-controls">{candidates()}<button type="button" className="ls-link" onClick={()=>goToChapter(4)}>의료진 보기 <ArrowRight size={15}/></button></div>
         </> : <div className="ls-map-empty"><MapPin size={31}/><QueryStatus loading={pending} error={error} retry={()=>list.refetch()} message={statusText}/><button type="button" className="ls-link" onClick={()=>goToChapter(2)}>병원 찾기 <ArrowRight size={15}/></button></div>}
+        </div>
       </div>
     </section>
-    <ClinicStages key={(hospital?.id||'none')+'-'+department} phase={phase} hospital={hospital} department={department} goToChapter={goToChapter} onBooking={onBooking} onAccount={onAccount}/>
+    <ClinicStages key={(hospital?.id||'none')+'-'+department} phase={phase} hospital={hospital} department={department} goToChapter={goToChapter} onBooking={onBooking} onAccount={onAccount} user={user} onLogin={onLogin}/>
   </div>
 }

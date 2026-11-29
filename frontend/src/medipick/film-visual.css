@@ -200,6 +200,19 @@
 .fv-paper i:nth-child(2) { transform: translate(-1.5%, 2.7%) rotate(5deg); }
 .fv-paper i:nth-child(3) { transform: translate(-3.6%, 5.1%) rotate(9deg); }
 
+.fv-reviews {
+  opacity: var(--fv-reviews-fade);
+  background:
+    radial-gradient(ellipse at 50% 38%, #fffaf2, transparent 68%),
+    linear-gradient(145deg, #f3e5cb, #faf4e9 45%, #e9d8bc);
+}
+.fv-likes {
+  opacity: var(--fv-likes-fade);
+  background:
+    radial-gradient(ellipse at 48% 45%, #fffaf8, transparent 70%),
+    linear-gradient(136deg, #ecdde0, #f8efed 58%, #e8d7db);
+}
+
 @media (max-width: 760px) {
   .fv-flight { top: 37%; width: min(78vw, 53svh); }
   .fv-optic { width: 104vw; right: -53%; top: 24%; }

@@ -136,6 +136,8 @@ export default function FilmVisual({ phase, progress, opening = 1, children }: P
   const pinInFlight = progress > 2.005 && progress < 2.86
   const pinWidth = origin.diameter + travel * Math.min(74, origin.screen * .073)
   const style: Variables = {
+    '--fv-reviews-fade': smooth((progress - 5.18) / .64),
+    '--fv-likes-fade': smooth((progress - 6.18) / .64),
     '--fv-art-scale': .72 + .36 * open + 3.8 * flight ** 2,
     '--fv-art-y': (4 - 6 * open - 27 * flight) + '%',
     '--fv-art-x': (-4 + 4 * open - 30 * flight) + '%',
@@ -170,6 +172,8 @@ export default function FilmVisual({ phase, progress, opening = 1, children }: P
       <div className="fv-sheet fv-map"><i className="fv-map-water"/></div>
       <div className="fv-sheet fv-doctors"><i className="fv-clinic-light"/></div>
       <div className="fv-sheet fv-booking"><div className="fv-paper"><i/><i/><i/></div></div>
+      <div className="fv-sheet fv-reviews"/>
+      <div className="fv-sheet fv-likes"/>
     </div>
     <div className="fv-flight" aria-hidden="true" hidden={progress >= .75}>
       <div className="fv-crown"/>
