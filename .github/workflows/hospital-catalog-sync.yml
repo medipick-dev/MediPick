@@ -1,16 +1,93 @@
-name: Hospital basic catalog sync
+name: Registered hospital basic refresh
 
-# Nationwide storage was replaced by API lookup at hospital signup.
-# A manual explanation keeps old workflow links from repopulating hospitals.
+# Retain the former weekday regions, but update registered hospitals only.
+# 16:00 UTC on Sunday-Saturday is 01:00 KST on Monday-Sunday.
 on:
+  schedule:
+    - cron: '0 16 * * 0' # Monday: Seoul
+    - cron: '0 16 * * 1' # Tuesday: Gyeonggi
+    - cron: '0 16 * * 2' # Wednesday: Busan, Jeonnam/Gwangju, Gyeongnam
+    - cron: '0 16 * * 3' # Thursday: Daegu, Incheon, Gyeongbuk
+    - cron: '0 16 * * 4' # Friday: Jeonbuk, Chungnam, Daejeon
+    - cron: '0 16 * * 5' # Saturday: Chungbuk, Gangwon, Ulsan, Jeju, Sejong, Gwangju
+    - cron: '0 16 * * 6' # Sunday: failed requests only, one retry
   workflow_dispatch:
+    inputs:
+      day:
+        description: 'Current KST weekday group; sunday retries recorded failures only'
+        type: choice
+        required: true
+        default: today
+        options:
+          - today
+          - monday
+          - tuesday
+          - wednesday
+          - thursday
+          - friday
+          - saturday
+          - sunday
 
 permissions:
   contents: read
+  actions: read
+
+concurrency:
+  group: registered-hospital-basic-refresh
+  cancel-in-progress: false
 
 jobs:
-  retired:
+  refresh:
+    name: Refresh registered hospital basics
+    if: github.repository == 'medipick-dev/hospital-reservation' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    timeout-minutes: 120
     steps:
-      - name: Explain registered hospital storage
-        run: echo 'Nationwide catalogue synchronization is retired. Hospital signup reads HIRA APIs and stores registered hospitals only.'
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: package-lock.json
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: '3.12'
+      - name: Select original KST run date and weekday group
+        id: plan
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node scripts/registered-hospital-schedule.mjs
+      - name: Install MongoDB client
+        run: npm ci --ignore-scripts
+      - name: Refresh registered hospitals or retry Sunday failures once
+        env:
+          HIRA_HOSPITAL_KEY: ${{ secrets.HIRA_HOSPITAL_KEY }}
+          MONGODB_URI: ${{ secrets.MONGODB_URI }}
+          REFRESH_DAY: ${{ steps.plan.outputs.day }}
+          REFRESH_DATE: ${{ steps.plan.outputs.scheduled_date }}
+        run: >-
+          node scripts/refresh-registered-hospitals.mjs
+          --day "$REFRESH_DAY" --scheduled-date "$REFRESH_DATE" --apply
+          --result-file .runtime/registered-basic-refresh/result.json
+      - name: Publish refresh summary
+        if: always()
+        run: |
+          python - <<'PY'
+          import json, os
+          from pathlib import Path
+          result_path = Path('.runtime/registered-basic-refresh/result.json')
+          with open(os.environ['GITHUB_STEP_SUMMARY'], 'a', encoding='utf-8') as output:
+              output.write('Registered hospital basic refresh · 01:00 KST\n\n')
+              if not result_path.is_file():
+                  output.write('No refresh result was produced. Check the failed or canceled step.\n')
+              else:
+                  result = json.loads(result_path.read_text(encoding='utf-8'))
+                  for field in ('day', 'scheduledDate', 'weekStartKst', 'status', 'reason', 'targetCount', 'updatedCount',
+                                'failedCount', 'skippedCount', 'missingRegionCount', 'requestCount', 'retryCount', 'quotaStopped'):
+                      value = result.get(field)
+                      if isinstance(value, (str, int, float, bool)):
+                          output.write(f'- {field}: {json.dumps(value, ensure_ascii=False)}\n')
+              output.write('\nOnly registered hospitals are updated. Failed weekday requests wait until Sunday; each is retried once.\n')
+          PY

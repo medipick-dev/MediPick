@@ -127,7 +127,7 @@ TTL 정리는 정확히 만료 시각에 즉시 끝난다고 가정하지 않는
 | 병원 가입 | [`hospitalSignupVerifications`](#hospitalSignupVerifications) | 공단 사업장·심평원 기본 API 후보 대조 결과를 가입 때까지 임시 보관 |
 | 병원 가입 | [`hospitalBusinessClaims`](#hospitalBusinessClaims) | 같은 사업자번호의 동시 가입을 순서대로 검사하도록 제어 |
 | 병원·AI 보조 | [`hospitalDetails`](#hospitalDetails) | 선택한 병원의 상세 API 결과 캐시 |
-| 병원 운영 | [`hospitalImportRuns`](hospital-catalog.md) | 구형 DB 전환 시 현재 사용하는 병원 컬렉션과 전환 단계 기록 |
+| 병원 운영 | [`hospitalImportRuns`](#hospitalImportRuns) | 병원 저장 구조 전환 상태와 등록 병원 기본정보 갱신·실패 재처리 기록 |
 | 병원·AI 보조 | [`hospitalEvidence`](#hospitalEvidence) | 병원 공공 정보의 출처와 확인 시점 |
 | 병원·AI 보조 | [`hospitalRecommendationEvidence`](#hospitalRecommendationEvidence) | 기사·공식 자료 등 웹 추천 근거 캐시 |
 | 병원·AI 보조 | [`chat_usage`](#chat_usage) | 하루 상담 횟수 카운터 |
@@ -234,17 +234,43 @@ TTL 정리는 정확히 만료 시각에 즉시 끝난다고 가정하지 않는
 | `apiFields` | object | 심평원 기본 API가 제공한 원본. `ykiho`, `yadmNm`, `addr`, `postNo`, `telno` 등을 포함한다. |
 | `location`, `latitude`, `longitude` | object/double, 선택 | 유효한 좌표가 있는 병원의 위치 |
 | `source`, `sourceUrl`, `basicFetchedAt`, `fetchedAt` | string/date | 기본정보의 출처와 조회 시점 |
+| `basicSourceHash` | string, 선택 | 정기 갱신으로 확인한 기본 API 원본의 SHA-256 해시 |
 | `departments`, `departmentCodes` | array | 등록된 활성 의료진의 진료과 목록과 코드 |
 | `managementVersion` | int, 선택 | 병원 관리 트랜잭션 간 충돌 감지 |
 | `createdAt` | date | 병원 가입 완료 시각 |
 
 원본 `apiFields`는 내부에서 보관한다. 공개 응답에는 병원의 기본 표시 필드만 포함한다. 계정번호, 사업자번호 및 의료진이 직접 설정한 진료과와 원본 정보는 각 용도에 맞는 필드로 구분한다.
 
+한국시간 매일 01시의 등록 병원 갱신은 월~토 지역별로 이름·지역을 조회하고 기존 `externalId`와 응답 `ykiho`가 일치할 때 기본정보만 갱신한다. 반영 필드는 `name`, `address`, `tel`, `postalCode`, `location`, `latitude`, `longitude`, `apiFields`, `basicSourceHash`, `basicFetchedAt`, `source`, `sourceUrl`이다. 응답에 없는 선택 연락처·좌표는 기존 값을 유지한다. `fetchedAt` 및 병원 ID·소유 계정·사업자번호·가입 상태·운영 진료과와 연결된 회원·의료진·일정·예약·리뷰·좋아요는 이 작업에서 변경하지 않는다.
+
+기본정보를 저장할 때 조회 당시 소유 계정·가입 시점·기존 `basicFetchedAt`이 여전히 같은지 확인한다. 탈퇴·재가입 또는 다른 갱신이 먼저 반영된 병원은 이전 조회 결과로 덮어쓰지 않는다. 기본정보와 처리 완료 기록을 한 트랜잭션으로 반영하며 상세 캐시와 과거 예약에 저장된 병원명 사본은 보존한다. [지역·재시도 정책](hospital-catalog.md#등록-병원-기본정보-정기-갱신)
+
 사업자번호·상태 조회 인덱스는 유일 제약이 없는 `hospital_registration_business_status_v2`, 계정번호 유일 인덱스는 `hospital_registration_owner_v1`이다. `_id`의 유일 제약으로 같은 병원은 두 번 등록할 수 없다. 병원 계정 생성과 이 등록 문서 생성은 하나의 트랜잭션으로 처리한다. 활성 의료진이 없으면 운영 진료과 목록도 비어 있다. 의료진 등록·수정과 운영 진료과 갱신 역시 같은 트랜잭션이다.
 
 관리자가 병원 회원을 삭제하면 계정과 등록 문서의 병원 ID·소유자·사업자번호가 일치하는지 확인한 뒤 계정과 등록을 함께 삭제한다. 의료진은 `active:false`, 일정은 `closed:true`로 보존하고, 해당 병원의 활성 예약을 취소해 정원을 반환하며 이력을 남긴다. 가입 확인의 `hospitalId` 또는 선택 후보의 `candidates.id`에 삭제 병원이 포함된 인증 자료도 삭제하며, 같은 사업자번호의 다른 병원만을 위한 확인값은 보존한다. 이 작업은 하나의 트랜잭션이다. 탈퇴한 병원의 `hospitals` 문서는 삭제하고, 과거 예약과 리뷰의 병원명 표시에 필요한 정보는 `hospitalDetails`에 보존한다. 예약·이벤트 이력도 남긴다. 등록이 제거되므로 같은 병원의 재가입은 새 사업자 조회부터 가능하며 기존 의료진·일정은 자동으로 다시 열리지 않는다.
 
 **자동 입력되는 병원명·주소·우편번호·전화번호는 사용자가 수정할 수 없다.** 전화번호는 심평원 기본 API 응답에 있으면 사용하고 없으면 빈칸으로 둔다. 가입 요청에서 보낸 기본정보는 무시하고 서버의 조회 확인 자료에 저장한 원본을 사용한다. 관리 화면의 기본정보도 현재 `hospitals`에서 읽는다.
+
+<a id="hospitalImportRuns"></a>
+
+### `hospitalImportRuns` — 저장 구조 전환과 기본정보 갱신 기록
+
+기존 `hospital-registered-storage-v2` 문서는 `phase`·`collection` 등 병원 저장 구조의 전환 상태를 보존한다. 정기 갱신은 같은 컬렉션에 아래 두 종류의 문서를 추가하며 회원·예약 데이터와는 구분한다.
+
+| 구분 | 필드·보관 내용 |
+| --- | --- |
+| 병원별 작업 | `kind:REGISTERED_BASIC_REFRESH`, 주차와 가입 시점의 식별 정보 해시로 구성한 `_id` |
+| 날짜별 실행 | `kind:REGISTERED_BASIC_REFRESH_RUN`, `registered-basic-refresh-run:{날짜}` ID, `quotaStopped`로 당일 호출 한도 중단 상태 유지 |
+| 주차·상태 | `weekStartKst`, `initialDate`, `status`, 실패 원인 코드 `reason` |
+| 반영 전 확인 | `snapshot`에 병원·계정·외부 기관 ID·사업자번호·가입 시각, `baseline`에 기존 기본정보 조회 시각, `query`에 이름·지역 조건 |
+| 페이지 요청 | `requests`에 최초/일요일 요청별 페이지 번호, `CLAIMED/OK/FAILED`, 실패 원인과 제공자 결과 코드 |
+| 재시도 제어 | `retryClaimedAt`·`token`으로 일요일 중복 재처리 차단 |
+| 반영 대기 | 기관 ID를 검증한 기본정보를 `prepared`에 잠시 저장. API 응답 뒤 중단되면 다시 조회하지 않고 반영 재개 |
+| 만료 | `registeredRefreshExpiresAt`: 해당 주 월요일 00시(KST)부터 21일 뒤 |
+
+병원별 상태는 처리 중 `RUNNING`, 실패 `FAILED`, 검증 응답 저장 `MATCHED`, 반영 완료 `UPDATED`, 소유 변경 등으로 제외 `SKIPPED`, 일요일 처리 종료 `EXHAUSTED`를 사용한다. 마지막 세 상태에서는 `snapshot`, `query`, `requests`, `prepared`, `token`, `baseline`을 제거하여 불필요한 대조·원본 자료를 남기지 않는다.
+
+`registered_basic_refresh_ttl_v1`은 `registeredRefreshExpiresAt`의 `expireAfterSeconds:0` TTL 인덱스다. 기존 전환 상태 문서에는 이 필드가 없어 자동 삭제되지 않는다. 월~토 오류는 즉시 재요청하지 않고 같은 주 일요일에 기록된 실패·중단 페이지만 한 번 요청한다. 일요일에는 새 페이지·미요청 병원을 추가하지 않으며 다시 실패하면 다음 정기 요일까지 기존 기본정보를 사용한다. [실행 코드](../scripts/refresh-registered-hospitals.mjs)
 
 <a id="hospitalSignupVerifications"></a>
 
@@ -835,6 +861,7 @@ TTL은 만료 문서를 MongoDB가 백그라운드에서 정리하는 기능이�
 | OAuth 왕복 검증과 소셜 탈퇴 | [MongoAuthorizationRequests.java](../backend/src/main/java/kr/dmu/hospital/auth/MongoAuthorizationRequests.java), [SocialWithdrawalService.java](../backend/src/main/java/kr/dmu/hospital/auth/SocialWithdrawalService.java) |
 | 회원 삭제와 관련 데이터 정리 | [MemberService.java](../backend/src/main/java/kr/dmu/hospital/member/MemberService.java) |
 | 병원 기본 검색과 상세 캐시 병합 | [HospitalCatalog.java](../backend/src/main/java/kr/dmu/hospital/integration/HospitalCatalog.java), [HospitalService.java](../backend/src/main/java/kr/dmu/hospital/integration/HospitalService.java) |
+| 등록 병원 기본정보 갱신·실패 재시도 | [refresh-registered-hospitals.mjs](../scripts/refresh-registered-hospitals.mjs), [registered-hospital-schedule.mjs](../scripts/registered-hospital-schedule.mjs), [fetch-registered-hospital-basics.py](../scripts/fetch-registered-hospital-basics.py) |
 | 병원 기본·상세 인덱스 | [HospitalCatalogIndexes.java](../backend/src/main/java/kr/dmu/hospital/integration/HospitalCatalogIndexes.java), [HospitalIndexes.java](../backend/src/main/java/kr/dmu/hospital/integration/HospitalIndexes.java) |
 | 웹 추천 근거와 상담 사용량 | [HospitalExpertiseSearchService.java](../backend/src/main/java/kr/dmu/hospital/integration/HospitalExpertiseSearchService.java), [ChatUsageLimiter.java](../backend/src/main/java/kr/dmu/hospital/integration/ChatUsageLimiter.java) |
 | 병원 의료진·일정 관리, 개인·병원 예약 권한·이력 | [BookingService.java](../backend/src/main/java/kr/dmu/hospital/booking/BookingService.java), [HospitalManagementController.java](../backend/src/main/java/kr/dmu/hospital/booking/HospitalManagementController.java), [BookingIndexes.java](../backend/src/main/java/kr/dmu/hospital/booking/BookingIndexes.java) |
@@ -842,4 +869,4 @@ TTL은 만료 문서를 MongoDB가 백그라운드에서 정리하는 기능이�
 | 진료과 코드표 | [Departments.java](../backend/src/main/java/kr/dmu/hospital/integration/Departments.java) |
 | 방문 리뷰 입력, 대상별 평균과 개수 | [VisitReviewInput.java](../backend/src/main/java/kr/dmu/hospital/booking/VisitReviewInput.java), [ReviewRatings.java](../backend/src/main/java/kr/dmu/hospital/booking/ReviewRatings.java) |
 
-2026-11-29 진료 완료와 병원·의료진 방문 리뷰 구현을 기준으로 갱신했다. API 응답과 서비스 구성은 [API 계약](api-contract.md)과 [아키텍처](architecture.md)에서 확인할 수 있다.
+2026-11-30 등록 병원 기본정보 정기 갱신과 요청 기록을 포함해 갱신했다. API 응답과 서비스 구성은 [API 계약](api-contract.md)과 [아키텍처](architecture.md)에서 확인할 수 있다.

@@ -39,6 +39,7 @@
 | 구현 | 개인/병원 가입·로그인 구분, 사업자번호로 병원 조회·기본정보 자동 입력, 검증된 복수 병원의 사업자번호 공유, 가입 병원 선택 후 비밀번호 로그인 |
 | 구현 | 등록 병원 검색·상세·진료과, 대화형 진료 목적·선호 확인, 등록 병원 중 주변 병·의원 및 웹 근거 기반 전문 진료기관 추천 |
 | 구현 | 가입을 완료한 병원의 기본정보·계정 소속·운영 진료과를 한 문서에 저장하고 검색·추천·예약에 사용 |
+| 구현 | 매일 새벽 01시 등록 병원 기본정보 갱신: 월~토 지역별 처리, 일요일에는 그 주 실패·중단 요청만 한 번 재시도 |
 | 구현 | 병원 상세의 카카오 지도·위치 표시, 카카오맵 길찾기·검색 연결 (지도 키·도메인 설정 필요) |
 | 구현 | 병원이 직접 의료진 등록·수정·삭제, 진료과·예약 시간·정원 설정, 자기 병원 예약 조회·변경·취소·진료 완료, 비밀번호 확인 후 병원 회원 탈퇴 |
 | 구현 | 관리자 개인/병원 회원 목록 분리, 개인 이름·연락처/병원 사업자번호 검색·50건 페이지 조회·회원 삭제, 전화번호 또는 이메일 중복 가입 차단, 문자 인증 직후 기존 가입 방식 안내 |
@@ -68,6 +69,8 @@
 기존 시연 병원의 계정·의료진·일정·예약은 병원 ID를 유지해 계속 사용합니다. 시연 병원은 지역별 분포와 병원 종별을 고려해 선정했으며 진료과마다 가상의 의료진을 배치했습니다. 일정은 날짜·요일·시간 규칙으로 보관하고 실제 예약 또는 개별 수정 시에만 해당 시간표를 저장합니다. 기존 수동 일정·휴진·정원이 우선합니다. [시연 병원 생성 기록](docs/temporary-hospitals.md)
 
 병원 가입 조회 시 공단 고용·산재보험 정보를 동시에 확인하고 심평원 기본 API에서 후보를 찾습니다. 법인·의료원 명의로 지역 전체 조회가 필요한 경우 불필요한 이름 조회를 생략합니다. 병원명·주소·우편번호·전화번호는 기존 대조 규칙으로 확인한 값으로 채웁니다. 새 조회 요청은 외부 API를 다시 확인하고, 여러 후보 중 선택하는 단계와 가입을 완료하는 단계에서는 최초 조회 결과를 15분간 재사용합니다. [병원 정보 저장과 전환](docs/hospital-catalog.md)
+
+가입 후 기본정보는 **한국시간 매일 새벽 01시**에 갱신합니다. 월 서울, 화 경기, 수 부산·전남광주·경남, 목 대구·인천·경북, 금 전북·충남·대전, 토 충북·강원·울산·제주·세종·광주 별도 순서입니다. 해당 지역의 활성 가입 병원만 심평원에서 조회하고 기관 식별값이 정확히 일치한 기본정보를 반영합니다. 월~토 실패 요청은 즉시 재시도하지 않으며, 일요일에는 그 주에 기록한 실패·중단 요청만 한 번 다시 요청합니다. 일요일에도 실패하면 다음 정기 갱신일까지 기존 정보를 유지합니다. 전국 병원 목록을 다시 저장하거나 계정·의료진·예약·리뷰를 변경하지 않습니다. [갱신 범위·일정·실패 처리](docs/hospital-catalog.md#등록-병원-기본정보-정기-갱신)
 
 ### 요청 처리 구조
 
@@ -106,73 +109,91 @@ CORS 필터를 가장 먼저 실행하여 허용한 화면 출처와 HTTP 메서
 
 #### 병원 검색
 
-| 단계 | 연결 코드·역할 |
+| 단계 (Process) | 연결 코드·역할 |
 | --- | --- |
-| 화면 동작 | 병원 찾기에서 이름·지역·진료과 검색 |
+| 동작 | 병원 찾기에서 이름·지역·진료과 검색 |
 | API | `GET /api/hospitals` |
-| 검색 조건 | 쿼리 파라미터 `query`, `region`, `department` 전달 |
+| 검색조건 | 쿼리 파라미터 `query`, `region`, `department` 전달 |
 | 컨트롤러 | [HospitalController](backend/src/main/java/kr/dmu/hospital/integration/HospitalController.java)<br>`search()` |
 | 서비스 | [HospitalService](backend/src/main/java/kr/dmu/hospital/integration/HospitalService.java)<br>`search()` |
-| React 화면 | [App.tsx의 SearchPage](frontend/src/App.tsx)<br>병원 목록·평균 별점 표시 |
+| 화면 | [App.tsx의 SearchPage](frontend/src/App.tsx)<br>병원 목록·평균 별점 표시 |
+| CORS | [SecurityConfig](backend/src/main/java/kr/dmu/hospital/config/SecurityConfig.java)<br>`CorsFilter` 등록. 기본은 동일 출처이며, 타 출처의 검색 요청은 허용 정책 확인 |
+| AOP | [ControllerLoggingAspect](backend/src/main/java/kr/dmu/hospital/common/ControllerLoggingAspect.java)<br>`search()` 실행 전후의 시간 측정·성공/오류 기록 |
+| 예외처리 | [ApiErrorHandler](backend/src/main/java/kr/dmu/hospital/common/ApiErrorHandler.java)<br>지원하지 않는 진료과는 `400` · “지원하는 진료과를 선택해 주세요.” |
 
 #### 개인 로그인
 
-| 단계 | 연결 코드·역할 |
+| 단계 (Process) | 연결 코드·역할 |
 | --- | --- |
-| 화면 동작 | 개인 로그인에서 아이디·비밀번호 제출 |
+| 동작 | 개인 로그인에서 아이디·비밀번호 제출 |
 | API | `POST /api/auth/login` |
 | 컨트롤러 | [AuthController](backend/src/main/java/kr/dmu/hospital/auth/AuthController.java)<br>`login()` |
 | 서비스 | [AuthService](backend/src/main/java/kr/dmu/hospital/auth/AuthService.java)<br>`login()` |
-| React 화면 | [App.tsx의 AuthDialog](frontend/src/App.tsx)<br>로그인 상태 반영 또는 오류 안내 |
+| 화면 | [App.tsx의 AuthDialog](frontend/src/App.tsx)<br>로그인 상태 반영 또는 오류 안내 |
+| CORS | [SecurityConfig](backend/src/main/java/kr/dmu/hospital/config/SecurityConfig.java)<br>`CorsFilter` 등록. 기본은 동일 출처이며, 타 출처의 로그인 요청은 허용 정책 확인 |
+| AOP | [ControllerLoggingAspect](backend/src/main/java/kr/dmu/hospital/common/ControllerLoggingAspect.java)<br>`login()` 실행 전후의 시간 측정·성공/오류 기록. 비밀번호는 기록하지 않음 |
+| 예외처리 | [ApiErrorHandler](backend/src/main/java/kr/dmu/hospital/common/ApiErrorHandler.java)<br>아이디 또는 비밀번호 불일치는 `401` · “아이디 또는 비밀번호가 맞지 않습니다.” |
 
 #### 병원 로그인
 
-| 단계 | 연결 코드·역할 |
+| 단계 (Process) | 연결 코드·역할 |
 | --- | --- |
-| 화면 동작 | 사업자번호 조회 후 병원 선택·비밀번호 제출 |
-| 조회 API | `POST /api/auth/hospital/login/hospitals` |
-| 로그인 API | `POST /api/auth/hospital/login` |
+| 동작 | 사업자번호 조회 후 병원 선택·비밀번호 제출 |
+| 조회 | `POST /api/auth/hospital/login/hospitals` |
+| 로그인 | `POST /api/auth/hospital/login` |
 | 컨트롤러 | [HospitalAccountController](backend/src/main/java/kr/dmu/hospital/auth/HospitalAccountController.java)<br>각 요청에 대응하는 `loginHospitals()`, `login()` |
 | 서비스 | [HospitalAccountService](backend/src/main/java/kr/dmu/hospital/auth/HospitalAccountService.java)<br>각 요청에 대응하는 `loginHospitals()`, `login()` |
-| React 화면 | [HospitalAuthForm.tsx](frontend/src/HospitalAuthForm.tsx)<br>가입 병원 선택·로그인 결과 표시 |
+| 화면 | [HospitalAuthForm.tsx](frontend/src/HospitalAuthForm.tsx)<br>가입 병원 선택·로그인 결과 표시 |
+| CORS | [SecurityConfig](backend/src/main/java/kr/dmu/hospital/config/SecurityConfig.java)<br>`CorsFilter` 등록. 기본은 동일 출처이며, 타 출처의 조회·로그인 요청은 허용 정책 확인 |
+| AOP | [ControllerLoggingAspect](backend/src/main/java/kr/dmu/hospital/common/ControllerLoggingAspect.java)<br>`loginHospitals()`, `login()` 각각의 실행 시간·성공/오류 기록 |
+| 예외처리 | [ApiErrorHandler](backend/src/main/java/kr/dmu/hospital/common/ApiErrorHandler.java)<br>유효한 병원 계정의 비밀번호만 틀리면 `401` · “비밀번호가 일치하지 않아요.” |
 
 #### 예약 확정
 
-| 단계 | 연결 코드·역할 |
+| 단계 (Process) | 연결 코드·역할 |
 | --- | --- |
-| 화면 동작 | 병원 상세에서 의료진·시간을 선택하고 예약 확정 |
+| 동작 | 병원 상세에서 의료진·시간을 선택하고 예약 확정 |
 | API | `POST /api/reservations` |
-| 요청 데이터 | 본문 `slotId`와 헤더 `Idempotency-Key` 전달 |
+| 요청값 | 본문 `slotId`와 헤더 `Idempotency-Key` 전달 |
 | 컨트롤러 | [BookingController](backend/src/main/java/kr/dmu/hospital/booking/BookingController.java)<br>`create()` |
 | 서비스 | [BookingService](backend/src/main/java/kr/dmu/hospital/booking/BookingService.java)<br>`create()` |
-| React 화면 | [App.tsx의 BookingPage](frontend/src/App.tsx)<br>예약 성공 후 내 예약으로 이동, 실패 시 시간 목록 갱신 |
+| 화면 | [App.tsx의 BookingPage](frontend/src/App.tsx)<br>예약 성공 후 내 예약으로 이동, 실패 시 시간 목록 갱신 |
+| CORS | [SecurityConfig](backend/src/main/java/kr/dmu/hospital/config/SecurityConfig.java)<br>`CorsFilter` 등록. 타 출처 요청은 허용 정책을 확인하며, preflight에 `Idempotency-Key` 헤더 허용 여부도 적용 |
+| AOP | [ControllerLoggingAspect](backend/src/main/java/kr/dmu/hospital/common/ControllerLoggingAspect.java)<br>`create()` 실행 전후의 시간 측정·성공/오류 기록 |
+| 예외처리 | [ApiErrorHandler](backend/src/main/java/kr/dmu/hospital/common/ApiErrorHandler.java)<br>선택한 시간이 마감되면 `409` · “선택한 시간이 마감되었거나 예약할 수 없습니다. 다른 시간을 선택해 주세요.” |
 
 #### 진료 완료
 
-| 단계 | 연결 코드·역할 |
+| 단계 (Process) | 연결 코드·역할 |
 | --- | --- |
-| 화면 동작 | 우리 병원 관리에서 진료 완료 확인 |
+| 동작 | 우리 병원 관리에서 진료 완료 확인 |
 | API | `POST /api/hospital/manage/reservations/{id}/complete` |
 | 컨트롤러 | [HospitalManagementController](backend/src/main/java/kr/dmu/hospital/booking/HospitalManagementController.java)<br>`completeReservation()` |
 | 서비스 | [BookingService](backend/src/main/java/kr/dmu/hospital/booking/BookingService.java)<br>`completeManagedReservation()` |
-| React 화면 | [HospitalManagement.tsx](frontend/src/HospitalManagement.tsx)<br>예약 상태·목록 갱신 및 완료 안내 |
+| 화면 | [HospitalManagement.tsx](frontend/src/HospitalManagement.tsx)<br>예약 상태·목록 갱신 및 완료 안내 |
+| CORS | [SecurityConfig](backend/src/main/java/kr/dmu/hospital/config/SecurityConfig.java)<br>`CorsFilter` 등록. 기본은 동일 출처이며, 타 출처의 완료 요청은 허용 정책 확인 |
+| AOP | [ControllerLoggingAspect](backend/src/main/java/kr/dmu/hospital/common/ControllerLoggingAspect.java)<br>`completeReservation()` 실행 전후의 시간 측정·성공/오류 기록 |
+| 예외처리 | [ApiErrorHandler](backend/src/main/java/kr/dmu/hospital/common/ApiErrorHandler.java)<br>취소된 예약은 `409` · “취소된 예약은 진료 완료할 수 없습니다.” |
 
 #### 리뷰 작성
 
-| 단계 | 연결 코드·역할 |
+| 단계 (Process) | 연결 코드·역할 |
 | --- | --- |
-| 화면 동작 | 개인 완료 내역에서 병원·의료진 리뷰 저장 |
+| 동작 | 개인 완료 내역에서 병원·의료진 리뷰 저장 |
 | API | `POST /api/reservations/{id}/review` |
-| 요청 데이터 | 본문 `target`, `rating`, `comment` 전달 |
+| 요청값 | 본문 `target`, `rating`, `comment` 전달 |
 | 컨트롤러 | [BookingController](backend/src/main/java/kr/dmu/hospital/booking/BookingController.java)<br>`submitReview()` |
 | 서비스 | [BookingService](backend/src/main/java/kr/dmu/hospital/booking/BookingService.java)<br>`submitReview()` |
-| React 화면 | [HospitalReviews.tsx의 ReviewEditor](frontend/src/HospitalReviews.tsx)<br>작성 완료 상태 반영·리뷰 조회 캐시 갱신 |
+| 화면 | [HospitalReviews.tsx의 ReviewEditor](frontend/src/HospitalReviews.tsx)<br>작성 완료 상태 반영·리뷰 조회 캐시 갱신 |
+| CORS | [SecurityConfig](backend/src/main/java/kr/dmu/hospital/config/SecurityConfig.java)<br>`CorsFilter` 등록. 기본은 동일 출처이며, 타 출처의 리뷰 저장 요청은 허용 정책 확인 |
+| AOP | [ControllerLoggingAspect](backend/src/main/java/kr/dmu/hospital/common/ControllerLoggingAspect.java)<br>`submitReview()` 실행 전후의 시간 측정·성공/오류 기록. 리뷰 본문은 기록하지 않음 |
+| 예외처리 | [ApiErrorHandler](backend/src/main/java/kr/dmu/hospital/common/ApiErrorHandler.java)<br>작성 기간이 지나면 `409` · “리뷰는 진료 완료 후 7일 동안 작성할 수 있어요.” |
 
-표의 API가 컨트롤러 메서드까지 도달하면 [ControllerLoggingAspect](backend/src/main/java/kr/dmu/hospital/common/ControllerLoggingAspect.java)가 공통으로 실행됩니다. 예를 들어 검색은 `HospitalController.search`, 예약은 `BookingController.create`의 실행 결과와 시간을 기록합니다. Tomcat·`DispatcherServlet`·`HandlerAdapter`는 Spring Boot가 제공하는 공통 처리 부분이고, 기능별 업무 규칙은 표에 연결한 컨트롤러와 서비스에 있습니다. AOP는 그 컨트롤러 메서드 호출을 감싸며 화면이나 별도 URL을 만드는 기능이 아닙니다.
+표의 CORS·AOP·예외 처리 행은 각 화면이 함께 사용하는 **공통 코드와 적용 지점**입니다. Tomcat·`DispatcherServlet`·`HandlerAdapter`는 Spring Boot가 제공하고, 기능별 업무 규칙은 연결한 컨트롤러와 서비스에서 처리합니다. AOP는 컨트롤러 메서드 호출을 감싸며 화면이나 별도 URL을 만들지 않습니다.
 
-**CORS는 화면마다 따로 구현하지 않습니다.** 운영 화면은 같은 도메인의 `/api`를 호출하고 로컬 개발도 Vite의 `/api` 프록시를 사용하므로 기본 요청은 브라우저 기준 동일 출처입니다. 허용된 프론트엔드가 다른 출처의 API를 직접 호출할 때 [SecurityConfig의 CORS 정책](backend/src/main/java/kr/dmu/hospital/config/SecurityConfig.java)을 적용합니다. 그중 브라우저가 사전 확인을 요구하는 요청은 `OPTIONS`를 먼저 보내며, 이때 CORS 필터가 로그인·DB 점검 전에 응답합니다. 모든 버튼 클릭마다 preflight가 발생하는 것은 아닙니다.
+운영 화면은 같은 도메인의 `/api`를 호출하고 로컬 개발도 Vite 프록시를 사용하므로 기본은 동일 출처입니다. 타 출처 요청에 브라우저가 사전 확인을 요구하면 `OPTIONS`를 먼저 보내며, CORS 필터가 로그인·DB 점검 전에 처리합니다. 모든 버튼 클릭마다 preflight가 발생하는 것은 아닙니다.
 
-**화면에 보이는 오류도 발생 위치에 따라 처리합니다.** 유효한 병원 계정을 선택했지만 비밀번호가 틀리면 `HospitalAccountService.login`이 `ApiException(401)`을, 선택한 시간이 마감되면 `BookingService`가 `ApiException(409)`를 발생시킵니다. AOP는 예외를 그대로 전달하고 [ApiErrorHandler](backend/src/main/java/kr/dmu/hospital/common/ApiErrorHandler.java)가 안내 JSON으로 바꿔 로그인창·예약창에 표시합니다. 반면 인증·권한 필터에서 거절한 `401/403`과 저장 구조 점검 필터의 `503`은 컨트롤러·AOP·Advice에 도달하기 전에 끝납니다.
+표에 든 업무 오류는 서비스가 `ApiException`으로 발생시키고 AOP가 그대로 전달하면 `ApiErrorHandler`가 안내 JSON으로 변환합니다. 반면 인증·권한 필터에서 거절한 `401/403`과 저장 구조 점검 필터의 `503`은 컨트롤러·AOP·Advice에 도달하기 전에 끝납니다.
 
 각 API의 반환값은 `HttpMessageConverter`가 JSON HTTP 응답으로 변환하고, [공통 요청 함수 api.ts](frontend/src/api.ts)를 통해 React 상태와 위 화면 컴포넌트에 반영됩니다. 여기서 사용자가 보는 **View는 React 화면**이며 서버가 `ViewResolver`로 JSP를 골라 렌더링하는 단계는 없습니다.
 
@@ -239,7 +260,7 @@ hospital-reservation/
 │       ├── repository-checks.yml               # 문서·파일·저장소 규칙 검사
 │       ├── application-checks.yml              # 프론트엔드·백엔드 빌드와 테스트
 │       ├── vercel-production.yml               # 검사된 main을 develop에 반영하고 운영 배포
-│       └── hospital-catalog-sync.yml           # 중단된 전국 병원 기본정보 동기화 기록
+│       └── hospital-catalog-sync.yml           # 등록 병원 기본정보 지역별 갱신·일요일 재시도
 ├── backend/                                    # Java 21·Spring Boot JSON API
 │   ├── src/main/java/kr/dmu/hospital/           # 백엔드 기능별 Java 패키지
 │   │   ├── HospitalApplication.java            # Spring Boot 실행 진입점
@@ -289,6 +310,9 @@ hospital-reservation/
 │   ├── check_repository.py                    # 저장소 파일·문서 규칙 검사
 │   ├── smoke-http.mjs                         # HTTP 기능 확인
 │   ├── migrate-registered-hospitals.mjs        # 기존 가입 병원 데이터 전환
+│   ├── registered-hospital-schedule.mjs        # 한국시간 갱신 요일·주차와 지역 결정
+│   ├── refresh-registered-hospitals.mjs        # 가입 병원 기본정보 갱신·실패 요청 관리
+│   ├── fetch-registered-hospital-basics.py     # 심평원 기본정보 한 페이지 조회·기관 ID 대조
 │   └── tests/                                 # 실행·동기화·데이터 도구 테스트
 ├── .env.example                                # 로컬 환경변수 항목과 예시
 ├── package.json                                # 통합 실행·운영 도구 의존성과 명령
