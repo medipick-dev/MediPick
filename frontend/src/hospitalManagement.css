@@ -6,6 +6,10 @@
 .auth-account-tabs button[aria-selected=true]{background:#fff;color:#28599a;box-shadow:0 2px 7px #243b5310}
 .auth-account-tabs button:disabled{cursor:wait}
 .business-lookup-row{display:flex;gap:8px;align-items:center}.business-lookup-row input{min-width:0;flex:1}.business-lookup-row button{flex:none;white-space:nowrap;padding-inline:15px}
+.hospital-auth-form .hospital-login-help{margin:0;color:#637387;font-size:14px;line-height:1.6}
+.hospital-auth-form.auth-login-form .signup-identity-summary{padding:13px 16px;border:1px solid #dbe5ef;border-radius:12px;background:#f4f7fb}
+.hospital-auth-form.auth-login-form .signup-identity-summary dl>div{grid-template-columns:6rem minmax(0,1fr)}
+.hospital-auth-form.auth-login-form .signup-step-actions{display:flex;gap:9px}
 .verified-hospital{display:grid;gap:14px;padding:18px;background:#f7faff;border:1px solid #dce7f3;border-radius:14px}
 .verified-title{display:flex;align-items:center;gap:8px;margin:0;color:#365d8b;font-weight:700;font-size:14px}
 .hospital-candidates{display:grid;gap:8px;margin:0;padding:0;list-style:none}

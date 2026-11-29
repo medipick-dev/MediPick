@@ -52,14 +52,29 @@ public class UserIndexes implements ApplicationRunner {
             new IndexOptions().expireAfter(0L, TimeUnit.SECONDS).name("social_signup_expiry_v1"));
         mongo.getCollection(HospitalAccountService.VERIFICATIONS).createIndex(new Document("expiresAt", 1),
             new IndexOptions().expireAfter(0L, TimeUnit.SECONDS).name("hospital_signup_verification_expiry_v1"));
-        mongo.getCollection(HospitalAccountService.REGISTRATIONS).createIndex(new Document("businessNumber", 1),
-            new IndexOptions().unique(true).name("hospital_registration_business_v1"));
+        // Create the lock collection before transactions; _id serializes registrations sharing a business number.
+        mongo.getCollection(HospitalAccountService.BUSINESS_CLAIMS).createIndex(new Document("_id", 1), new IndexOptions().name("_id_"));
+        mongo.getCollection(HospitalAccountService.REGISTRATIONS).createIndex(new Document("businessNumber", 1).append("status", 1),
+            new IndexOptions().name("hospital_registration_business_status_v2"));
         mongo.getCollection(HospitalAccountService.REGISTRATIONS).createIndex(new Document("userId", 1),
             new IndexOptions().unique(true).name("hospital_registration_owner_v1"));
         mongo.getCollection(HospitalAccountService.REGISTRATIONS).createIndex(new Document("status", 1).append("_id", 1),
             new IndexOptions().name("hospital_registration_status_v1"));
         mongo.getCollection("users").createIndex(new Document("loginId", 1),
                 new IndexOptions().unique(true).name("user_login_id_v1"));
+        mongo.getCollection("users").createIndex(new Document("hospitalId", 1),
+                new IndexOptions().unique(true).name("user_hospital_id_v1")
+                    .partialFilterExpression(new Document("role", "HOSPITAL").append("hospitalId", new Document("$type", "string"))));
+        mongo.getCollection("users").createIndex(new Document("role", 1).append("businessNumber", 1),
+                new IndexOptions().name("user_hospital_business_v1"));
+        // Preserve old protection until the replacement lookup and per-hospital uniqueness indexes exist.
+        for (Document index : mongo.getCollection(HospitalAccountService.REGISTRATIONS).listIndexes()) {
+            if ("hospital_registration_business_v1".equals(index.getString("name"))) {
+                try { mongo.getCollection(HospitalAccountService.REGISTRATIONS).dropIndex("hospital_registration_business_v1"); }
+                catch (MongoException error) { if (error.getCode() != 27) throw error; }
+                break;
+            }
+        }
         mongo.getCollection("users").createIndex(new Document("socialIdentity", 1),
                 new IndexOptions().unique(true).name("user_social_identity_v1")
                     .partialFilterExpression(new Document("socialIdentity", new Document("$type", "string"))));

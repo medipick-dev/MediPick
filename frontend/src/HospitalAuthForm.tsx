@@ -1,9 +1,9 @@
-import {useEffect,useRef,useState} from 'react';
+import {useEffect,useLayoutEffect,useRef,useState} from 'react';
 import type {FormEvent} from 'react';
 import {useMutation} from '@tanstack/react-query';
 import {AlertCircle,CheckCircle2,ChevronRight,LoaderCircle,Search} from 'lucide-react';
 import {api,ApiError} from './api';
-import type {AuthResult,HospitalAccountInfo,HospitalLookup,VerifiedHospitalLookup} from './api';
+import type {AuthResult,HospitalAccountInfo,HospitalLoginLookup,HospitalLookup,VerifiedHospitalLookup} from './api';
 import {formatPhone} from './phoneFormatting';
 import SignupPasswordFields from './SignupPasswordFields';
 import SignupSteps from './SignupSteps';
@@ -21,17 +21,23 @@ export default function HospitalAuthForm({mode,onSuccess,onBusy}:{mode:'login'|'
   const [password,setPassword]=useState('');
   const [passwordConfirmation,setPasswordConfirmation]=useState('');
   const [result,setResult]=useState<HospitalLookup|null>(null);
+  const [loginResult,setLoginResult]=useState<HospitalLoginLookup|null>(null);
+  const [loginHospitalId,setLoginHospitalId]=useState('');
   const [candidate,setCandidate]=useState<HospitalAccountInfo|null>(null);
   const [error,setError]=useState('');
   const activeRequest=useRef<LookupRequest|null>(null);
+  const activeLoginRequest=useRef<{businessNumber:string}|null>(null);
   const submitting=useRef(false);
   const resultHeading=useRef<HTMLParagraphElement>(null);
+  const loginPassword=useRef<HTMLInputElement>(null);
   const confirmation=useRef<HTMLDialogElement>(null);
   const choiceButton=useRef<HTMLButtonElement|null>(null);
   const number=businessNumberDigits(businessNumber);
   const current=result?.businessNumber===number?result:null;
   const verified=current&&'hospital' in current?current:null;
   const choices=current&&'candidates' in current?current:null;
+  const loginChoices=loginResult?.businessNumber===number?loginResult:null;
+  const loginHospital=loginChoices?.candidates.find(hospital=>hospital.id===loginHospitalId);
   const lookup=useMutation({
     mutationFn:(request:LookupRequest)=>{
       const options={method:'POST',body:JSON.stringify(request)};
@@ -59,8 +65,25 @@ export default function HospitalAuthForm({mode,onSuccess,onBusy}:{mode:'login'|'
       if(activeRequest.current===request)activeRequest.current=null;
     }
   });
+  const loginLookup=useMutation({
+    mutationFn:(request:{businessNumber:string})=>api<HospitalLoginLookup>('/auth/hospital/login/hospitals',{method:'POST',body:JSON.stringify(request)}),
+    onSuccess:(response,request)=>{
+      if(activeLoginRequest.current!==request)return;
+      if(response.businessNumber!==request.businessNumber||!response.candidates.length){
+        setError('가입된 병원을 확인할 수 없어요. 사업자등록번호를 다시 조회해 주세요.');return;
+      }
+      setLoginResult(response);
+      setLoginHospitalId(response.candidates.length===1?response.candidates[0].id:'');
+    },
+    onError:(failure,request)=>{
+      if(activeLoginRequest.current===request)setError(failure.message);
+    },
+    onSettled:(_response,_failure,request)=>{
+      if(activeLoginRequest.current===request)activeLoginRequest.current=null;
+    }
+  });
   const auth=useMutation({
-    mutationFn:()=>api<AuthResult>(`/auth/hospital/${mode}`,{method:'POST',body:JSON.stringify({businessNumber:number,password,...(mode==='register'?{verificationToken:verified?.verificationToken}:{})})}),
+    mutationFn:()=>api<AuthResult>(`/auth/hospital/${mode}`,{method:'POST',body:JSON.stringify({businessNumber:number,password,...(registering?{verificationToken:verified?.verificationToken}:{hospitalId:loginHospital?.id})})}),
     onSuccess,
     onError:failure=>{
       if(registering&&failure instanceof ApiError&&[400,409,410].includes(failure.status)){
@@ -69,9 +92,14 @@ export default function HospitalAuthForm({mode,onSuccess,onBusy}:{mode:'login'|'
     },
     onSettled:()=>{submitting.current=false;}
   });
-  const busy=lookup.isPending||auth.isPending;
-  useEffect(()=>{onBusy(busy);return()=>onBusy(false);},[busy,onBusy]);
+  const busy=lookup.isPending||loginLookup.isPending||auth.isPending;
+  useLayoutEffect(()=>{onBusy(busy);return()=>onBusy(false);},[busy,onBusy]);
   useEffect(()=>{if(result)resultHeading.current?.focus();},[result]);
+  useEffect(()=>{
+    if(loginHospital)loginPassword.current?.focus();
+    else if(loginChoices)resultHeading.current?.focus();
+  },[loginChoices,loginHospital]);
+  useEffect(()=>()=>{activeRequest.current=null;activeLoginRequest.current=null;},[]);
   useEffect(()=>{
     const dialog=confirmation.current;
     if(!candidate||!dialog)return;
@@ -89,7 +117,7 @@ export default function HospitalAuthForm({mode,onSuccess,onBusy}:{mode:'login'|'
     setError('');closeConfirmation(true);
   }
   function changeNumber(value:string){
-    activeRequest.current=null;closeConfirmation();setBusinessNumber(formatBusinessNumber(value));setResult(null);setError('');lookup.reset();auth.reset();
+    activeRequest.current=null;activeLoginRequest.current=null;closeConfirmation();setBusinessNumber(formatBusinessNumber(value));setResult(null);setLoginResult(null);setLoginHospitalId('');setPassword('');setPasswordConfirmation('');setError('');lookup.reset();loginLookup.reset();auth.reset();
   }
   function startLookup(request:LookupRequest){
     if(busy||activeRequest.current)return;
@@ -101,8 +129,23 @@ export default function HospitalAuthForm({mode,onSuccess,onBusy}:{mode:'login'|'
     if(number.length!==10){setError('사업자등록번호 10자리를 입력해 주세요.');return;}
     startLookup({businessNumber:number});
   }
+  function findLoginHospitals(){
+    if(busy||activeLoginRequest.current)return;
+    if(number.length!==10){setError('사업자등록번호 10자리를 입력해 주세요.');return;}
+    const request={businessNumber:number};
+    activeLoginRequest.current=request;
+    setLoginResult(null);setLoginHospitalId('');setPassword('');setError('');auth.reset();loginLookup.mutate(request);
+  }
+  function chooseLoginHospital(hospitalId:string){
+    if(busy||!loginChoices?.candidates.some(hospital=>hospital.id===hospitalId))return;
+    setLoginHospitalId(hospitalId);setPassword('');setError('');auth.reset();
+  }
+  function previousLogin(){
+    if(busy)return;
+    setLoginHospitalId('');setPassword('');setError('');auth.reset();
+  }
   function submit(event:FormEvent){
-    event.preventDefault();if(busy||activeRequest.current||submitting.current||candidate)return;
+    event.preventDefault();if(busy||activeRequest.current||activeLoginRequest.current||submitting.current||candidate)return;
     if(number.length!==10){setError('사업자등록번호 10자리를 입력해 주세요.');return;}
     if(registering&&step===1){
       if(verified){setError('');setStep(2);}
@@ -110,6 +153,7 @@ export default function HospitalAuthForm({mode,onSuccess,onBusy}:{mode:'login'|'
       else findHospital();
       return;
     }
+    if(!registering&&!loginHospital){findLoginHospitals();return;}
     if(registering&&!verified){setStep(1);setError('사업자등록번호로 병원을 다시 조회해 주세요.');return;}
     if(registering&&password.length<8){setError('비밀번호를 8자 이상 입력해 주세요.');return;}
     if(registering&&(!passwordConfirmation||password!==passwordConfirmation)){setError('비밀번호 확인란에 같은 비밀번호를 입력해 주세요.');return;}
@@ -187,11 +231,32 @@ export default function HospitalAuthForm({mode,onSuccess,onBusy}:{mode:'login'|'
       <SignupPasswordFields password={password} confirmation={passwordConfirmation} maxLength={72} disabled={busy}
         onPasswordChange={value=>{setPassword(value);setError('');}}
         onConfirmationChange={value=>{setPasswordConfirmation(value);setError('');}}/>
-    </section>) : <>
-      {businessField}
-      <label className="field" htmlFor="hospital-password">비밀번호<input id="hospital-password" name="password" type="password"
+    </section>) : loginHospital ? <>
+      <section className="signup-identity-summary" aria-labelledby="hospital-login-summary-heading">
+        <h3 id="hospital-login-summary-heading">로그인할 병원</h3>
+        <dl>
+          <div><dt>병원명</dt><dd>{loginHospital.name}</dd></div>
+          <div><dt>사업자등록번호</dt><dd>{formatBusinessNumber(number)}</dd></div>
+          <div><dt>주소</dt><dd>{loginHospital.address}</dd></div>
+          <div><dt>전화번호</dt><dd>{loginHospital.tel?formatPhone(loginHospital.tel):'미제공'}</dd></div>
+        </dl>
+      </section>
+      <label className="field" htmlFor="hospital-password">비밀번호<input id="hospital-password" name="password" type="password" ref={loginPassword}
         autoComplete="current-password" value={password} onChange={e=>{setPassword(e.target.value);setError('');}}
-        required minLength={8} maxLength={72} disabled={auth.isPending} placeholder="비밀번호 입력"/></label>
+        required minLength={8} maxLength={72} disabled={busy} placeholder="비밀번호 입력"/></label>
+    </> : <>
+      <p className="hospital-login-help">사업자등록번호로 가입된 병원을 먼저 조회해 주세요.</p>
+      {businessField}
+      {loginChoices&&<section className="verified-hospital" aria-labelledby="hospital-login-choice-title">
+        <p className="verified-title" id="hospital-login-choice-title" ref={resultHeading} tabIndex={-1}>로그인할 병원을 선택해 주세요</p>
+        <ul className="hospital-candidates">
+          {loginChoices.candidates.map(hospital=><li key={hospital.id}><button type="button" disabled={busy} onClick={()=>chooseLoginHospital(hospital.id)}>
+            <span className="hospital-candidate-info"><strong>{hospital.name}</strong><span>{hospital.address}</span>
+              {hospital.tel&&<span>전화 {formatPhone(hospital.tel)}</span>}</span>
+            <ChevronRight size={18} aria-hidden="true"/>
+          </button></li>)}
+        </ul>
+      </section>}
     </>}
     {!candidate&&(error||auth.isError)&&<div className="notice error" role="alert"><AlertCircle size={19}/><div>{error||auth.error?.message}</div></div>}
     {registering ? <div className="signup-step-actions">
@@ -201,8 +266,13 @@ export default function HospitalAuthForm({mode,onSuccess,onBusy}:{mode:'login'|'
         : <button key="register" type="submit" className="button primary" disabled={busy||!verified||password.length<8||password!==passwordConfirmation}>
             {auth.isPending?<><LoaderCircle size={18} className="spin"/>처리 중</>:'병원 회원가입'}
           </button>}
-    </div> : <button className="button primary full auth-submit" type="submit" disabled={busy}>
-      {auth.isPending?<><LoaderCircle size={18} className="spin"/>처리 중</>:'병원 로그인'}
+    </div> : loginHospital ? <div className="signup-step-actions">
+      <button type="button" className="button secondary" disabled={busy} onClick={previousLogin}>이전</button>
+      <button className="button primary auth-submit" type="submit" disabled={busy}>
+        {auth.isPending?<><LoaderCircle size={18} className="spin"/>처리 중</>:'병원 로그인'}
+      </button>
+    </div> : <button className="button primary full auth-submit" type="submit" disabled={busy||number.length!==10}>
+      {loginLookup.isPending?<><LoaderCircle size={18} className="spin"/>조회 중</>:loginChoices?'다시 조회':'병원 조회'}
     </button>}
   </form>;
 }

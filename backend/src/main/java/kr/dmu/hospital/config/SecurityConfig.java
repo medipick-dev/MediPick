@@ -36,7 +36,7 @@ public class SecurityConfig {
                 .requestMatchers(HttpMethod.POST, "/api/auth/verification/email/send", "/api/auth/verification/email/confirm",
                         "/api/auth/verification/phone/confirm", "/api/auth/password/reset").permitAll()
                 .requestMatchers(HttpMethod.POST, "/api/auth/hospital/lookup", "/api/auth/hospital/lookup/select",
-                        "/api/auth/hospital/register", "/api/auth/hospital/login").permitAll()
+                        "/api/auth/hospital/register", "/api/auth/hospital/login", "/api/auth/hospital/login/hospitals").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/hospitals/**", "/api/doctors/**", "/api/slots").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/auth/me").authenticated()
                 .requestMatchers(HttpMethod.POST, "/api/auth/logout", "/api/auth/social/profile").authenticated()

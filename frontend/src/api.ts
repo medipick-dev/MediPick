@@ -15,6 +15,7 @@ export type Doctor = {id:string;hospitalId:string;departmentCode:string;name:str
 export type HospitalAccountInfo = {id:string;name:string;address:string;postalCode:string;tel:string;businessNumber?:string;departments?:Department[]};
 export type VerifiedHospitalLookup = {businessNumber:string;hospital:HospitalAccountInfo;verificationToken:string};
 export type HospitalLookup = VerifiedHospitalLookup | {businessNumber:string;candidates:HospitalAccountInfo[];selectionToken:string};
+export type HospitalLoginLookup = {businessNumber:string;candidates:HospitalAccountInfo[]};
 export type HospitalReservation = Reservation & {patientName:string;patientPhone:string};
 export type Slot = {id:string;doctorId:string;startAt:string;capacity:number;reservedCount:number;remaining:number;closed:boolean};
 export type Reservation = {id:string;status:'RESERVED'|'CANCELED';startAt:string;slotId:string;doctorId:string;hospitalId:string;hospitalName:string;departmentName:string;doctorName:string;createdAt:string};

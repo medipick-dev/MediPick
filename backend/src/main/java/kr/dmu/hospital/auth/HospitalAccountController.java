@@ -12,4 +12,5 @@ public class HospitalAccountController {
     @PostMapping("/lookup/select") public Map<String, Object> select(@RequestBody Map<String, Object> body) { return service.select(body); }
     @PostMapping("/register") public Map<String, Object> register(@RequestBody Map<String, Object> body) { return service.register(body); }
     @PostMapping("/login") public Map<String, Object> login(@RequestBody Map<String, Object> body) { return service.login(body); }
+    @PostMapping("/login/hospitals") public Map<String, Object> loginHospitals(@RequestBody Map<String, Object> body) { return service.loginHospitals(body); }
 }

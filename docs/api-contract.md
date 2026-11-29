@@ -9,6 +9,7 @@
 | 아이디 로그인 | POST `/api/auth/login` | 비회원 |
 | 병원 사업자번호 조회 | POST `/api/auth/hospital/lookup` | 비회원 |
 | 가입할 병원 선택 | POST `/api/auth/hospital/lookup/select` | 후보를 조회한 비회원 |
+| 로그인할 등록 병원 조회 | POST `/api/auth/hospital/login/hospitals` | 비회원 |
 | 병원 가입·로그인 | POST `/api/auth/hospital/register`, `/api/auth/hospital/login` | 비회원 |
 | 내 정보·로그아웃 | GET `/api/auth/me`, POST `/api/auth/logout` | 회원 또는 유효한 가입 임시 토큰 |
 | 개인 인증 설정·코드 확인 | GET `/api/auth/verification/config`, POST `/api/auth/verification/email/send`, `/email/confirm`, `/phone/confirm` | 목적별 비회원·가입 임시 권한·USER |
@@ -44,7 +45,9 @@
 
 층과 호수는 각각 두 자료에 모두 적힌 경우 일치해야 합니다. 한쪽에서 생략한 상세주소는 같은 사업장의 다른 공단 기록에 명시된 층·호와 충돌하지 않아야 합니다.
 
-병원명과 주소로 한 곳이 일치하면 바로 확인합니다. 여러 병원이 일치하면 가입 가능한 후보를 모두 반환합니다. 병원명이 직접 일치하는 곳이 없고 공단이 대학 의료원이나 운영 법인 명의로 응답하면, 같은 주소에서 같은 운영 주체를 확인할 수 있는 병원을 선택 후보로 반환합니다. 후보가 없으면 404, 이미 가입한 사업자번호이거나 모든 후보가 가입을 마쳤으면 409입니다.
+병원명과 주소로 한 곳이 일치하면 바로 확인합니다. 여러 병원이 일치하면 가입 가능한 후보를 모두 반환합니다. 병원명이 직접 일치하는 곳이 없고 공단이 대학 의료원이나 운영 법인 명의로 응답하면, 같은 주소에서 같은 운영 주체를 확인할 수 있는 병원을 선택 후보로 반환합니다. 후보가 없으면 404입니다. 조회에서 서로 다른 병원이 두 곳 이상 검증된 경우에만 같은 사업자번호로 병원별 계정을 만들 수 있습니다. 이 판단은 이미 가입한 병원을 후보에서 제외하기 전에 하므로 한 곳만 남아도 해당 병원은 가입할 수 있습니다. 검증된 병원이 한 곳뿐이면 기존 사업자번호 중복 가입을 막으며, 같은 병원은 사업자번호와 무관하게 항상 계정 하나만 허용합니다. 중복 가입이거나 모든 후보가 가입을 마쳤으면 409입니다.
+
+여러 병원을 허용하는 근거는 서버가 조회 확인 문서에 보관하고 병원 선택·가입 때 다시 검사합니다. 클라이언트가 병원 ID나 다중 가입 여부를 임의로 보내도 허용 범위를 넓힐 수 없습니다. 이전에 발급한 확인 문서에 이 근거가 없으면 단일 병원 가입 규칙을 적용합니다.
 
 가입 화면에서 후보를 누르면 병원명과 주소를 보여 주고 선택 여부를 묻습니다. 취소하면 목록으로 돌아갑니다. 선택을 확정하면 DB 병원 기본정보의 병원명, 주소, 우편번호, 전화번호를 읽기 전용으로 채웁니다. `hospital.name`은 식별된 운영 법인 표기를 제외하고 병원명의 띄어쓰기와 분원 표기를 유지합니다. `hospital.address`는 DB에 기록된 층·호를 포함한 전체 주소입니다.
 
@@ -52,8 +55,9 @@
 | --- | --- | --- |
 | 사업자번호 조회 | `{businessNumber}` | 단일 직접 일치는 `{businessNumber,hospital,verificationToken}`. 선택이 필요하면 `{businessNumber,candidates,selectionToken}`. 각 병원에 `id,name,address,postalCode,tel` 포함 |
 | 가입할 병원 선택 | `{businessNumber,selectionToken,hospitalId}` | 제시한 후보인지와 현재 DB 기본정보를 확인한 뒤 `{businessNumber,hospital,verificationToken}` 반환. 선택 토큰은 일회용이며 가입 확인의 만료 시각은 최초 조회로부터 15분 |
-| 병원 가입 | `{businessNumber,password,verificationToken}` | `{token,user}`. 조회 확인은 15분간 유효하고 한 번 사용. 서버가 DB 기본정보를 다시 확인 |
-| 병원 로그인 | `{businessNumber,password}` | `{token,user}`. 사업자번호는 하이픈 제거 후 10자리. User에 `role:HOSPITAL,hospitalId,businessNumber` 포함 |
+| 병원 가입 | `{businessNumber,password,verificationToken}` | `{token,user}`. 조회 확인은 15분간 유효하고 한 번 사용. 서버가 DB 기본정보와 조회에서 확인한 병원 범위·중복 등록 여부를 다시 확인 |
+| 로그인할 등록 병원 조회 | `{businessNumber}` | `{businessNumber,candidates}`. 해당 사업자번호의 계정과 연결된 활성 등록 병원만 반환. 각 후보는 `id,name,address,postalCode,tel`. 없으면 404 |
+| 병원 로그인 | `{businessNumber,hospitalId,password}` | `{token,user}`. 선택한 병원 계정의 비밀번호와 활성 등록을 확인. User에 `role:HOSPITAL,hospitalId,businessNumber` 포함. 기존 요청의 `hospitalId` 생략은 활성 계정이 한 개일 때만 허용하며 여러 개면 400 |
 | 의료진 등록 | `{name,departmentCode,specialty?}` | Doctor 응답. 신규 `active:true,isVirtual:false` |
 | 의료진 수정 | `{name,departmentCode,specialty?,active}` | 자기 병원 의료진만 수정. 예정된 예약이 있으면 진료과 변경 거절 |
 | 의료진 삭제 | DELETE `/api/hospital/manage/doctors/{id}`, 본문 없음 | `{id,deleted:true}`. 자기 병원만 가능. 예정된 `RESERVED` 예약이 있으면 409. 반복 삭제는 같은 성공 응답 |
@@ -61,6 +65,8 @@
 | 일정 수정 | `{capacity,closed}` | Slot 응답. 정원 0~100, 예약 인원 이하 축소·예약 있는 일정 휴진·지난 일정 수정 거절 |
 | 병원 예약 목록 | 선택 쿼리 `date=YYYY-MM-DD`, `status=RESERVED\|CANCELED` | `{items}`. 예약 응답에 `patientName,patientPhone`만 추가 |
 | 병원 예약 변경·취소 | 변경 `{slotId}`, 취소 본문 없음 | `Idempotency-Key` 필요. 같은 병원의 일정만 이동 가능. 기존 예약 응답 형태 유지 |
+
+로그인 화면은 사업자번호 조회 → 가입된 병원 선택 → 해당 병원 비밀번호 입력 순서입니다. 후보가 한 곳이면 자동으로 선택하고, 여러 곳이면 병원명·주소를 보고 선택합니다. 사업자번호는 하이픈을 제거한 10자리로 처리합니다. 후보 조회에는 비밀번호나 회원 식별정보를 반환하지 않으며, 다른 사업자번호의 병원 또는 잘못된 비밀번호로 로그인하면 401입니다. 사업자번호나 병원 선택을 바꾸면 이전 비밀번호 입력을 지웁니다.
 
 병원 정보 응답에는 기본정보와 `businessNumber`, 운영 진료과 `departments`, 의료진 등록용 `availableDepartments`가 있습니다. 병원명·주소·우편번호·전화번호는 읽기 전용이며 전화번호가 없으면 빈 문자열입니다. 등록된 병원이라도 의료진·일정을 직접 등록하기 전에는 예약 가능 항목이 비어 있습니다.
 

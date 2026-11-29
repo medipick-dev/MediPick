@@ -11,6 +11,8 @@ import org.springframework.data.mongodb.MongoTransactionManager;
 import org.springframework.data.mongodb.core.MongoTemplate;
 import org.springframework.data.mongodb.core.query.Criteria;
 import org.springframework.data.mongodb.core.query.Query;
+import org.springframework.data.mongodb.core.query.Update;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -221,14 +223,18 @@ public class MemberService {
     private int deleteHospitalRegistration(Document user, String adminId) {
         String hospitalId = user.getString("hospitalId");
         String businessNumber = user.getString("businessNumber");
+        if (businessNumber != null) {
+            mongo.upsert(Query.query(Criteria.where("_id").is(businessNumber)), new Update().inc("revision", 1L), HospitalAccountService.BUSINESS_CLAIMS);
+        }
         if (hospitalId == null || businessNumber == null
                 || mongo.remove(Query.query(Criteria.where("_id").is(hospitalId).and("userId").is(user.getString("_id"))
                         .and("businessNumber").is(businessNumber)), HospitalAccountService.REGISTRATIONS).getDeletedCount() != 1) {
             throw new ApiException(409, "병원 가입 정보를 확인하지 못해 삭제를 취소했습니다. 다시 확인해 주세요.");
         }
         int canceled = booking.closeHospitalBookings(hospitalId, adminId);
-        mongo.remove(Query.query(new Criteria().orOperator(Criteria.where("businessNumber").is(businessNumber),
-                Criteria.where("hospitalId").is(hospitalId))), HospitalAccountService.VERIFICATIONS);
+        mongo.remove(Query.query(new Criteria().orOperator(Criteria.where("hospitalId").is(hospitalId),
+                Criteria.where("candidates.id").is(hospitalId),
+                Criteria.where("businessNumber").is(businessNumber).and("hospitalId").exists(false).and("candidates").exists(false))), HospitalAccountService.VERIFICATIONS);
         return canceled;
     }
 
@@ -270,6 +276,7 @@ public class MemberService {
     private boolean retryable(Throwable error) {
         Throwable cause = error;
         while (cause != null) {
+            if (cause instanceof DuplicateKeyException) return true;
             if (cause instanceof MongoException mongoError
                     && (mongoError.hasErrorLabel("TransientTransactionError")
                     || mongoError.hasErrorLabel("UnknownTransactionCommitResult")
