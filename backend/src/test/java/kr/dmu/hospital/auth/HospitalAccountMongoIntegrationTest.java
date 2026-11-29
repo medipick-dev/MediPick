@@ -12,6 +12,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
@@ -355,6 +356,56 @@ class HospitalAccountMongoIntegrationTest {
         assertEquals(1, mongo.getCollection(HospitalAccountService.REGISTRATIONS).countDocuments());
     }
 
+    @ParameterizedTest @ValueSource(booleans = {false, true})
+    void competingRegistrationWaitsForASlowBusinessClaimTransaction(boolean multipleHospitals) throws Exception {
+        Map<String, Object> first;
+        Map<String, Object> second;
+        if (multipleHospitals) {
+            yonseiHospitals();
+            first = accounts.select(selection(accounts.lookup(Map.of("businessNumber", YONSEI_NUMBER)), "dental"));
+            second = accounts.select(selection(accounts.lookup(Map.of("businessNumber", YONSEI_NUMBER)), "severance"));
+        } else {
+            first = accounts.lookup(Map.of("businessNumber", NUMBER));
+            mongo.updateFirst(Query.query(Criteria.where("_id").is("test-hospital")), new Update().set("active", false), "hospitals");
+            mongo.insert(HospitalBusinessMatchTest.hospital().append("_id", "second"), "hospitals");
+            second = accounts.lookup(Map.of("businessNumber", NUMBER));
+            mongo.updateFirst(Query.query(Criteria.where("_id").is("test-hospital")), new Update().set("active", true), "hospitals");
+        }
+        // Both templates use the same factory so their real writes join each thread's Mongo transaction.
+        var leadingMongo = spy(new MongoTemplate(mongo.getMongoDatabaseFactory(), mongo.getConverter()));
+        var competingMongo = spy(new MongoTemplate(mongo.getMongoDatabaseFactory(), mongo.getConverter()));
+        var leadingHasLock = new CountDownLatch(1);
+        var competitorAttemptsLock = new CountDownLatch(1);
+        doAnswer(invocation -> {
+            leadingHasLock.countDown();
+            assertTrue(competitorAttemptsLock.await(10, TimeUnit.SECONDS), "Competing registration did not attempt the business claim.");
+            // Simulate a slow database write while the first transaction still owns the business claim.
+            Thread.sleep(200);
+            return invocation.callRealMethod();
+        }).when(leadingMongo).insert(any(Document.class), eq(HospitalAccountService.REGISTRATIONS));
+        doAnswer(invocation -> {
+            competitorAttemptsLock.countDown();
+            return invocation.callRealMethod();
+        }).when(competingMongo).upsert(any(Query.class), any(Update.class), eq(HospitalAccountService.BUSINESS_CLAIMS));
+        var manager = new MongoTransactionManager(mongo.getMongoDatabaseFactory());
+        var leadingAccounts = new HospitalAccountService(leadingMongo, new BCryptPasswordEncoder(), auth, comwel, manager);
+        var competingAccounts = new HospitalAccountService(competingMongo, new BCryptPasswordEncoder(), auth, comwel, manager);
+        var executor = Executors.newFixedThreadPool(2);
+        try {
+            Future<Integer> leading = executor.submit(() -> registrationStatus(leadingAccounts, first));
+            assertTrue(leadingHasLock.await(10, TimeUnit.SECONDS), "Leading registration did not acquire the business claim.");
+            Future<Integer> competing = executor.submit(() -> registrationStatus(competingAccounts, second));
+            assertEquals(200, leading.get(30, TimeUnit.SECONDS));
+            assertEquals(multipleHospitals ? 200 : 409, competing.get(30, TimeUnit.SECONDS));
+            assertEquals(multipleHospitals ? 2 : 1, mongo.getCollection("users").countDocuments());
+            assertEquals(multipleHospitals ? 2 : 1, mongo.getCollection(HospitalAccountService.REGISTRATIONS).countDocuments());
+        } finally {
+            competitorAttemptsLock.countDown();
+            executor.shutdownNow();
+            assertTrue(executor.awaitTermination(10, TimeUnit.SECONDS), "Registration workers did not stop before database cleanup.");
+        }
+    }
+
     @Test void indexMigrationPreservesLegacyAccountsAndRemovesOnlyBusinessNumberUniqueness() {
         yonseiHospitals();
         var dental = registerYonsei("dental", PASSWORD);
@@ -600,6 +651,11 @@ class HospitalAccountMongoIntegrationTest {
             for (var request : requests) statuses.add(request.get(30, TimeUnit.SECONDS));
         }
         return statuses.stream().sorted().toList();
+    }
+
+    private int registrationStatus(HospitalAccountService service, Map<String, Object> lookup) {
+        try { service.register(registration(lookup)); return 200; }
+        catch (ApiException error) { return error.getStatus(); }
     }
 
     private List<String> loginCandidateIds(Map<String, Object> result) {

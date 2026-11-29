@@ -32,6 +32,7 @@ public class HospitalAccountService {
     public static final String REGISTRATIONS = "hospitalRegistrations";
     public static final String VERIFICATIONS = "hospitalSignupVerifications";
     public static final String BUSINESS_CLAIMS = "hospitalBusinessClaims";
+    private static final int TRANSACTION_RETRIES = 8;
     private final MongoTemplate mongo;
     private final PasswordEncoder passwords;
     private final AuthService auth;
@@ -174,7 +175,13 @@ public class HospitalAccountService {
             try {
                 return transaction.execute(status -> work.get());
             } catch (RuntimeException error) {
-                if (error instanceof ApiException || !retryable(error) || attempt == 3) throw error;
+                if (error instanceof ApiException || !retryable(error) || attempt == TRANSACTION_RETRIES - 1) throw error;
+                // Let the transaction holding the business claim commit before retrying its contender.
+                try { Thread.sleep(15L * (attempt + 1)); }
+                catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                    throw new ApiException(503, "병원 가입 요청이 중단됐어요. 다시 시도해 주세요.");
+                }
             }
         }
     }
