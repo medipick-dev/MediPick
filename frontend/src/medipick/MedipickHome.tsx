@@ -2,6 +2,7 @@ import { memo, useCallback, useEffect, useRef, useState } from 'react'
 import type { CSSProperties, FormEvent } from 'react'
 import { ArrowDown, ArrowRight, ArrowUp, Search, Sparkles } from 'lucide-react'
 import { departmentName } from '../api'
+import { go } from '../navigation'
 import type { HomeProps } from './flow'
 import './film.css'
 import ScenePanes from './LiveScenes'
@@ -64,7 +65,7 @@ function HomeSearch() {
   const [field, setField] = useState('query')
   function search(event: FormEvent) {
     event.preventDefault()
-    window.location.hash = '/search?' + new URLSearchParams({ [field]: query.trim() })
+    go('/search?' + new URLSearchParams({ [field]: query.trim() }))
   }
   return <section className="film-search" aria-labelledby="film-search-title">
     <h2 id="film-search-title">찾는 병원이 있으신가요?</h2>
@@ -78,7 +79,7 @@ function HomeSearch() {
       <button type="submit">검색</button>
     </form>
     <nav aria-label="진료과별 병원 찾기">{homeDepartments.map(department =>
-      <a key={department.code} href={'#/search?department=' + department.code}>{department.name}</a>)}</nav>
+      <a key={department.code} href={'/search?department=' + department.code}>{department.name}</a>)}</nav>
   </section>
 }
 
@@ -230,8 +231,8 @@ export default function MedipickHome({ onBooking, onAccount, recommendation, ini
           <h1><span>내게 맞는 병원,</span>{' '}<br className="intro-break"/><span>여기서 찾아요.</span></h1>
           <p>증상에 맞는 병원 찾기부터 예약까지.</p>
           <div className="film-intro-actions">
-            <a href="#/chat"><Sparkles size={17} aria-hidden="true"/>AI 상담 시작</a>
-            <a href="#/search"><Search size={17} aria-hidden="true"/>병원 직접 찾기</a>
+            <a href="/chat"><Sparkles size={17} aria-hidden="true"/>AI 상담 시작</a>
+            <a href="/search"><Search size={17} aria-hidden="true"/>병원 직접 찾기</a>
           </div>
         </div>
           <div className="film-story-copy">

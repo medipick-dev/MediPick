@@ -23,7 +23,7 @@
 
 ## 1. 프로젝트 설명
 
-사용자는 AI 상담 또는 직접 검색으로 병원을 찾고, 정보의 출처를 확인한 다음 날짜·시간을 선택합니다. 로그인과 최종 확인을 거쳐 모의 예약을 저장하며, 마이페이지에서 변경·취소합니다.
+사용자는 AI 상담 또는 직접 검색으로 병원을 찾고, 정보의 출처를 확인한 다음 날짜·시간을 선택합니다. 로그인과 최종 확인을 거쳐 모의 예약을 저장하며, 내 예약에서 변경·취소하고 완료 내역을 확인합니다.
 
 병원은 가입 시 사업자번호로 근로복지공단 사업장 정보와 심평원 병원 기본정보를 대조합니다. 가입을 마친 병원만 메디픽의 병원 목록에 저장합니다. 병원은 의료진·진료과·시간·정원을 설정하고 자기 병원의 예약을 관리합니다. 개인 회원은 이메일·문자 인증을 거쳐 가입하고 마이페이지에서 정보를 관리합니다. 앱에서 접수된 예약과 외부 병원 접수 시스템(HIS)은 별도로 운영됩니다.
 
@@ -42,13 +42,16 @@
 | 구현 | 병원 상세의 카카오 지도·위치 표시, 카카오맵 길찾기·검색 연결 (지도 키·도메인 설정 필요) |
 | 구현 | 병원이 직접 의료진 등록·수정·삭제, 진료과·예약 시간·정원 설정, 자기 병원 예약 조회·변경·취소·진료 완료, 비밀번호 확인 후 병원 회원 탈퇴 |
 | 구현 | 관리자 개인/병원 회원 목록 분리, 개인 이름·연락처/병원 사업자번호 검색·50건 페이지 조회·회원 삭제, 전화번호 또는 이메일 중복 가입 차단, 문자 인증 직후 기존 가입 방식 안내 |
+| 구현 | 진료 완료 후 7일간 병원·의료진별 리뷰 작성, 평균 별점, 리뷰 좋아요·기본 좋아요순, 내 리뷰·좋아요 목록 |
+| 구현 | 일반 경로 기반 화면 주소, 병원 상세 새로고침·공유, 검색 조건·스크롤 복원, 기존 해시 주소 자동 전환 |
+| 구현 | CORS 사전 요청 처리, JWT 인증·역할별 권한, 컨트롤러 메서드 AOP 실행 기록, API 공통 예외 처리 |
 | 핵심 검증 | 동시 예약 정원, 중복 요청, 개인 예약 소유자와 병원 소속 확인, 기본정보 수정 차단, 변경·취소·진료 완료 정합성 |
-| 미구현·추후 검토 | 병원평가 정보, NMC 진료요일 보완, 동의·보관 기간을 검토한 상담 이력, 이메일 알림, 전체 예약 관리 도구 |
+| 미구현·추후 검토 | 공공 병원평가 정보, NMC 진료요일 보완, 동의·보관 기간을 검토한 상담 이력, 예약 이메일 알림, 관리자 전체 예약 조회 |
 | 범위 밖 | 실제 병원 접수, 진단·처방, 결제, 실시간 대기열, 사이트 내부 경로 계산·내비게이션, 모바일 앱 |
 
 병원 찾기의 병원명 검색은 띄어쓰기와 영문 대소문자를 구분하지 않는 부분 검색입니다. `서울대학교병원`과 `서울 대학교 병원`을 같은 조건으로 찾으며, 저장된 병원명에 공백이 있어도 붙여서 검색할 수 있습니다.
 
-병원 상세는 `#/hospitals/{병원 ID}` 주소로 열립니다. 주소를 공유하거나 새로고침해도 해당 병원 정보를 다시 조회하며, 선택한 진료과는 주소의 `department` 조건에 반영합니다. 병원 검색 조건은 주소에, 검색 결과의 스크롤 위치는 현재 탭의 세션에 보관합니다. 뒤로가기와 **병원 목록**으로 돌아갈 때 결과가 로드된 후 위치를 복원합니다. 예약 변경은 기존의 별도 흐름을 유지하며 공개 병원 주소에 회원·예약 정보를 넣지 않습니다.
+화면 주소는 `/search`, `/mypage`, `/hospitals/{병원 ID}`처럼 일반 경로를 사용합니다. 기존 `/#/search`, `/#/hospitals/{병원 ID}` 링크로 들어와도 같은 일반 경로로 전환합니다. 병원 상세를 공유하거나 새로고침하면 해당 병원 정보를 다시 조회하며, 선택한 진료과는 주소의 `department` 조건에 반영합니다. 병원 검색 조건은 주소에, 검색 결과의 스크롤 위치는 현재 탭의 세션에 보관합니다. 뒤로가기와 **병원 목록**으로 돌아갈 때 결과가 로드된 후 위치를 복원합니다. 예약 변경은 별도 흐름을 유지하며 공개 병원 주소에 회원·예약 정보를 넣지 않습니다.
 
 홈의 기본 대표 병원은 서울특별시의 **서울대학교병원**을 정확한 이름으로 조회합니다. 사용자가 지역·진료과를 바꾸거나 상담에서 병원을 선택하면 그 선택을 사용합니다.
 
@@ -66,16 +69,47 @@
 
 병원 가입 조회 시 공단 고용·산재보험 정보를 동시에 확인하고 심평원 기본 API에서 후보를 찾습니다. 법인·의료원 명의로 지역 전체 조회가 필요한 경우 불필요한 이름 조회를 생략합니다. 병원명·주소·우편번호·전화번호는 기존 대조 규칙으로 확인한 값으로 채웁니다. 새 조회 요청은 외부 API를 다시 확인하고, 여러 후보 중 선택하는 단계와 가입을 완료하는 단계에서는 최초 조회 결과를 15분간 재사용합니다. [병원 정보 저장과 전환](docs/hospital-catalog.md)
 
+### 요청 처리 구조
+
+화면은 React SPA가 구성하고 Spring Boot는 API 데이터를 JSON으로 반환합니다. `/hospitals/{병원 ID}`는 화면 주소이고 `/api/hospitals/{병원 ID}`는 병원 데이터를 읽는 API 주소입니다. 화면 주소를 직접 열거나 새로고침하면 Vercel이 `index.html`을 제공하고 React가 해당 경로를 표시합니다. API 요청은 내장 Tomcat과 서블릿 필터를 거쳐 `DispatcherServlet`이 매핑된 컨트롤러를 호출합니다.
+
+```mermaid
+flowchart TD
+    Request["HTTP API 요청"] --> Tomcat["내장 Tomcat"]
+    Tomcat --> Cors["CORS 필터"]
+    Cors --> Filters["저장 구조 점검 · Spring Security · JWT 필터"]
+    Filters --> Dispatcher["DispatcherServlet / HandlerAdapter"]
+    Dispatcher --> Aspect["컨트롤러 AOP 프록시"]
+    Aspect --> Controller["RestController → Service"]
+    Controller --> Converter["반환값 → HttpMessageConverter"]
+    Converter --> Response["JSON HTTP 응답"]
+    Response --> View["React 화면 갱신"]
+```
+
+정상 API 요청의 흐름이며, 필터에서 거절된 요청이나 예외는 해당 단계에서 오류 응답으로 끝납니다. AOP는 컨트롤러 메서드를 감싸는 프록시로 실행되고, 컨트롤러가 반환한 뒤 JSON 변환이 진행됩니다. 서버에서 JSP·Thymeleaf 뷰를 선택하는 `ViewResolver` 단계는 이 API 응답 흐름에 사용하지 않습니다. [상세 구조와 코드 위치](docs/architecture.md#요청-처리-구조)
+
+### CORS
+
+CORS 필터를 가장 먼저 실행하여 허용한 화면 출처와 HTTP 메서드·헤더를 확인합니다. 허용 출처의 preflight `OPTIONS` 요청은 로그인 검사와 저장 구조 점검 전에 처리하며, 허용 출처에 반환하는 인증 오류 `401/403`과 점검 중 `503` 응답에도 필요한 CORS 헤더를 적용합니다. 로컬 개발 주소와 설정된 프론트엔드 주소만 허용하며 임의의 출처를 허용하지 않습니다. CORS는 출처 정책이고, 회원 인증과 역할 검사는 Spring Security·JWT 필터가 별도로 수행합니다. [SecurityConfig](backend/src/main/java/kr/dmu/hospital/config/SecurityConfig.java)
+
+### AOP
+
+공통 `@Around` 로직이 요청 매핑된 컨트롤러 메서드의 이름, 성공·오류 여부, 실행 시간을 기록합니다. 반환값은 그대로 전달하고 예외도 그대로 다시 던져 기존 API 응답과 트랜잭션 처리를 유지합니다. 요청 URL·본문·토큰·비밀번호·응답 데이터는 기록하지 않습니다. 이 시간은 컨트롤러 메서드의 실행 시간이며 JSON 변환과 브라우저 렌더링까지의 전체 응답 시간은 아닙니다. [ControllerLoggingAspect](backend/src/main/java/kr/dmu/hospital/common/ControllerLoggingAspect.java)
+
+### 예외 처리
+
+컨트롤러 처리 중 발생한 업무 오류는 `ApiException`의 상태와 안내 문구를 사용하고, JSON·파라미터 형식 오류는 `400`, 예상하지 못한 오류는 내부 정보를 제외한 공통 `500` 응답으로 변환합니다. 이 처리는 `@RestControllerAdvice`가 담당합니다. 컨트롤러에 도달하기 전의 인증·권한 오류와 저장 구조 점검 응답은 각 필터에서 처리합니다. 프론트엔드는 상태와 안내 문구를 받아 재로그인·재시도 등 필요한 동작을 표시합니다. [ApiErrorHandler](backend/src/main/java/kr/dmu/hospital/common/ApiErrorHandler.java)
+
 ## 4. 기술 스택과 구조
 
-| 분야 | 현재 기획 기준 |
+| 분야 | 현재 구현 |
 | --- | --- |
 | Frontend | React · TypeScript · Vite · TanStack Query |
-| Backend | Java 21 · Spring Boot 3 · Spring Security · Spring Data MongoDB · WebClient |
+| Backend | Java 21 · Spring Boot 3 · 내장 Tomcat · Spring Security · Spring AOP · Spring Data MongoDB · WebClient |
 | Database | MongoDB Atlas의 `MediPick` 데이터베이스, 트랜잭션 가능한 replica set |
 | AI / 외부 API | OpenAI · 심평원 병원정보/의료기관별상세정보 · 근로복지공단 고용/산재보험 현황정보 · 카카오 지도 Web SDK · Gmail SMTP · Google Identity Platform 문자 인증 |
 | 배포 | Vercel Services: Vite FE + Java 21 Container BE, MongoDB Atlas |
-| 협업 | GitHub Issues·PR · Notion |
+| 협업 | GitHub PR · Notion, 기존 Issue는 협업 이력으로 보존 |
 
 Gradle Wrapper·npm lockfile을 포함합니다. 기획서의 초기 PoC, 이번 코드의 자동 테스트, 실제 외부 API·배포 검증은 별도 증거로 관리합니다. 배포는 Vercel을 사용하며 API 키 등 운영 환경변수는 프로젝트 소유자가 관리합니다.
 
@@ -111,8 +145,8 @@ flowchart LR
 
 | 이름 | GitHub | 담당 |
 | --- | --- | --- |
-| 박다윗 | [DavidPark04](https://github.com/DavidPark04) | 상세 역할 미정, Issue 담당자로 작업 단위 배정 |
-| 김도형 | [kdh0381](https://github.com/kdh0381) | 상세 역할 미정, Issue 담당자로 작업 단위 배정 |
+| 박다윗 | [DavidPark04](https://github.com/DavidPark04) | 작업별 담당과 기여를 PR·프로젝트 기록에 정리 |
+| 김도형 | [kdh0381](https://github.com/kdh0381) | 작업별 담당과 기여를 PR·프로젝트 기록에 정리 |
 
 필요한 PR에 상대의 검토를 요청할 수 있습니다. FE/BE 주 담당이 정해져도 API 계약·DB 구조·배포 설정 변경은 문서와 PR에 공유합니다. 상대 승인은 병합 필수 조건이 아닙니다.
 
@@ -124,15 +158,71 @@ flowchart LR
 
 ```text
 hospital-reservation/
-├── .github/             # PR·Issue 템플릿, 저장소·앱 검사 CI
-├── backend/             # Spring Boot 소스·MongoDB 통합 테스트
-├── frontend/            # React·TypeScript 앱
-├── docs/                # 계획서, API·DB 설계, 발표·시연·제출 자료
-├── infra/               # 배포 구성과 운영 안내
-├── scripts/             # 저장소 검사 도구
-├── CONTRIBUTING.md      # 두 사람의 협업 규칙
-└── README.md
+├── .github/                                    # PR 템플릿과 GitHub 자동화 설정
+│   └── workflows/                              # 검사·배포 워크플로
+│       ├── repository-checks.yml               # 문서·파일·저장소 규칙 검사
+│       ├── application-checks.yml              # 프론트엔드·백엔드 빌드와 테스트
+│       ├── vercel-production.yml               # 검사된 main을 develop에 반영하고 운영 배포
+│       └── hospital-catalog-sync.yml           # 중단된 전국 병원 기본정보 동기화 기록
+├── backend/                                    # Java 21·Spring Boot JSON API
+│   ├── src/main/java/kr/dmu/hospital/           # 백엔드 기능별 Java 패키지
+│   │   ├── HospitalApplication.java            # Spring Boot 실행 진입점
+│   │   ├── auth/                              # 개인·병원 로그인, OAuth, 연락처 인증
+│   │   ├── member/                            # 회원정보 변경·탈퇴·관리자 회원 관리
+│   │   ├── integration/                       # 병원 조회·외부 API·AI 추천·저장 구조 점검
+│   │   ├── booking/                           # 의료진·진료 일정·예약·완료·리뷰·좋아요
+│   │   ├── common/                            # 공통 API 오류, 컨트롤러 AOP 실행 기록
+│   │   └── config/                            # CORS·Security·MongoDB·외부 연동 설정
+│   ├── src/main/resources/                    # 실행 설정과 가입 조회용 지역 코드
+│   │   ├── application.yml                    # 환경변수 기반 서버·DB·연동 설정
+│   │   └── hira-signup-districts.tsv           # 심평원 가입 후보 조회에 사용하는 시·군·구 코드
+│   ├── src/test/java/kr/dmu/hospital/          # 인증·예약·리뷰·연동·필터 통합 테스트
+│   ├── build.gradle                           # 의존성·Java 버전·테스트·실행 파일 빌드
+│   ├── gradlew / gradlew.bat                   # macOS·Linux / Windows Gradle Wrapper
+│   └── Dockerfile                             # Vercel 백엔드 컨테이너 실행 환경
+├── frontend/                                   # React·TypeScript·Vite SPA
+│   ├── public/                                # 이미지·폰트 등 정적 리소스
+│   ├── src/                                   # 화면·요청·상태·스타일과 단위 테스트
+│   │   ├── main.tsx                           # React 실행과 탐색 이벤트 초기화
+│   │   ├── App.tsx                            # 페이지 전환과 검색·예약·회원 화면
+│   │   ├── navigation.ts                      # 일반 경로 탐색·이전 해시 주소 호환
+│   │   ├── hospitalNavigation.ts              # 병원별 주소·검색 조건·스크롤 복원
+│   │   ├── api.ts                             # API 요청·응답 타입과 공통 오류 처리
+│   │   ├── HospitalManagement.tsx             # 병원 의료진·일정·예약·정보 관리
+│   │   ├── HospitalDetailLayout.tsx           # 병원 상세 정보·탭 배치
+│   │   ├── HospitalReviews.tsx                # 병원·의료진 리뷰와 좋아요
+│   │   ├── MyReviewsPage.tsx                  # 내가 작성한 리뷰·좋아요한 리뷰
+│   │   ├── HospitalAuthForm.tsx               # 사업자번호 조회·병원 가입·로그인
+│   │   ├── PhoneVerification.tsx             # 문자 인증 입력·확인
+│   │   ├── EmailVerification.tsx             # 이메일 인증 입력·확인
+│   │   └── medipick/                          # 홈 스크롤 장면·대표 병원·상담 연결
+│   ├── index.html                             # SPA HTML 진입 문서
+│   ├── package.json                           # 화면 의존성·개발·테스트·빌드 명령
+│   └── vite.config.ts                         # 개발 서버·API 프록시·번들 설정
+├── docs/                                       # 기능·API·DB·검증·프로젝트 문서
+│   ├── architecture.md                        # 요청 처리·화면·데이터 구조
+│   ├── api-contract.md                        # API 경로와 요청·응답 계약
+│   ├── database.md                            # MongoDB 컬렉션·관계·인덱스
+│   ├── hospital-catalog.md                    # 가입 병원 저장 구조와 기존 데이터 전환
+│   ├── progress-and-next.md                   # 현재 구현·검증과 남은 작업
+│   └── presentation/                          # 발표자료 안내
+├── infra/                                      # 배포·환경변수·OAuth·지도 설정 안내
+├── scripts/                                    # 로컬 실행·검증·운영 데이터 관리 도구
+│   ├── start.mjs                              # 로컬 MongoDB·백엔드·프론트엔드 실행
+│   ├── mongo.mjs                              # 로컬 MongoDB replica set 준비
+│   ├── check_repository.py                    # 저장소 파일·문서 규칙 검사
+│   ├── smoke-http.mjs                         # HTTP 기능 확인
+│   ├── migrate-registered-hospitals.mjs        # 기존 가입 병원 데이터 전환
+│   └── tests/                                 # 실행·동기화·데이터 도구 테스트
+├── .env.example                                # 로컬 환경변수 항목과 예시
+├── package.json                                # 통합 실행·운영 도구 의존성과 명령
+├── start.cmd                                   # Windows 로컬 통합 실행
+├── vercel.json                                 # FE·BE 서비스와 API·SPA 경로 연결
+├── CONTRIBUTING.md                             # 브랜치·PR·검증·협업 규칙
+└── README.md                                   # 서비스 기능과 실행 안내
 ```
+
+주요 폴더와 파일을 표시했습니다. `node_modules`, `build`, `dist`, `.runtime` 같은 설치·빌드·로컬 작업 산출물은 구조 설명에서 제외했습니다.
 
 ```bash
 git clone https://github.com/medipick-dev/hospital-reservation.git
@@ -149,6 +239,8 @@ Java 21과 Node.js 22를 준비한 뒤 루트와 `frontend`에서 각각 `npm ci
 병원 가입에는 서버 환경변수 `COMWEL_API_KEY`와 `HIRA_HOSPITAL_KEY`가 필요합니다. 사업자번호로 확인한 공단 사업장의 이름·주소와 심평원 기본 API 후보를 대조한 뒤 병원명·주소·우편번호·전화번호를 자동 입력하고 수정을 막습니다. 전화번호가 없으면 빈칸으로 등록합니다. 병원은 이메일과 소셜 가입을 사용하지 않습니다. 이 대조는 공개 병원 정보의 일치 확인이며 신청자의 실제 병원 운영 권한 인증을 의미하지 않습니다.
 
 같은 사업자번호의 병원별 가입은 조회에서 서로 다른 병원이 두 곳 이상 검증된 경우에만 허용하며, 같은 병원은 계정을 하나만 만들 수 있습니다. 가입 가능한 병원이 한 곳이면 바로 기본정보를 표시하고, 두 곳 이상이면 가입할 병원을 선택합니다. 로그인은 사업자번호로 가입 병원을 조회한 뒤 병원을 선택하고 해당 병원의 비밀번호를 입력합니다. 가입 병원이 한 곳이면 자동으로 선택합니다.
+
+선택한 병원의 계정과 활성 등록이 유효하고 비밀번호만 틀린 경우에는 **비밀번호가 일치하지 않아요.**로 안내합니다. 계정·등록 연결을 확인할 수 없는 경우에는 일반 로그인 오류로 처리합니다.
 
 AI 상담은 증상·진료 목적을 대화로 확인한 뒤 가까운 병·의원 또는 전문 진료기관 중 희망하는 방향을 묻습니다. 명시적으로 위치를 제공하면 직선거리를 비교하며, 전문 진료기관은 웹 근거와 실제 DB의 기관명·주소를 대조합니다. 공개 검색 결과는 24시간 재사용하고 근거 링크·확인 시각을 표시합니다. 증상 원문과 정밀 위치는 저장하지 않습니다. [추천 흐름과 한계](docs/recommendations.md)를 참고하세요.
 
@@ -169,6 +261,7 @@ AI 상담은 증상·진료 목적을 대화로 확인한 뒤 가까운 병·의
 ## 10. 협업 규칙
 
 - 새 기능과 긴급 수정은 모두 최신 `main`에서 작업 브랜치를 만들고 `main`으로 PR 한 개를 엽니다.
+- 변경 이유·검증·배포 결과는 PR에 기록합니다. 별도 Issue는 명시적으로 요청한 경우에만 생성합니다.
 - PR 검사와 리뷰 대화를 확인한 뒤 작성자가 **Squash and merge**합니다. 팀원 리뷰는 선택 사항입니다.
 - 제목은 `종류: 한국어 설명` 형식으로 작성합니다. PR 제목과 최종 squash 커밋에 GitHub가 발급한 실제 PR 번호를 붙입니다.
 - `develop`은 검사된 `main`의 사본이며 배포 워크플로가 fast-forward 방식으로 갱신합니다. 파일 변경은 작업 브랜치에서 진행합니다.

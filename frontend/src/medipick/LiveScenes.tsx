@@ -3,6 +3,7 @@ import type {FormEvent} from 'react'
 import {useQuery} from '@tanstack/react-query'
 import {ArrowRight, CalendarDays, Check, ChevronRight, ExternalLink, LoaderCircle, MapPin, Search, Send, Sparkles} from 'lucide-react'
 import {api, DEPARTMENTS, fetchedLabel, queryString, timeLabel, today} from '../api'
+import {go} from '../navigation'
 import type {Doctor, Hospital, HospitalResult, Slot} from '../api'
 import {CHAT_MESSAGE_LIMIT, safeRecommendationSources, straightLineDistance} from '../chatPresentation'
 import HospitalLocation from '../HospitalLocation'
@@ -17,7 +18,7 @@ function ConsultScene() {
   function start(event:FormEvent) {
     event.preventDefault()
     const content = message.trim()
-    window.location.hash = content ? '/chat?message=' + encodeURIComponent(content) : '/chat'
+    go(content ? '/chat?message=' + encodeURIComponent(content) : '/chat')
   }
   return <div className="ls-stack ls-chat">
     <div className="ls-demo-bubble">내 증상에는 어느 진료과가 맞을까?</div>

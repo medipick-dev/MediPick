@@ -4,9 +4,12 @@ import java.util.List;
 import kr.dmu.hospital.auth.JwtAuthFilter;
 import kr.dmu.hospital.auth.SocialLoginFlow;
 import kr.dmu.hospital.auth.SocialLoginSettings;
+import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.core.Ordered;
 import org.springframework.http.HttpMethod;
+import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
@@ -16,12 +19,13 @@ import org.springframework.security.web.authentication.UsernamePasswordAuthentic
 import org.springframework.security.web.context.NullSecurityContextRepository;
 import org.springframework.security.web.savedrequest.NullRequestCache;
 import org.springframework.web.cors.*;
+import org.springframework.web.filter.CorsFilter;
 
 @Configuration
 public class SecurityConfig {
     @Bean public static PasswordEncoder passwordEncoder() { return new BCryptPasswordEncoder(); }
     @Bean public SecurityFilterChain security(HttpSecurity http, JwtAuthFilter filter, SocialLoginSettings social, SocialLoginFlow flow) throws Exception {
-        return http.csrf(csrf -> csrf.disable()).cors(cors -> cors.configurationSource(corsSource(social)))
+        return http.csrf(csrf -> csrf.disable()).cors(Customizer.withDefaults())
             .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
             .securityContext(context -> context.securityContextRepository(new NullSecurityContextRepository()))
             .requestCache(cache -> cache.requestCache(new NullRequestCache()))
@@ -50,9 +54,17 @@ public class SecurityConfig {
             .oauth2Login(oauth -> oauth.clientRegistrationRepository(social::registration)
                 .authorizedClientRepository(flow.transientClients())
                 .authorizationEndpoint(endpoint -> endpoint.authorizationRequestRepository(flow.authorizationRequests()))
-                .loginPage(social.getFrontendUrl() + "/#/login")
+                .loginPage(social.getFrontendUrl() + "/login")
                 .successHandler(flow::success).failureHandler(flow::failure))
             .addFilterBefore(filter, UsernamePasswordAuthenticationFilter.class).build();
+    }
+    @Bean public CorsFilter corsFilter(SocialLoginSettings social) { return new CorsFilter(corsSource(social)); }
+    @Bean public FilterRegistrationBean<CorsFilter> corsFilterRegistration(CorsFilter corsFilter) {
+        FilterRegistrationBean<CorsFilter> registration = new FilterRegistrationBean<>(corsFilter);
+        registration.setOrder(Ordered.HIGHEST_PRECEDENCE);
+        // Process preflight and add response headers before maintenance and authentication filters.
+        // Spring Security reuses this same OncePerRequestFilter bean rather than a second filter.
+        return registration;
     }
     private CorsConfigurationSource corsSource(SocialLoginSettings social) {
         CorsConfiguration config = new CorsConfiguration();

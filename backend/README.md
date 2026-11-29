@@ -2,6 +2,14 @@
 
 Java 21 · Spring Boot 3.5.16 · Gradle 8.13 기반 API입니다. `kr.dmu.hospital` 아래 `auth`, `member`, `integration`, `booking`, `common`, `config` 패키지를 사용합니다. 기능별 controller/service와 MongoTemplate으로 요청·저장·트랜잭션 흐름을 구성합니다.
 
+## 요청 처리
+
+내장 Tomcat이 요청을 받고 `CorsFilter` → 저장소 점검 필터 → Spring Security·JWT 인증 필터 → `DispatcherServlet` → 컨트롤러의 Spring AOP 프록시 → 컨트롤러·서비스 순서로 처리합니다. `@RestController`의 반환값은 JSON HTTP 응답으로 전달하고, React가 응답을 받아 화면을 렌더링합니다.
+
+`SecurityConfig`는 CORS 필터를 가장 앞에 등록하여 허용된 preflight를 인증·DB 점검보다 먼저 처리하고, 401·503 응답에도 필요한 CORS 헤더를 붙입니다. `ControllerLoggingAspect`는 컨트롤러 메서드의 성공·실패와 실행시간만 기록하며 요청 인자·본문·비밀값은 기록하지 않습니다. AOP는 메서드 실행 전후에 적용되며 MVC `HandlerInterceptor`와 같은 생명주기는 아닙니다.
+
+컨트롤러 예외는 AOP가 원래 예외를 다시 던진 뒤 `ApiErrorHandler`가 기존 상태 코드와 `{message}` 응답으로 변환합니다. 컨트롤러에 도달하기 전의 인증·권한·저장소 점검 실패는 각각 해당 필터에서 처리합니다. 자세한 흐름과 오류 구분은 [요청 처리 구조](../README.md#요청-처리-구조)와 [아키텍처](../docs/architecture.md)를 참고하세요.
+
 ## 실행
 
 루트 `.env.example`의 변수명에 맞춰 환경변수를 준비합니다. Spring은 `.env`를 직접 읽지 않습니다. 루트 `scripts/start.mjs`는 로컬 설정을 읽어 Java 프로세스에 전달하며, 직접 실행할 때는 셸·IDE·배포 서비스에서 전달합니다. 비밀 값은 커밋하지 않습니다.

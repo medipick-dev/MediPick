@@ -11,8 +11,8 @@ export type PersonalReviewScope = 'WRITTEN' | 'LIKED';
 export function MyReviewLinks() {
   return (
     <nav className="my-review-links" aria-label="나의 리뷰">
-      <a href="#/mypage/reviews"><MessageSquareText size={19}/><span>내가 작성한 리뷰</span><ChevronRight size={16}/></a>
-      <a href="#/mypage/likes"><Heart size={19}/><span>좋아요한 리뷰</span><ChevronRight size={16}/></a>
+      <a href="/mypage/reviews"><MessageSquareText size={19}/><span>내가 작성한 리뷰</span><ChevronRight size={16}/></a>
+      <a href="/mypage/likes"><Heart size={19}/><span>좋아요한 리뷰</span><ChevronRight size={16}/></a>
     </nav>
   );
 }
@@ -40,10 +40,10 @@ export default function MyReviewsPage({scope, user}: {scope: PersonalReviewScope
 
   return (
     <div className="page-wrap my-review-page">
-      <a className="my-review-back" href="#/mypage"><ChevronLeft size={16}/>마이페이지</a>
+      <a className="my-review-back" href="/mypage"><ChevronLeft size={16}/>마이페이지</a>
       <header className="my-review-heading">
         <h1>{title}</h1>
-        <a href={written ? '#/mypage/likes' : '#/mypage/reviews'}>
+        <a href={written ? '/mypage/likes' : '/mypage/reviews'}>
           {written ? <Heart size={16}/> : <MessageSquareText size={16}/>}
           {written ? '좋아요한 리뷰' : '내가 작성한 리뷰'}<ChevronRight size={14}/>
         </a>
@@ -65,7 +65,7 @@ export default function MyReviewsPage({scope, user}: {scope: PersonalReviewScope
           <h2>{written ? '아직 작성한 리뷰가 없어요.' : '아직 좋아요한 리뷰가 없어요.'}</h2>
           <p>{written ? '내 예약의 완료 내역에서 진료받은 병원과 의료진을 평가할 수 있어요.' :
             '병원이나 의료진 리뷰에서 하트를 누르면 이곳에 모여요.'}</p>
-          <a className="button outline small" href={written ? '#/reservations' : '#/search'}>{written ? '내 예약 보기' : '병원 찾기'}</a>
+          <a className="button outline small" href={written ? '/reservations' : '/search'}>{written ? '내 예약 보기' : '병원 찾기'}</a>
         </div>
       ))}
       {(page > 0 || result?.hasNext) && <nav className="review-pagination" aria-label="리뷰 페이지">

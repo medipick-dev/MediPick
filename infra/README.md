@@ -19,7 +19,7 @@ GitHub 저장소 `medipick-dev/hospital-reservation`을 사용하고, **김도�
 | 백엔드 실행 지역 | 서울 `icn1`. MongoDB Atlas도 AWS 서울(`ap-northeast-2`)에 있어 병원 조회·인증이 같은 지역에서 처리됩니다. |
 | 운영 주소 | `https://medi-pick.vercel.app` |
 
-`frontend/vercel.json`만 읽는 기존 Root Directory 설정을 유지하면 Java 백엔드가 함께 배포되지 않습니다. 루트 설정은 API·OAuth·OpenAPI 경로를 backend, 나머지 경로를 frontend로 전달합니다. `/auth/social/callback`과 화면 직접 접속·새로고침은 SPA 진입점으로 처리합니다.
+`frontend/vercel.json`만 읽는 기존 Root Directory 설정을 유지하면 Java 백엔드가 함께 배포되지 않습니다. 루트 설정은 API·OAuth·OpenAPI 경로를 backend, 나머지 경로를 frontend로 전달합니다. `/search`, `/hospitals/{병원 ID}`, `/mypage`, `/auth/social/callback` 등 화면의 직접 접속·새로고침은 SPA 진입점으로 처리합니다. 기존 `/#/…` 링크는 프런트엔드가 쿼리를 보존하여 일반 경로로 전환합니다. 서버용 `/login/oauth2/code/{provider}`는 SPA 경로가 아니며 계속 backend에서 인증을 처리합니다.
 
 Java 21 컨테이너는 `PORT=8080`에 HTTP 서버를 열며 외부 프록시의 HTTPS 정보를 사용합니다. Vercel도 같은 포트로 전달하도록 프로젝트 환경변수에 `PORT=8080`을 설정합니다. 서비스 구성과 Container Runtime은 Vercel Beta 기능이므로 실제 프로젝트의 배포 로그·지원 상태를 확인합니다. [Vercel Container Runtime](https://vercel.com/docs/functions/runtimes/container), [Vercel Services](https://vercel.com/docs/services)
 
