@@ -3,6 +3,15 @@ export type Evidence = {kind:string;label?:string;value:string;sourceUrl?:string
 export type RecommendationSourceKind = 'OFFICIAL'|'NEWS'|'EXPERIENCE'|'WEB';
 export type RecommendationSource = {url:string;title:string;checkedAt:string;kind?:RecommendationSourceKind;label?:string};
 export type ReviewRating = {averageRating?:number|null;reviewCount?:number};
+export type ReviewTarget = 'HOSPITAL' | 'DOCTOR';
+export type ReviewSort = 'LATEST' | 'LIKES';
+export type ReviewLike = {id:string; target:ReviewTarget; likeCount:number; likedByMe:boolean};
+export type VisitReview = ReviewLike & {
+  authorNameMasked:string;
+  doctorId?:string; doctorName?:string; hospitalId?:string; hospitalName?:string; hospitalAvailable?:boolean;
+  rating:number; isCombinedReview?:boolean; comment:string; createdAt:string; likedAt?:string;
+};
+export type ReviewPage = {items:VisitReview[]; page:number; hasNext:boolean};
 export type Hospital = ReviewRating & {id:string;name:string;address:string;tel?:string;departmentCode?:string;departmentName?:string;departments?:Department[];evidence?:Evidence[];source:'LIVE'|'CACHE'|'SAMPLE';fetchedAt?:string;latitude?:number;longitude?:number;recommendationReason?:string;notice?:string;hospitalType?:string;distanceKm?:number;recommendationSources?:RecommendationSource[];specialty?:string};
 export type HospitalResult = {items:Hospital[];source:'LIVE'|'CACHE'|'SAMPLE';message?:string;fetchedAt?:string};
 export type AuthProvider = 'LOCAL'|'GOOGLE'|'KAKAO';

@@ -2,7 +2,7 @@ import {useRef, useState} from 'react';
 import type {KeyboardEvent, ReactNode} from 'react';
 import {CalendarDays, ChevronLeft, ChevronRight, ExternalLink, MapPin, MessageSquare, Phone, Plus, Star} from 'lucide-react';
 import {fetchedLabel} from './api';
-import type {Doctor, Hospital} from './api';
+import type {Doctor, Hospital, User} from './api';
 import HospitalLocation from './HospitalLocation';
 import {HospitalReviews} from './HospitalReviews';
 import './hospitalDetail.css';
@@ -15,8 +15,9 @@ const sections = [
 type Section = typeof sections[number]['id'];
 type ReviewDoctor = Pick<Doctor, 'id' | 'name'>;
 
-export default function HospitalDetailLayout({hospital, onBack, detailFailed, rescheduling, children}: {
+export default function HospitalDetailLayout({hospital, user, onLogin, onBack, detailFailed, rescheduling, children}: {
   hospital: Hospital; onBack: () => void; detailFailed: boolean; rescheduling: boolean;
+  user: User | null; onLogin: () => void;
   children: (openDoctorReviews: (doctor: ReviewDoctor) => void) => ReactNode;
 }) {
   const [section, setSection] = useState<Section>('booking');
@@ -89,7 +90,7 @@ export default function HospitalDetailLayout({hospital, onBack, detailFailed, re
       {sections.map(({id}) => (
         <div role="tabpanel" id={'detail-panel-' + id} aria-labelledby={'detail-tab-' + id} key={id} hidden={id !== section} className="detail-panel">
           {id === section && (id === 'booking' ? children(openDoctorReviews) : id === 'reviews' ?
-            <HospitalReviews key={reviewView.key} hospitalId={hospital.id} initialDoctor={reviewView.doctor}/> :
+            <HospitalReviews key={reviewView.key} hospitalId={hospital.id} initialDoctor={reviewView.doctor} user={user} onLogin={onLogin}/> :
             <div className="detail-location-layout">
               <HospitalLocation hospital={hospital}/>
               <section className="detail-evidence">

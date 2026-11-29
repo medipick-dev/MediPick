@@ -199,6 +199,7 @@ public class MemberService {
                         throw new ApiException(409, "회원 정보가 변경되었습니다. 다시 확인해 주세요.");
                     }
                     int canceled = hospital ? deleteHospitalRegistration(user, actorId) : booking.cancelMemberReservations(userId, actorId);
+                    if (!hospital) booking.removeMemberReviewLikes(userId);
                     mongo.remove(Query.query(Criteria.where("userId").is(userId)), "requests");
                     mongo.remove(Query.query(Criteria.where("userId").is(userId)), "social_login_tickets");
                     mongo.remove(Query.query(Criteria.where("userId").is(userId)), "social_withdrawal_proofs");

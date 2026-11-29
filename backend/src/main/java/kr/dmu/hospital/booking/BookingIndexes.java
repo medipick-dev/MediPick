@@ -49,6 +49,23 @@ public class BookingIndexes implements ApplicationRunner {
                 new Document("hospitalId", 1).append("doctorId", 1).append("createdAt", -1).append("_id", -1),
                 new IndexOptions().name("doctor_reviews_recent_v1")
                         .partialFilterExpression(new Document("doctorRating", new Document("$exists", true))));
+        mongo.getCollection("reviews").createIndex(new Document("publicId", 1),
+                new IndexOptions().name("review_public_id_v1").unique(true).partialFilterExpression(new Document("publicId", new Document("$type", "string"))));
+        mongo.getCollection("reservations").createIndex(new Document("userId", 1).append("_id", 1),
+                new IndexOptions().name("member_completed_review_visits_v1").partialFilterExpression(new Document("status", "COMPLETED")));
+        for (VisitReviewInput.Target target : VisitReviewInput.Target.values()) {
+            Document key = new Document("hospitalId", 1).append(target.countField, -1).append("createdAt", -1).append("_id", -1);
+            String indexName = target == VisitReviewInput.Target.HOSPITAL ? "hospital_reviews_popular_v1" : "hospital_doctor_reviews_popular_v1";
+            mongo.getCollection("reviews").createIndex(key, new IndexOptions().name(indexName)
+                    .partialFilterExpression(new Document(target.ratingField, new Document("$exists", true))));
+        }
+        mongo.getCollection("reviews").createIndex(new Document("hospitalId", 1).append("doctorId", 1).append("doctorLikeCount", -1)
+                .append("createdAt", -1).append("_id", -1), new IndexOptions().name("doctor_reviews_popular_v1")
+                .partialFilterExpression(new Document("doctorRating", new Document("$exists", true))));
+        mongo.getCollection("reviewLikes").createIndex(new Document("userId", 1).append("reviewId", 1).append("target", 1),
+                new IndexOptions().name("member_review_target_v1").unique(true));
+        mongo.getCollection("reviewLikes").createIndex(new Document("userId", 1).append("createdAt", -1).append("_id", -1),
+                new IndexOptions().name("member_likes_recent_v1"));
         mongo.getCollection("doctors").createIndex(
                 new Document("hospitalId", 1).append("active", 1).append("isVirtual", 1).append("departmentCode", 1),
                 new IndexOptions().name("hospital_managed_doctors_v1"));

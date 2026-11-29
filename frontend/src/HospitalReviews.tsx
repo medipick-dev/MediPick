@@ -2,9 +2,9 @@ import {useEffect, useId, useRef, useState} from 'react';
 import type {FormEvent} from 'react';
 import {createPortal} from 'react-dom';
 import {useMutation, useQuery, useQueryClient} from '@tanstack/react-query';
-import {CheckCircle2, ChevronLeft, ChevronRight, LoaderCircle, PenLine, Star} from 'lucide-react';
+import {CheckCircle2, ChevronLeft, ChevronRight, CircleX, Heart, LoaderCircle, PenLine, Star} from 'lucide-react';
 import {api, ApiError, dateLabel, timeLabel} from './api';
-import type {Reservation} from './api';
+import type {Reservation, ReviewLike, ReviewPage, ReviewSort, ReviewTarget, User, VisitReview} from './api';
 import Dialog from './Dialog';
 import './hospitalReviews.css';
 
@@ -12,22 +12,9 @@ const REVIEW_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
 const COMMENT_LIMIT = 50;
 const scores = [1, 2, 3, 4, 5];
 const reviewTargets = ['HOSPITAL', 'DOCTOR'] as const;
-type ReviewTarget = typeof reviewTargets[number];
 const targetName = {HOSPITAL:'병원', DOCTOR:'의료진'};
 const submittedField = {HOSPITAL:'hospitalReviewSubmitted', DOCTOR:'doctorReviewSubmitted'} as const;
 const dateFormat = new Intl.DateTimeFormat('ko-KR', {year:'numeric', month:'long', day:'numeric', timeZone:'Asia/Seoul'});
-
-type VisitReview = {
-  id: string;
-  target: ReviewTarget;
-  doctorId?: string;
-  doctorName: string;
-  rating: number;
-  isCombinedReview?: boolean;
-  comment: string;
-  createdAt: string;
-};
-type ReviewPage = {items: VisitReview[]; page: number; hasNext: boolean};
 
 function hasReview(reservation: Reservation, target: ReviewTarget) {
   return reservation[submittedField[target]] ?? reservation.reviewSubmitted ?? false;
@@ -78,6 +65,7 @@ export function CompletedReviewAction({reservation, userId, notify}: {
     }));
     setOpenTarget(null);
     void queryClient.invalidateQueries({queryKey:['hospital-reviews', reservation.hospitalId]});
+    void queryClient.invalidateQueries({queryKey:['my-reviews', userId]});
     void queryClient.invalidateQueries({queryKey:['reservations', userId]});
     void queryClient.invalidateQueries({queryKey:['hospitals']});
     void queryClient.invalidateQueries({queryKey:['hospital', reservation.hospitalId]});
@@ -87,19 +75,28 @@ export function CompletedReviewAction({reservation, userId, notify}: {
 
   return (
     <div className="reservation-actions completed-review-action">
-      {reviewTargets.map(target => {
+      <div className="review-action-stack">{reviewTargets.map(target => {
         const title = targetName[target] + ' 리뷰';
         if (hasReview(reservation, target)) return (
-          <span key={target} className="review-written"><CheckCircle2 size={16} aria-hidden="true"/>{title} 작성 완료</span>
+          <span key={target} className="review-written review-action-row" data-review-target={target}>
+            <CheckCircle2 size={16} aria-hidden="true"/><span>{title} 작성 완료</span>
+          </span>
         );
-        if (!eligible) return <small key={target}>{title} {now >= deadline ? '작성 기간 종료' : '작성 불가'}</small>;
+        if (!eligible) return (
+          <span key={target} className="review-unavailable review-action-row" data-review-target={target}>
+            <CircleX size={16} aria-hidden="true"/><span>{title} 작성 불가</span>
+          </span>
+        );
         return (
-          <button key={target} className="button outline small" onClick={() => {setNow(Date.now()); setOpenTarget(target);}}>
-            <PenLine size={15} aria-hidden="true"/>{title} 작성
+          <button key={target} className="button outline small review-action-row" data-review-target={target}
+            onClick={() => {setNow(Date.now()); setOpenTarget(target);}}>
+            <PenLine size={16} aria-hidden="true"/><span>{title} 작성</span>
           </button>
         );
       })}
+      </div>
       {eligible && !allSubmitted && <small className="review-deadline">{dateLabel(new Date(deadline).toISOString())} {timeLabel(new Date(deadline).toISOString())}까지</small>}
+      {now >= deadline && !allSubmitted && <small className="review-deadline">리뷰 작성 기간 종료</small>}
       {openTarget && !hasReview(reservation, openTarget) && createPortal(
         <ReviewEditor key={openTarget} reservation={reservation} target={openTarget} deadline={deadline} eligible={eligible}
           close={() => setOpenTarget(null)} saved={() => saved(openTarget)}
@@ -182,21 +179,139 @@ function PublishedScore({label, score}: {label: string; score: number}) {
   );
 }
 
+export function ReviewSortControl({value, onChange}: {value: ReviewSort; onChange: (sort: ReviewSort) => void}) {
+  return (
+    <div className="review-sort" role="group" aria-label="리뷰 정렬">
+      <button type="button" aria-pressed={value === 'LATEST'} onClick={() => onChange('LATEST')}>최신순</button>
+      <button type="button" aria-pressed={value === 'LIKES'} onClick={() => onChange('LIKES')}>좋아요순</button>
+    </div>
+  );
+}
+
+function ReviewLikeButton({review, user, onLogin}: {review: VisitReview; user: User | null; onLogin?: () => void}) {
+  const queryClient = useQueryClient();
+  const [loginPrompt, setLoginPrompt] = useState(false);
+  const inFlight = useRef(false);
+  const liked = !!user && !!review.likedByMe;
+  const count = review.likeCount ?? 0;
+  const memberOnly = !!user && (user.role === 'HOSPITAL' || user.profileComplete === false);
+  const unavailable = review.hospitalAvailable === false && !liked;
+  const like = useMutation({
+    mutationFn: (desired: boolean) => api<ReviewLike>(
+      `/reviews/${encodeURIComponent(review.id)}/like?target=${review.target}`, {method: desired ? 'PUT' : 'DELETE'},
+    ),
+    onSuccess: state => {
+      if (!user) return;
+      // A legacy review can have one public ID but two independently liked targets.
+      const matches = (item: VisitReview) => item.id === state.id && item.target === state.target;
+      const update = (page?: ReviewPage) => !page || !page.items.some(matches) ? page : ({
+        ...page, items: page.items.map(item => matches(item) ? {...item, ...state} : item),
+      });
+      queryClient.setQueriesData<ReviewPage>({
+        predicate: ({queryKey}) => queryKey[0] === 'hospital-reviews' && queryKey[2] === user.id,
+      }, update);
+      queryClient.setQueriesData<ReviewPage>({queryKey: ['my-reviews', user.id]}, update);
+      if (!state.likedByMe) {
+        queryClient.setQueriesData<ReviewPage>({queryKey: ['my-reviews', user.id, 'LIKED']}, page =>
+          page?.items.some(matches) ? {...page, items: page.items.filter(item => !matches(item))} : page,
+        );
+      }
+    },
+    onSettled: async () => {
+      await Promise.all([
+        queryClient.invalidateQueries({queryKey:['hospital-reviews']}),
+        queryClient.invalidateQueries({queryKey:['my-reviews', user?.id]}),
+      ]);
+      inFlight.current = false;
+    },
+  });
+
+  function toggle() {
+    if (!user) { setLoginPrompt(true); return; }
+    if (memberOnly || unavailable || inFlight.current) return;
+    inFlight.current = true;
+    like.mutate(!liked);
+  }
+
+  const hint = memberOnly ? '가입을 완료한 개인회원이 좋아요를 누를 수 있어요.'
+    : unavailable ? '현재 이 병원 리뷰에는 새 좋아요를 남길 수 없어요.' : liked ? '좋아요 취소' : '좋아요';
+  return (
+    <div className="review-like">
+      <button type="button" className="review-like-button" aria-label={`좋아요 ${count}개`} title={hint}
+        aria-pressed={liked} aria-busy={like.isPending} disabled={memberOnly || unavailable || like.isPending} onClick={toggle}>
+        <Heart size={16} aria-hidden="true"/><span>{count}</span>
+      </button>
+      {like.isError && <small className="review-like-error" role="alert">{like.error.message}</small>}
+      {loginPrompt && !user && createPortal(
+        <Dialog title="좋아요를 누르려면 로그인해 주세요" close={() => setLoginPrompt(false)}>
+          <p className="dialog-copy">로그인하면 마이페이지에서 좋아요한 리뷰를 다시 볼 수 있어요.</p>
+          <div className="dialog-actions">
+            <button type="button" className="button secondary" onClick={() => setLoginPrompt(false)}>닫기</button>
+            {onLogin && <button type="button" className="button primary" onClick={() => {
+              setLoginPrompt(false);
+              onLogin();
+            }}>로그인하기</button>}
+          </div>
+        </Dialog>, document.body,
+      )}
+    </div>
+  );
+}
+
+type PublishedReviewItemProps = {
+  review: VisitReview; user: User | null; onLogin?: () => void; showContext?: boolean;
+  onShowDoctor?: (id: string, name: string) => void;
+};
+
+export function PublishedReviewItem({review, user, onLogin, showContext, onShowDoctor}: PublishedReviewItemProps) {
+  const {doctorId} = review;
+  const doctorName = review.target === 'DOCTOR' ? review.doctorName : undefined;
+  const likedAt = showContext ? review.likedAt : undefined;
+  const displayDate = likedAt || review.createdAt;
+  return (
+    <li>
+      {showContext && <div className="published-review-context">
+        <strong>{review.hospitalName}</strong><span>{doctorName ? doctorName + ' 의료진 리뷰' : targetName[review.target] + ' 리뷰'}</span>
+        {review.hospitalAvailable === false && <small>병원 상세 정보 없음</small>}
+      </div>}
+      {doctorName && onShowDoctor && <div className="published-review-context">
+        {doctorId ? <button type="button" className="review-doctor-name" aria-label={doctorName + ' 의료진 리뷰 보기'}
+          onClick={() => onShowDoctor(doctorId, doctorName)}>
+          {doctorName} 의료진<ChevronRight size={15} aria-hidden="true"/>
+        </button> : <strong>{doctorName} 의료진</strong>}
+      </div>}
+      <div className="published-review-heading">
+        <div className="published-review-byline">
+          <strong className="review-author"><span className="sr-only">작성자 </span>{review.authorNameMasked || '익명'}</strong>
+          <PublishedScore label={targetName[review.target]} score={review.rating}/>
+        </div>
+        <time dateTime={displayDate}>{likedAt && '좋아요한 날 · '}{dateFormat.format(new Date(displayDate))}</time>
+      </div>
+      {review.isCombinedReview && <small className="muted">병원·의료진 통합 리뷰</small>}
+      {review.comment && <p className="published-review-comment">{review.comment}</p>}
+      <ReviewLikeButton key={user?.id ?? 'guest'} review={review} user={user} onLogin={onLogin}/>
+    </li>
+  );
+}
+
 type HospitalReviewsProps = {
   hospitalId: string;
   initialDoctor?: {id: string; name: string};
+  user: User | null;
+  onLogin: () => void;
 };
 
-export function HospitalReviews({hospitalId, initialDoctor}: HospitalReviewsProps) {
+export function HospitalReviews({hospitalId, initialDoctor, user, onLogin}: HospitalReviewsProps) {
   const [target, setTarget] = useState<ReviewTarget>(initialDoctor ? 'DOCTOR' : 'HOSPITAL');
   const [doctor, setDoctor] = useState(initialDoctor);
   const [page, setPage] = useState(0);
+  const [sort, setSort] = useState<ReviewSort>('LATEST');
   const tabId = useId();
   const filteredDoctor = target === 'DOCTOR' ? doctor : undefined;
   const reviews = useQuery({
-    queryKey:['hospital-reviews', hospitalId, target, filteredDoctor?.id ?? null, page],
+    queryKey:['hospital-reviews', hospitalId, user?.id ?? null, target, filteredDoctor?.id ?? null, sort, page],
     queryFn:() => {
-      const params = new URLSearchParams({target, page: String(page), size: '10'});
+      const params = new URLSearchParams({target, sort, page: String(page), size: '10'});
       if (filteredDoctor) params.set('doctorId', filteredDoctor.id);
       return api<ReviewPage>(`/hospitals/${encodeURIComponent(hospitalId)}/reviews?${params}`);
     },
@@ -215,7 +330,12 @@ export function HospitalReviews({hospitalId, initialDoctor}: HospitalReviewsProp
 
   return (
     <section className="panel hospital-reviews" id="hospital-reviews" tabIndex={-1} aria-label="방문자 리뷰">
-      <h2>방문자 리뷰</h2>
+      <div className="review-list-title">
+        <h2>방문자 리뷰</h2>
+        <ReviewSortControl value={sort} onChange={next => {
+          if (sort !== next) {setSort(next); setPage(0);}
+        }}/>
+      </div>
       <div className="review-target-tabs" role="tablist" aria-label="리뷰 대상">
         {reviewTargets.map(value => (
           <button key={value} type="button" role="tab" id={tabId + value} aria-controls={tabId + '-panel'}
@@ -247,24 +367,8 @@ export function HospitalReviews({hospitalId, initialDoctor}: HospitalReviewsProp
       {result && <>
         {result.items.length === 0 ? <p className="muted">아직 등록된 {targetName[target]} 리뷰가 없어요.</p> : (
           <ul className="published-reviews">
-            {result.items.map(review => (
-              <li key={review.id}>
-                <div className="published-review-heading">
-                  <div className="published-review-byline">
-                    {target === 'DOCTOR' && (!filteredDoctor && review.doctorId
-                      ? <button type="button" className="review-doctor-name" aria-label={review.doctorName + ' 의료진 리뷰 보기'}
-                        onClick={() => showDoctorReviews(review.doctorId, review.doctorName)}>
-                        {review.doctorName} 의료진<ChevronRight size={15} aria-hidden="true"/>
-                      </button>
-                      : <strong>{review.doctorName} 의료진</strong>)}
-                    <PublishedScore label={targetName[target]} score={review.rating}/>
-                  </div>
-                  <time dateTime={review.createdAt}>{dateFormat.format(new Date(review.createdAt))}</time>
-                </div>
-                {review.isCombinedReview && <small className="muted">병원·의료진 통합 리뷰</small>}
-                {review.comment && <p className="published-review-comment">{review.comment}</p>}
-              </li>
-            ))}
+            {result.items.map(review => <PublishedReviewItem key={review.id} review={review}
+              user={user} onLogin={onLogin} onShowDoctor={filteredDoctor ? undefined : showDoctorReviews}/>)}
           </ul>
         )}
       </>}

@@ -12,6 +12,16 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class VisitReviewInputTest {
     @Test
+    void masksTheAuthorsNameByVisibleUnicodeCharacter() {
+        assertEquals("익명", VisitReviews.maskName(null));
+        assertEquals("익명", VisitReviews.maskName("  "));
+        assertEquals("*", VisitReviews.maskName("👩‍⚕️"));
+        assertEquals("이*", VisitReviews.maskName("이안"));
+        assertEquals("김*형", VisitReviews.maskName(" 김도형 "));
+        assertEquals("𠮷**서", VisitReviews.maskName("𠮷e\u0301민서"));
+    }
+
+    @Test
     void requiresOneTargetOneIntegerScoreAndAtMostFiftyUnicodeCodePoints() {
         String fifty = "한🙂".repeat(25);
         assertEquals(fifty, VisitReviewInput.from(Map.of("target", "HOSPITAL", "rating", 1, "comment", fifty)).comment());

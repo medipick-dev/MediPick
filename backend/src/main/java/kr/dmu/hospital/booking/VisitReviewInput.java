@@ -6,14 +6,17 @@ import java.util.Map;
 
 record VisitReviewInput(Target target, int rating, String comment) {
     enum Target {
-        HOSPITAL("hospitalRating", "hospitalReviewSubmitted"), DOCTOR("doctorRating", "doctorReviewSubmitted");
+        HOSPITAL("hospitalRating", "hospitalReviewSubmitted", "hospitalLikeCount"),
+        DOCTOR("doctorRating", "doctorReviewSubmitted", "doctorLikeCount");
 
         final String ratingField;
         final String submittedField;
+        final String countField;
 
-        Target(String ratingField, String submittedField) {
+        Target(String ratingField, String submittedField, String countField) {
             this.ratingField = ratingField;
             this.submittedField = submittedField;
+            this.countField = countField;
         }
 
         static Target parse(Object value) {

@@ -1,0 +1,27 @@
+.my-review-links {
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px;
+  margin-top: 16px;
+}
+.my-review-links a {
+  display: flex; align-items: center; gap: 10px; min-height: 49px; padding: 10px 15px;
+  color: #314c6b; font-weight: 600; font-size: .91rem; background: #f7f9fc;
+  border: 1px solid #dbe3ec; border-radius: 12px;
+}
+.my-review-links a:hover { background: #edf3fa; color: var(--accent); }
+.my-review-links a svg:last-child { margin-inline-start: auto; }
+.page-wrap.my-review-page { width: min(810px, calc(100% - 48px)); padding: 28px 0 65px; }
+.my-review-back { display: inline-flex; align-items: center; gap: 3px; min-height: 32px; color: var(--muted); font-size: .83rem; }
+.my-review-heading { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 8px 20px; margin: 12px 0 26px; }
+.my-review-heading h1 { font-size: clamp(1.7rem, 3.4vw, 2.45rem); line-height: 1.3; letter-spacing: -.055em; }
+.my-review-heading a { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; color: var(--accent-strong); font-size: .85rem; font-weight: 570; }
+.my-review-toolbar { display: flex; justify-content: flex-end; padding-bottom: 12px; border-bottom: 1px solid var(--line); margin-bottom: 4px; }
+.my-review-page .my-review-list > li { padding-block: 18px; }
+.my-reviews-empty { padding: clamp(32px, 6vw, 64px) 10px; text-align: center; }
+.my-reviews-empty > svg { color: #758aa3; }
+.my-reviews-empty h2 { font-size: 1.12rem; margin: 9px 0 4px; }
+.my-reviews-empty p { margin: 0 0 17px; color: var(--muted); font-size: .88rem; }
+@media (max-width: 600px) {
+  .page-wrap.my-review-page { width: calc(100% - 32px); padding: 16px 0 42px; }
+  .my-review-heading { margin: 10px 0 15px; }
+  .my-review-links { grid-template-columns: 1fr; gap: 6px; }
+}

@@ -1,8 +1,11 @@
 package kr.dmu.hospital.booking;
 
 import kr.dmu.hospital.auth.CurrentUser;
+import kr.dmu.hospital.auth.UserPrincipal;
 import kr.dmu.hospital.common.ApiException;
 import org.bson.Document;
+import org.springframework.http.CacheControl;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
@@ -39,12 +42,37 @@ public class BookingController {
     }
 
     @GetMapping("/hospitals/{hospitalId}/reviews")
-    public Document hospitalReviews(@PathVariable String hospitalId,
+    public ResponseEntity<Document> hospitalReviews(@PathVariable String hospitalId,
                                    @RequestParam(defaultValue = "HOSPITAL") String target,
                                    @RequestParam(required = false) String doctorId,
+                                   @RequestParam(defaultValue = "LATEST") String sort,
                                    @RequestParam(defaultValue = "0") int page,
                                    @RequestParam(defaultValue = "10") int size) {
-        return booking.hospitalReviews(hospitalId, VisitReviewInput.Target.parse(target), doctorId, page, size);
+        UserPrincipal viewer = CurrentUser.optional();
+        String viewerId = viewer != null && viewer.isProfileComplete() && !"HOSPITAL".equals(viewer.getRole()) ? viewer.getId() : null;
+        return privateResponse(booking.hospitalReviews(hospitalId, VisitReviewInput.Target.parse(target), doctorId, sort, page, size, viewerId));
+    }
+
+    @GetMapping("/members/me/reviews")
+    public ResponseEntity<Document> personalReviews(@RequestParam(defaultValue = "WRITTEN") String scope,
+                                                    @RequestParam(defaultValue = "LATEST") String sort,
+                                                    @RequestParam(defaultValue = "0") int page,
+                                                    @RequestParam(defaultValue = "10") int size) {
+        return privateResponse(booking.personalReviews(CurrentUser.require().getId(), scope, sort, page, size));
+    }
+
+    @PutMapping("/reviews/{publicId}/like")
+    public ResponseEntity<Document> like(@PathVariable String publicId, @RequestParam String target) {
+        return privateResponse(booking.likeReview(CurrentUser.require().getId(), publicId, VisitReviewInput.Target.parse(target), true));
+    }
+
+    @DeleteMapping("/reviews/{publicId}/like")
+    public ResponseEntity<Document> unlike(@PathVariable String publicId, @RequestParam String target) {
+        return privateResponse(booking.likeReview(CurrentUser.require().getId(), publicId, VisitReviewInput.Target.parse(target), false));
+    }
+
+    private ResponseEntity<Document> privateResponse(Document body) {
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore().cachePrivate()).body(body);
     }
 
     @PostMapping("/reservations")

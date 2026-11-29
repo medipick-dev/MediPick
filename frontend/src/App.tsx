@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { FormEvent, ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import type {QueryClient} from '@tanstack/react-query';
 import { CalendarDays, Check, CheckCircle2, ChevronLeft, ChevronRight, ClipboardList, Clock3, Hospital as HospitalIcon, Info, LoaderCircle, LogOut, MapPin, Menu, Phone, Plus, Search, Send, Settings2, ShieldCheck, Sparkles, UserRound, X, AlertCircle, RefreshCw, CalendarCheck2, ExternalLink, Building2 } from 'lucide-react';
 import { api, ApiError, clearToken, dateLabel, DEPARTMENTS, departmentName, fetchedLabel, getToken, normalizePhone, queryString, reservationDepartmentCode, setToken, timeLabel, today } from './api';
 import MedipickHome from './medipick/MedipickHome';
@@ -8,6 +9,7 @@ import {DoctorPortrait} from './medipick/FilmVisual';
 import type {BookingDraft, HomeRecommendation} from './medipick/flow';
 import {HOME_HOSPITAL_FILTERS} from './medipick/flow';
 import HospitalDetailLayout from './HospitalDetailLayout';
+import MyReviewsPage, {MyReviewLinks} from './MyReviewsPage';
 import ReviewRatingSummary from './ReviewRatingSummary';
 import Dialog from './Dialog';
 import {CompletedReviewAction} from './HospitalReviews';
@@ -30,6 +32,11 @@ import { loginMethod, SocialLoginButtons, SocialLoginCallback, socialErrorMessag
 import SocialProfile, { needsSocialProfile } from './SocialProfile';
 import type { AuthProvider, AuthResult, ChatLocation, ChatRequest, ChatResult, DeleteMemberResult, Doctor, Hospital, HospitalResult, Member, MemberPage, Message, Meta, Reservation, Slot, User } from './api';
 
+function clearMemberQueries(client: QueryClient) {
+  for (const key of ['reservations', 'admin-members', 'hospital-manage', 'my-reviews', 'hospital-reviews']) {
+    client.removeQueries({queryKey: [key]});
+  }
+}
 function currentRoute(){
   const hashRoute=window.location.hash.slice(1);
   if(hashRoute.startsWith('/'))return hashRoute;
@@ -48,7 +55,7 @@ function go(path:string){
 function useRoute(){const [route,setRoute]=useState(currentRoute);useEffect(()=>{const changed=()=>setRoute(currentRoute());window.addEventListener('hashchange',changed);return()=>window.removeEventListener('hashchange',changed);},[]);return route;}
 type BookingSelection={hospital:Hospital;department:string;reservation?:Reservation;draft?:BookingDraft};
 const SOCIAL_RETURN='hospital-social-return';
-const AUTH_RETURN_ROUTES=['/booking','/reservations','/admin','/admin/members','/mypage','/hospital'];
+const AUTH_RETURN_ROUTES=['/booking','/reservations','/admin','/admin/members','/mypage','/mypage/reviews','/mypage/likes','/hospital'];
 function readSocialReturn():{route:string;booking:BookingSelection|null}{
   try{
     const stored=JSON.parse(sessionStorage.getItem(SOCIAL_RETURN)||'null');
@@ -60,6 +67,7 @@ function readSocialReturn():{route:string;booking:BookingSelection|null}{
 }
 export default function App(){
   const route = useRoute();
+  const personalReviewScope = route === '/mypage/reviews' ? 'WRITTEN' : route === '/mypage/likes' ? 'LIKED' : null;
   const isHome = route.split('?')[0]==='/';
   const homeScene = isHome ? new URLSearchParams(route.split('?')[1]).get('scene') || undefined : undefined;
   const [viewedRecommendation,setViewedRecommendation]=useState<(HomeRecommendation & {chatRoute:string})>();
@@ -114,7 +122,7 @@ export default function App(){
     }).finally(()=>{if(active)setAuthReady(true);});
     return()=>{active=false;};
   },[]);
-  useEffect(()=>{const expired=()=>{setUser(null);setViewedRecommendation(undefined);setWithdrawalReturn('');setAuthMode('login');queryClient.removeQueries({queryKey:['reservations']});queryClient.removeQueries({queryKey:['admin-members']});queryClient.removeQueries({queryKey:['hospital-manage']});};window.addEventListener('auth-expired',expired);return()=>window.removeEventListener('auth-expired',expired);},[queryClient]);
+  useEffect(()=>{const expired=()=>{setUser(null);setViewedRecommendation(undefined);setWithdrawalReturn('');setAuthMode('login');clearMemberQueries(queryClient);};window.addEventListener('auth-expired',expired);return()=>window.removeEventListener('auth-expired',expired);},[queryClient]);
   useEffect(()=>{if(!toast)return;const timer=setTimeout(()=>setToast(''),5000);return()=>clearTimeout(timer);},[toast]);
   useEffect(()=>setMobileMenu(false),[route]);
   useEffect(()=>{
@@ -144,7 +152,7 @@ export default function App(){
   }
   function completeLogin(result:AuthResult,destination?:string){
     setToken(result.token);setUser(result.user);setViewedRecommendation(undefined);setAuthReady(true);setAuthMode(null);setSocialError('');setPreferredLogin(undefined);setWithdrawalReturn('');
-    queryClient.removeQueries({queryKey:['reservations']});queryClient.removeQueries({queryKey:['admin-members']});queryClient.removeQueries({queryKey:['hospital-manage']});
+    clearMemberQueries(queryClient);
     if(needsSocialProfile(result.user)){setToast('');go('/complete-profile');return;}
     let next=destination||(AUTH_RETURN_ROUTES.includes(route)?route:'/mypage');
     if(!destination&&(route==='/login'||route==='/auth/social/callback')){
@@ -168,14 +176,22 @@ export default function App(){
     setAuthMode(null);setPreferredLogin(undefined);setSocialError('');setWithdrawalReturn('');
     queryClient.clear();go('/');setToast(result.message);
   }
-  async function logout(){try{await api('/auth/logout',{method:'POST'});}catch{/* Local session still ends. */}clearToken();sessionStorage.removeItem(SOCIAL_RETURN);setUser(null);setBooking(null);setViewedRecommendation(undefined);setWithdrawalReturn('');queryClient.removeQueries({queryKey:['reservations']});queryClient.removeQueries({queryKey:['admin-members']});queryClient.removeQueries({queryKey:['hospital-manage']});go('/');setToast(profilePending?'가입을 중단했어요. 다시 진행하려면 소셜 로그인을 시작해 주세요.':'로그아웃했어요.');}
+  async function logout(){try{await api('/auth/logout',{method:'POST'});}catch{/* Local session still ends. */}clearToken();sessionStorage.removeItem(SOCIAL_RETURN);setUser(null);setBooking(null);setViewedRecommendation(undefined);setWithdrawalReturn('');clearMemberQueries(queryClient);go('/');setToast(profilePending?'가입을 중단했어요. 다시 진행하려면 소셜 로그인을 시작해 주세요.':'로그아웃했어요.');}
   async function existingAccountLogin(provider:AuthProvider){
     const saved=readSocialReturn();
     await logout();
     sessionStorage.setItem(SOCIAL_RETURN,JSON.stringify(saved));
     setPreferredLogin(provider);setSocialError('');setToast('');go('/login');setAuthMode('login');
   }
-  const active = route.startsWith('/chat')?'chat':route.startsWith('/reservations')?'reservations':(route==='/hospital'||route==='/mypage'&&user?.role==='HOSPITAL')?'hospital':route==='/mypage'?'mypage':route==='/admin/members'?'members':route==='/admin'?'admin':route==='/booking'&&booking?.reservation?'reservations':(route.startsWith('/search')||route==='/booking')?'search':'home';
+  const inMyPage = route === '/mypage' || personalReviewScope !== null;
+  const active = route.startsWith('/chat') ? 'chat'
+    : route.startsWith('/reservations') || (route === '/booking' && booking?.reservation) ? 'reservations'
+    : route === '/hospital' || (inMyPage && user?.role === 'HOSPITAL') ? 'hospital'
+    : inMyPage ? 'mypage'
+    : route === '/admin/members' ? 'members'
+    : route === '/admin' ? 'admin'
+    : route.startsWith('/search') || route === '/booking' ? 'search'
+    : 'home';
   return <><a className="skip-link" href="#main-content" onClick={e=>{e.preventDefault();document.getElementById('main-content')?.focus();}}>본문으로 이동</a><header className={homeVisible?'site-header home-header':'site-header'} inert={homeVisible&&headerHidden} aria-hidden={homeVisible&&headerHidden||undefined}><div className="header-inner">
     <a href="#/" className="brand" aria-label="메디픽 홈"><span className="brand-mark" aria-hidden="true"><Plus size={26} strokeWidth={4}/></span><span>메디픽</span></a>
     <nav className={mobileMenu?'nav open':'nav'} aria-label="주 메뉴">{profilePending?<a href="#/complete-profile" className="active">가입 정보 입력</a>:<>
@@ -195,13 +211,17 @@ export default function App(){
       {route==='/booking'&&(user?.role==='HOSPITAL'?<EmptyPage icon={<Building2/>} title="병원 예약 관리 메뉴를 이용해 주세요" body="병원 계정에서는 소속 병원으로 들어온 예약을 확인하고 관리할 수 있어요." action="우리 병원 관리" onAction={()=>go('/hospital')}/>:booking?<BookingPage selection={booking} onDraft={(department,draft)=>setBooking(previous=>previous && {...previous,department,draft})} user={user} login={()=>setAuthMode('login')} onDone={()=>{setToast(booking.reservation?'예약 일정을 변경했어요.':'예약이 완료되었어요.');queryClient.invalidateQueries({queryKey:['reservations']});go('/reservations');}}/>:<EmptyPage icon={<CalendarDays/>} title="예약할 병원을 먼저 선택해 주세요" body="병원을 검색하거나 AI 상담에서 안내받은 병원의 예약을 시작할 수 있어요." action="병원 찾기" onAction={()=>go('/search')}/>)}
       {route==='/reservations'&&user?.role!=='HOSPITAL'&&<ReservationsPage user={user} ready={authReady} login={()=>setAuthMode('login')} onBooking={startBooking} notify={setToast}/>}
       {route==='/mypage'&&user?.role!=='HOSPITAL'&&<MyPage user={user} ready={authReady} login={()=>setAuthMode('login')} withdrawalReturn={withdrawalReturn} onWithdrawalReturnHandled={()=>setWithdrawalReturn('')} onWithdrawn={completeWithdrawal} onPasswordChanged={completePasswordChange}/>}
+      {personalReviewScope && (user?.role === 'HOSPITAL' ?
+        <EmptyPage icon={<Building2/>} title="개인 회원의 리뷰 내역이에요" body="병원 계정에서는 우리 병원의 예약을 관리할 수 있어요." action="우리 병원 관리" onAction={()=>go('/hospital')}/> :
+        user ? <MyReviewsPage key={user.id + personalReviewScope} user={user} scope={personalReviewScope}/> :
+        <EmptyPage icon={<UserRound/>} title="로그인 후 내 리뷰를 확인해 주세요" body="마이페이지에서 작성한 리뷰와 좋아요한 리뷰를 확인할 수 있어요." action="로그인하기" onAction={()=>setAuthMode('login')}/>)}
       {(route==='/hospital'||user?.role==='HOSPITAL'&&(route==='/mypage'||route==='/reservations'))&&<HospitalManagement user={user} login={()=>setAuthMode('login')} notify={setToast} onPasswordChanged={completePasswordChange} onWithdrawn={completeWithdrawal}/>}
       {route==='/admin'&&<AdminPage user={user} login={()=>setAuthMode('login')} notify={setToast}/>}
       {route==='/admin/members'&&<AdminMembersPage user={user} ready={authReady} login={()=>setAuthMode('login')} notify={setToast}/>}
       {route==='/auth/social/callback'&&<SocialLoginCallback onSuccess={completeSocialLogin} onRetry={()=>{go('/login');setAuthMode('login');}}/>}
       {route==='/login'&&<EmptyPage icon={<UserRound/>} title="로그인하고 시작하세요" body="개인은 아이디·소셜 계정으로, 병원은 사업자등록번호로 로그인해 주세요." action="로그인하기" onAction={()=>setAuthMode('login')}/>}
       {route==='/complete-profile'&&!user&&<EmptyPage icon={<UserRound/>} title="로그인 후 가입을 이어서 진행해 주세요" body="소셜 계정으로 인증한 뒤 이름, 이메일, 전화번호를 입력할 수 있어요." action="로그인하기" onAction={()=>setAuthMode('login')}/>}
-      {!isHome&&!['/hospital','/booking','/reservations','/mypage','/admin','/admin/members','/login','/auth/social/callback','/complete-profile'].includes(route)&&!route.startsWith('/search')&&!route.startsWith('/chat')&&<EmptyPage icon={<Search/>} title="페이지를 찾을 수 없어요" body="홈에서 다시 시작해 주세요." action="홈으로" onAction={()=>go('/')}/>}
+      {!isHome&&!personalReviewScope&&!['/hospital','/booking','/reservations','/mypage','/admin','/admin/members','/login','/auth/social/callback','/complete-profile'].includes(route)&&!route.startsWith('/search')&&!route.startsWith('/chat')&&<EmptyPage icon={<Search/>} title="페이지를 찾을 수 없어요" body="홈에서 다시 시작해 주세요." action="홈으로" onAction={()=>go('/')}/>}
       </>}
     </main>
     <footer className="site-footer"><div className="footer-inner"><div><strong><Plus size={19}/> 메디픽</strong><p>내 증상과 진료 목적에 맞는 병원 찾기</p></div><div className="footer-note"><span>백엔드 실무 프로젝트 · 김도형 · 박다윗</span><p>등록한 병원의 의료진과 진료 일정으로 예약을 관리합니다.</p></div></div></footer>
@@ -385,7 +405,7 @@ function BookingPage({selection,onDraft,user,login,onDone}:{selection:BookingSel
   const departmentOptions=hospital.departments?.length?hospital.departments:DEPARTMENTS;
   return (
     <HospitalDetailLayout key={hospital.id} hospital={hospital} onBack={()=>go('/search')}
-      detailFailed={hospitalQuery.isError} rescheduling={!!selection.reservation}>
+      user={user} onLogin={login} detailFailed={hospitalQuery.isError} rescheduling={!!selection.reservation}>
       {openDoctorReviews => <div className="detail-booking-grid">
         <div className="detail-booking-main">
           <section className="detail-booking-section" aria-labelledby="detail-doctors-title">
@@ -512,6 +532,7 @@ function MyPage({user,ready,login,withdrawalReturn,onWithdrawalReturnHandled,onW
         <div><dt>회원 구분</dt><dd>{user.role==='ADMIN'?'관리자':'일반 회원'}</dd></div>
       </dl>
       <div className="profile-actions"><a className="button primary" href="#/reservations"><CalendarDays size={18}/>내 예약 보기</a>{user.role==='ADMIN'&&<a className="button secondary" href="#/admin/members">회원목록</a>}</div>
+      <MyReviewLinks/>
       <PasswordChange key={user.id} user={user} onChanged={onPasswordChanged}/>
       {user.role==='USER'&&<EmailChange key={'email-'+user.id} user={user} onChanged={onPasswordChanged}/>}
       {user.role==='USER'&&<MembershipWithdrawal key={user.id} user={user} returnCode={withdrawalReturn} onReturnHandled={onWithdrawalReturnHandled} onSuccess={onWithdrawn}/>}
@@ -606,6 +627,8 @@ function AdminMembersPage({user,ready,login,notify}:{user:User|null;ready:boolea
       queryClient.invalidateQueries({queryKey:['hospital']});
       queryClient.invalidateQueries({queryKey:['doctors']});
       queryClient.invalidateQueries({queryKey:['hospital-manage']});
+      queryClient.invalidateQueries({queryKey:['hospital-reviews']});
+      queryClient.invalidateQueries({queryKey:['my-reviews']});
       setDeleteTarget(null);
       notify(result.canceledReservations>0?`회원을 삭제하고 진행 중인 예약 ${result.canceledReservations}건을 취소했어요.`:result.message);
     }

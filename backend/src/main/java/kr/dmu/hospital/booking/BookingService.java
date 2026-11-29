@@ -36,10 +36,12 @@ public class BookingService {
     private static final int RETRIES = 8;
     private static final Duration REVIEW_WINDOW = Duration.ofDays(7);
     private final MongoTemplate mongo;
+    private final VisitReviews reviews;
     private final TransactionTemplate transaction;
 
     public BookingService(MongoTemplate mongo, MongoTransactionManager transactionManager) {
         this.mongo = mongo;
+        this.reviews = new VisitReviews(mongo);
         this.transaction = new TransactionTemplate(transactionManager);
         this.transaction.setTimeout(20);
     }
@@ -105,7 +107,7 @@ public class BookingService {
 
     public Document submitReview(String userId, String reservationId, VisitReviewInput input) {
         return runWithRetry(() -> {
-            requirePatientAccount(userId);
+            Document author = requirePatientAccount(userId);
             lockPatient(userId);
             Document reservation = ownedReservation(reservationId, userId);
             if (!"COMPLETED".equals(reservation.getString("status"))) {
@@ -125,6 +127,7 @@ public class BookingService {
                     .append("publicId", UUID.randomUUID().toString())
                     .append("target", target.name())
                     .append("hospitalId", reservation.getString("hospitalId"))
+                    .append("hospitalName", reservation.getString("hospitalName"))
                     .append("doctorId", reservation.getString("doctorId"))
                     .append("doctorName", reservation.getString("doctorName"))
                     .append(target.ratingField, input.rating())
@@ -133,7 +136,7 @@ public class BookingService {
             mongo.insert(review, "reviews");
             mongo.updateFirst(Query.query(Criteria.where("_id").is(reservationId)),
                     new Update().set(target.submittedField, true), "reservations");
-            return publicReview(review, target);
+            return VisitReviews.view(review, target, false, author.get("name"));
         });
     }
 
@@ -142,36 +145,40 @@ public class BookingService {
     }
 
     public Document hospitalReviews(String hospitalId, VisitReviewInput.Target target, String doctorId, int page, int size) {
-        long offset = (long) page * size;
-        if (page < 0 || size < 1 || size > 50 || offset > Integer.MAX_VALUE) {
-            throw new ApiException(400, "리뷰 목록의 페이지와 개수를 확인해 주세요.");
-        }
-        // Legacy combined reviews have both rating fields and belong in both lists.
-        Criteria filter = Criteria.where("hospitalId").is(hospitalId).and(target.ratingField).exists(true);
-        if (doctorId != null) {
-            if (target != VisitReviewInput.Target.DOCTOR || doctorId.isBlank()) {
-                throw new ApiException(400, "의료진 리뷰에서 조회할 의료진 ID를 지정해 주세요.");
-            }
-            filter.and("doctorId").is(doctorId);
-        }
-        requireRegisteredHospital(hospitalId);
-        Query query = Query.query(filter)
-                .with(Sort.by(Sort.Direction.DESC, "createdAt", "_id")).skip(offset).limit(size + 1);
-        List<Document> found = mongo.find(query, Document.class, "reviews");
-        List<Document> items = found.stream().limit(size).map(row -> publicReview(row, target)).toList();
-        return new Document("items", items).append("page", page).append("hasNext", found.size() > size);
+        return hospitalReviews(hospitalId, target, doctorId, "LATEST", page, size, null);
     }
 
-    private Document publicReview(Document review, VisitReviewInput.Target target) {
-        Document view = new Document("id", review.getString("publicId"))
-                .append("target", target.name())
-                .append("doctorName", review.getString("doctorName"))
-                .append("rating", review.getInteger(target.ratingField))
-                .append("comment", review.getString("comment"))
-                .append("createdAt", review.getDate("createdAt").toInstant().toString());
-        if (target == VisitReviewInput.Target.DOCTOR) view.put("doctorId", review.getString("doctorId"));
-        if (!review.containsKey("target")) view.put("isCombinedReview", true);
-        return view;
+    public Document hospitalReviews(String hospitalId, VisitReviewInput.Target target, String doctorId,
+                                   String sort, int page, int size, String viewerId) {
+        requireRegisteredHospital(hospitalId);
+        return reviews.hospital(hospitalId, target, doctorId, sort, page, size, viewerId);
+    }
+
+    public Document personalReviews(String userId, String scope, String sort, int page, int size) {
+        requireReviewMember(userId);
+        return reviews.personal(userId, scope, sort, page, size);
+    }
+
+    public Document likeReview(String userId, String publicId, VisitReviewInput.Target target, boolean liked) {
+        return runWithRetry(() -> {
+            requireReviewMember(userId);
+            lockPatient(userId);
+            Document review = reviews.require(publicId, target);
+            if (liked) requireRegisteredHospital(review.getString("hospitalId"));
+            return reviews.setLiked(userId, review, target, liked);
+        });
+    }
+
+    public void removeMemberReviewLikes(String userId) {
+        reviews.removeMemberLikes(userId);
+    }
+
+    private void requireReviewMember(String userId) {
+        Document user = mongo.findById(userId, Document.class, "users");
+        if (user == null) throw new ApiException(401, "로그인이 필요합니다.");
+        if (!new UserPrincipal(user).isProfileComplete() || !List.of("USER", "ADMIN").contains(user.getString("role"))) {
+            throw new ApiException(403, "가입을 완료한 개인 계정으로 로그인해 주세요.");
+        }
     }
 
     public Document create(String userId, String key, String slotId) {
@@ -615,10 +622,11 @@ public class BookingService {
         return locked;
     }
 
-    private void requirePatientAccount(String userId) {
+    private Document requirePatientAccount(String userId) {
         Document user = mongo.findById(userId, Document.class, "users");
         if (user == null) throw new ApiException(401, "로그인이 필요합니다.");
         if ("HOSPITAL".equals(user.getString("role"))) throw new ApiException(403, "진료 예약은 개인 계정으로 로그인해 주세요.");
+        return user;
     }
 
     private void lockPatient(String userId) {

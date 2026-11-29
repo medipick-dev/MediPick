@@ -761,6 +761,7 @@ class BookingMongoIntegrationTest {
     @Test
     void completedReviewsArePublicByHospitalAndRetainTheirDoctorSnapshot() {
         String hospitalId = "test-hospital";
+        mongo.updateFirst(Query.query(Criteria.where("_id").is("user-a")), new Update().set("name", "김도형"), "users");
         String secondHospital = "other-hospital";
         seedOtherHospital();
         authenticate("hospital-owner");
@@ -775,7 +776,9 @@ class BookingMongoIntegrationTest {
         assertNotEquals(firstReview.getString("id"), firstHospital.getString("id"));
         assertEquals(List.of(firstHospital), booking.hospitalReviews(hospitalId, HOSPITAL, null, 0, 10).getList("items", Document.class));
         assertFalse(firstHospital.containsKey("doctorId"));
-        assertEquals(Set.of("id", "doctorId", "doctorName", "target", "rating", "comment", "createdAt"), firstReview.keySet());
+        assertEquals(Set.of("id", "doctorId", "doctorName", "target", "rating", "comment", "createdAt", "likeCount", "likedByMe", "authorNameMasked"), firstReview.keySet());
+        assertEquals("김*형", firstReview.getString("authorNameMasked"));
+        assertFalse(firstReview.toJson().contains("김도형"));
         assertEquals(doctors.getFirst().getString("id"), firstReview.getString("doctorId"));
         assertNotEquals(first, firstReview.getString("id"));
         assertEquals("DOCTOR", firstReview.getString("target"));
@@ -833,6 +836,7 @@ class BookingMongoIntegrationTest {
         assertTrue(first.getBoolean("hasNext"));
         Document legacyReview = second.getList("items", Document.class).getFirst();
         assertEquals("legacy", legacyReview.getString("id"));
+        assertEquals("익명", legacyReview.getString("authorNameMasked"));
         assertEquals(doctor, legacyReview.getString("doctorId"));
         assertEquals(2, legacyReview.getInteger("rating"));
         assertTrue(legacyReview.getBoolean("isCombinedReview"));
@@ -841,10 +845,15 @@ class BookingMongoIntegrationTest {
         assertTrue(booking.hospitalReviews(hospital, DOCTOR, "unknown", 0, 10).getList("items", Document.class).isEmpty());
         assertEquals(400, assertThrows(ApiException.class, () -> booking.hospitalReviews(hospital, HOSPITAL, doctor, 0, 10)).getStatus());
         assertEquals(400, assertThrows(ApiException.class, () -> booking.hospitalReviews(hospital, DOCTOR, " ", 0, 10)).getStatus());
+        mongo.insert(new Document(base).append("publicId", "unlinked").append("doctorId", "without-reservation")
+                .append("target", "DOCTOR").append("doctorRating", 4), "reviews");
+        Document unlinked = booking.hospitalReviews(hospital, DOCTOR, "without-reservation", 0, 1).getList("items", Document.class).getFirst();
+        assertEquals("익명", unlinked.getString("authorNameMasked"));
     }
 
     @Test
     void combinedLegacyReviewKeepsBothScoresAndBlocksBothSubmissions() {
+        mongo.updateFirst(Query.query(Criteria.where("_id").is("user-a")), new Update().set("name", "이수민"), "users");
         String id = booking.create("user-a", "legacy", slot(0, 0)).getString("id");
         authenticate("hospital-owner");
         booking.completeManagedReservation(id, "complete-legacy");
@@ -857,11 +866,128 @@ class BookingMongoIntegrationTest {
             assertTrue(view.getBoolean("isCombinedReview"));
             assertEquals(target == HOSPITAL ? 2 : 5, view.getInteger("rating"));
             assertEquals("이전 방문 후기", view.getString("comment"));
+            assertEquals("이*민", view.getString("authorNameMasked"));
             assertTrue(booking.reservations("user-a").getFirst().getBoolean(target.submittedField));
             assertEquals(409, assertThrows(ApiException.class,
                     () -> booking.submitReview("user-a", id, new VisitReviewInput(target, 3, null))).getStatus());
         }
         assertEquals(1, mongo.getCollection("reviews").countDocuments());
+        deletionService().delete("admin", "user-a");
+        Document afterWithdrawal = booking.hospitalReviews("test-hospital", HOSPITAL, null, 0, 10).getList("items", Document.class).getFirst();
+        assertEquals("익명", afterWithdrawal.getString("authorNameMasked"));
+    }
+
+    @Test
+    void writtenAndLikedHistoryUseTheMembersOwnReservationsAndKeepCombinedTargetsIndependent() {
+        String hospital = "test-hospital";
+        authenticate("hospital-owner");
+        String old = booking.create("user-a", "first", slot(0, 0)).getString("id");
+        booking.completeManagedReservation(old, "done-old");
+        mongo.insert(new Document("_id", old).append("publicId", "legacy-public").append("hospitalId", hospital)
+                .append("doctorName", "김가람").append("doctorId", "doctor-0").append("hospitalRating", 5)
+                .append("doctorRating", 3).append("comment", "이전 통합 후기").append("createdAt", new Date(1)), "reviews");
+        String other = booking.create("user-b", "other", slot(0, 1)).getString("id");
+        booking.completeManagedReservation(other, "done-other");
+        String recent = booking.submitReview("user-b", other, new VisitReviewInput(HOSPITAL, 4, "둘째 후기")).getString("id");
+        assertEquals(404, assertThrows(ApiException.class, () -> booking.likeReview("user-a", recent, DOCTOR, true)).getStatus());
+        assertEquals(403, assertThrows(ApiException.class, () -> booking.likeReview("hospital-owner", recent, HOSPITAL, true)).getStatus());
+        assertEquals(403, assertThrows(ApiException.class, () -> booking.personalReviews("hospital-owner", "LIKED", "LATEST", 0, 10)).getStatus());
+        assertEquals(401, assertThrows(ApiException.class, () -> booking.personalReviews("missing-user", "LIKED", "LATEST", 0, 10)).getStatus());
+        assertEquals(400, assertThrows(ApiException.class, () -> booking.personalReviews("user-a", "other", "LATEST", 0, 10)).getStatus());
+        assertEquals(400, assertThrows(ApiException.class, () -> booking.hospitalReviews(hospital, DOCTOR, null, "other", 0, 5, null)).getStatus());
+
+        assertEquals(1L, booking.likeReview("user-b", "legacy-public", HOSPITAL, true).getLong("likeCount"));
+        assertNotNull(mongo.getCollection("reviewLikes").find().first().getObjectId("_id"));
+        assertEquals(1L, booking.likeReview("user-b", "legacy-public", HOSPITAL, true).getLong("likeCount"));
+        assertEquals(1L, booking.likeReview("user-b", "legacy-public", DOCTOR, true).getLong("likeCount"));
+        assertEquals(2L, booking.likeReview("user-a", "legacy-public", DOCTOR, true).getLong("likeCount"));
+        assertEquals(1L, booking.likeReview("user-a", recent, HOSPITAL, true).getLong("likeCount"));
+        var oldWritten = booking.personalReviews("user-a", "WRITTEN", "LIKES", 0, 1);
+        assertTrue(oldWritten.getBoolean("hasNext"));
+        Document doctor = oldWritten.getList("items", Document.class).getFirst();
+        assertEquals("DOCTOR", doctor.getString("target"));
+        assertEquals(3, doctor.getInteger("rating"));
+        assertEquals("시험용 가상 병원", doctor.getString("hospitalName"));
+        assertTrue(doctor.getBoolean("likedByMe"));
+        assertTrue(doctor.getBoolean("hospitalAvailable"));
+        Document authorHospital = booking.personalReviews("user-a", "WRITTEN", "LIKES", 1, 1).getList("items", Document.class).getFirst();
+        assertEquals("legacy-public", authorHospital.getString("id"));
+        assertEquals("HOSPITAL", authorHospital.getString("target"));
+        assertFalse(authorHospital.getBoolean("likedByMe"));
+        assertEquals(List.of(recent), booking.personalReviews("user-b", "WRITTEN", "LATEST", 0, 10)
+                .getList("items", Document.class).stream().map(row -> row.getString("id")).toList());
+        var liked = booking.personalReviews("user-b", "LIKED", "LATEST", 0, 10).getList("items", Document.class);
+        assertEquals(2, liked.size());
+        assertFalse(java.time.Instant.parse(liked.getFirst().getString("likedAt")).isBefore(java.time.Instant.parse(liked.getLast().getString("likedAt"))));
+        assertFalse(authorHospital.containsKey("likedAt"));
+        assertEquals("DOCTOR", booking.personalReviews("user-b", "LIKED", "LIKES", 0, 1).getList("items", Document.class).getFirst().getString("target"));
+        var chronological = booking.hospitalReviews(hospital, HOSPITAL, null, "LATEST", 0, 10, null).getList("items", Document.class);
+        assertEquals(recent, chronological.getFirst().getString("id"));
+        assertFalse(chronological.getFirst().getBoolean("likedByMe"));
+        assertEquals(2L, booking.likeReview("user-a", "legacy-public", HOSPITAL, true).getLong("likeCount"));
+        Document popular = booking.hospitalReviews(hospital, HOSPITAL, null, "LIKES", 0, 1, "user-a");
+        assertTrue(popular.getBoolean("hasNext"));
+        assertEquals("legacy-public", popular.getList("items", Document.class).getFirst().getString("id"));
+        assertTrue(popular.getList("items", Document.class).getFirst().getBoolean("likedByMe"));
+
+        mongo.remove(Query.query(Criteria.where("_id").is(hospital)), "hospitalRegistrations");
+        Document closed = booking.personalReviews("user-b", "LIKED", "LIKES", 0, 1).getList("items", Document.class).getFirst();
+        assertFalse(closed.getBoolean("hospitalAvailable"));
+        assertEquals("시험용 가상 병원", closed.getString("hospitalName"));
+        assertEquals(404, assertThrows(ApiException.class, () -> booking.likeReview("user-b", recent, HOSPITAL, true)).getStatus());
+        assertEquals(1L, booking.likeReview("user-b", "legacy-public", HOSPITAL, false).getLong("likeCount"));
+        assertEquals(1L, booking.likeReview("user-b", "legacy-public", HOSPITAL, false).getLong("likeCount"));
+        deletionService().delete("admin", "user-a");
+        assertEquals(1L, mongo.getCollection("reviewLikes").countDocuments());
+        Document stored = mongo.findById(old, Document.class, "reviews");
+        assertFalse(stored.containsKey("hospitalLikeCount"));
+        assertEquals(1L, stored.getLong("doctorLikeCount"));
+        assertEquals(2L, mongo.getCollection("reviews").countDocuments());
+    }
+
+    @Test
+    void individualDoctorPopularOrderCanUseTheIndexWithoutAnInMemorySort() {
+        Document selection = new Document("hospitalId", "test-hospital").append("doctorId", "doctor-0")
+                .append("doctorRating", new Document("$exists", true));
+        Document order = new Document("doctorLikeCount", -1).append("createdAt", -1).append("_id", -1);
+        Document plan = mongo.getCollection("reviews").find(selection).sort(order).limit(11)
+                .hintString("doctor_reviews_popular_v1").explain();
+        String winning = plan.get("queryPlanner", Document.class).get("winningPlan", Document.class).toJson();
+        assertTrue(winning.contains("doctor_reviews_popular_v1"));
+        assertFalse(winning.contains("\"stage\": \"SORT\""));
+    }
+
+    @Test
+    void concurrentLikesCountDistinctMembersAndRepeatedDeletesLeaveZeroTiedByTime() throws Exception {
+        String hospital = "test-hospital";
+        authenticate("hospital-owner");
+        String visit = booking.create("user-b", "visit", slot(0, 1)).getString("id");
+        booking.completeManagedReservation(visit, "complete");
+        String review = booking.submitReview("user-b", visit, new VisitReviewInput(DOCTOR, 5, "후기")).getString("id");
+        ExecutorService executor = Executors.newFixedThreadPool(4);
+        try {
+            CountDownLatch start = new CountDownLatch(1);
+            List<Future<Document>> submissions = new ArrayList<>();
+            for (String user : List.of("user-a", "user-b", "user-a", "user-b")) {
+                submissions.add(executor.submit(() -> { start.await(); return booking.likeReview(user, review, DOCTOR, true); }));
+            }
+            start.countDown();
+            for (Future<Document> action : submissions) assertTrue(action.get(20, TimeUnit.SECONDS).getBoolean("likedByMe"));
+            assertEquals(2, mongo.getCollection("reviewLikes").countDocuments());
+            assertEquals(2L, booking.hospitalReviews(hospital, DOCTOR, "doctor-0", "LIKES", 0, 1, "user-b")
+                    .getList("items", Document.class).getFirst().getLong("likeCount"));
+            assertEquals(1L, booking.likeReview("user-a", review, DOCTOR, false).getLong("likeCount"));
+            assertEquals(0L, booking.likeReview("user-b", review, DOCTOR, false).getLong("likeCount"));
+            assertEquals(0L, booking.likeReview("user-b", review, DOCTOR, false).getLong("likeCount"));
+            assertFalse(mongo.findById(visit + ":DOCTOR", Document.class, "reviews").containsKey("doctorLikeCount"));
+            mongo.insert(new Document("_id", "old").append("publicId", "older").append("hospitalId", hospital)
+                    .append("doctorId", "doctor-0").append("doctorName", "동명이인").append("target", "DOCTOR")
+                    .append("doctorRating", 5).append("comment", "").append("createdAt", new Date(1)), "reviews");
+            assertEquals(review, booking.hospitalReviews(hospital, DOCTOR, "doctor-0", "LIKES", 0, 1, null)
+                    .getList("items", Document.class).getFirst().getString("id"));
+        } finally {
+            executor.shutdownNow();
+        }
     }
 
     @Test

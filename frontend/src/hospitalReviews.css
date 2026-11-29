@@ -1,9 +1,39 @@
 .reservation-actions.completed-review-action {
   display: grid;
+  --review-action-width: 11.25rem;
+  width: min(100%, var(--review-action-width));
+  flex: none;
   grid-template-columns: minmax(0, 1fr);
   gap: 6px;
-  align-items: flex-end;
   align-content: center;
+  text-align: center;
+}
+.review-action-stack {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  row-gap: 6px;
+}
+.reservation-actions.completed-review-action .review-action-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: .5rem;
+  width: 100%;
+  min-height: 2.75rem;
+  padding: .45rem .5rem;
+  border-radius: .65rem;
+  font-size: .875rem;
+  font-weight: 650;
+  line-height: 1.4;
+  text-align: center;
+  white-space: normal;
+  word-break: keep-all;
+}
+.review-action-row > svg {
+  flex: none;
+}
+.review-action-row > span {
+  text-align: center;
 }
 .completed-review-action small,
 .review-score-text,
@@ -14,14 +44,22 @@
   font-size: .8rem;
 }
 .review-written {
-  display: inline-flex;
-  gap: 6px;
-  align-items: center;
   color: #23624d;
-  font-weight: 650;
-  font-size: .85rem;
+  background: #f1f8f5;
+  border: 1px solid #d9e9df;
 }
-.review-deadline { text-align: right; }
+.review-action-row[data-review-target=HOSPITAL] > span {
+  letter-spacing: .0836em;
+}
+.button.review-action-row[data-review-target=HOSPITAL] > span {
+  letter-spacing: .0846em;
+}
+.review-unavailable {
+  color: #b23b46;
+  background: #fff4f4;
+  border: 1px solid #edc9cc;
+}
+.completed-review-action .review-deadline { margin-top: 2px; }
 .review-dialog .review-visit {
   color: var(--muted);
   margin: 0 0 20px;
@@ -102,9 +140,34 @@
   padding: clamp(18px, 3vw, 28px);
   scroll-margin-block-start: 24px;
 }
-.hospital-reviews h2 {
+.review-list-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  margin-bottom: 12px;
+}
+.hospital-reviews .review-list-title h2 {
   font-size: 1.2rem;
-  margin: 0 0 14px;
+  margin: 0;
+}
+.review-sort {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.review-sort button {
+  min-height: 32px;
+  padding: 4px 9px;
+  border-radius: 6px;
+  color: var(--muted);
+  font-size: .82rem;
+}
+.review-sort button[aria-pressed=true] {
+  background: var(--pale);
+  color: var(--accent-strong);
+  font-weight: 700;
 }
 .review-target-tabs {
   display: flex;
@@ -154,6 +217,16 @@
 .published-reviews li:first-child { padding-top: 0; }
 .published-reviews li:last-child { padding-bottom: 0; }
 .published-reviews li + li { border-top: 1px solid var(--line); }
+.published-review-context {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 8px;
+  margin-bottom: 5px;
+}
+.published-review-context strong { overflow-wrap: anywhere; }
+.published-review-context span,
+.published-review-context small { font-size: .8rem; color: var(--muted); }
 .published-review-heading strong,
 .published-review-comment { overflow-wrap: anywhere; }
 .published-review-heading time { margin-inline-start: auto; white-space: nowrap; }
@@ -179,6 +252,36 @@
   margin-top: 8px;
   white-space: pre-wrap;
 }
+.review-like {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  margin-top: 7px;
+}
+.review-like-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-width: 46px;
+  min-height: 32px;
+  padding: 3px 10px;
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  color: var(--muted);
+  font-size: .8rem;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+.review-like-button[aria-pressed=true] {
+  color: #a33552;
+  border-color: #e8bcc8;
+  background: #fff3f6;
+}
+.review-like-button[aria-pressed=true] svg { fill: currentColor; }
+.review-like-button:disabled { opacity: .8; }
+.review-like-error { color: #a33243; }
 .review-pagination {
   justify-content: center;
   align-items: center;
@@ -187,9 +290,8 @@
 @media (max-width: 600px) {
   .reservation-actions.completed-review-action {
     width: 100%;
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, 126px), 1fr));
-    align-items: center;
+    grid-template-columns: minmax(0, var(--review-action-width));
+    justify-content: center;
   }
-  .completed-review-action .review-deadline { grid-column: 1 / -1; text-align: left; }
   .review-star-option { width: min(40px, 13vw); }
 }
