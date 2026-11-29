@@ -71,16 +71,16 @@ public class HospitalAccountService {
         boolean multipleHospitals = matchedHospitalIds.size() > 1;
         requireUnregistered(number, null, multipleHospitals);
         Date expiresAt = Date.from(Instant.now().plusSeconds(900));
-        if (direct.size() == 1) {
-            Document hospital = direct.get(0);
-            requireUnregistered(number, hospital.getString("_id"), multipleHospitals);
-            return verifiedHospital(number, hospital, matchedHospitalIds, expiresAt);
-        }
         List<String> ids = candidates.stream().map(h -> h.getString("_id")).toList();
         var registeredIds = new HashSet<>(mongo.findDistinct(Query.query(Criteria.where("_id").in(ids)), "_id", REGISTRATIONS, String.class));
         registeredIds.addAll(mongo.findDistinct(Query.query(Criteria.where("role").is("HOSPITAL").and("hospitalId").in(ids)), "hospitalId", "users", String.class));
         candidates.removeIf(h -> registeredIds.contains(h.getString("_id")));
         if (candidates.isEmpty()) throw alreadyRegistered();
+        if (candidates.size() == 1) {
+            Document hospital = candidates.getFirst();
+            requireUnregistered(number, hospital.getString("_id"), multipleHospitals);
+            return verifiedHospital(number, hospital, matchedHospitalIds, expiresAt);
+        }
         candidates.sort(Comparator.comparing((Document h) -> h.getString("name"))
                 .thenComparing(h -> h.getString("address")).thenComparing(h -> h.getString("_id")));
         List<Document> snapshots = candidates.stream().map(HospitalAccountService::catalogInformation).toList();

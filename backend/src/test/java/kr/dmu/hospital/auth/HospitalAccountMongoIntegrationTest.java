@@ -243,9 +243,10 @@ class HospitalAccountMongoIntegrationTest {
         UserPrincipal dental = auth.authenticate((String) firstSession.get("token"));
         mongo.updateFirst(Query.query(Criteria.where("_id").is(dental.getId())), new Update().set("loginId", "hospital:" + YONSEI_NUMBER), "users");
         var remaining = accounts.lookup(Map.of("businessNumber", "110-82-00472"));
-        assertEquals(List.of("severance"), candidateIds(remaining));
-        var second = accounts.select(selection(remaining, "severance"));
-        var secondSession = accounts.register(registration(second));
+        assertVerifiedHospital(remaining, "severance");
+        Document proof = mongo.findOne(Query.query(Criteria.where("hospitalId").is("severance")), Document.class, HospitalAccountService.VERIFICATIONS);
+        assertEquals(Set.of("dental", "severance"), Set.copyOf(proof.getList("matchedHospitalIds", String.class)));
+        var secondSession = accounts.register(registration(remaining));
         UserPrincipal severance = auth.authenticate((String) secondSession.get("token"));
         assertNotEquals(dental.getId(), severance.getId());
         assertEquals("hospital:" + YONSEI_NUMBER + ":severance", severance.getLoginId());
@@ -262,6 +263,29 @@ class HospitalAccountMongoIntegrationTest {
         }
         assertEquals(401, assertThrows(ApiException.class, () -> accounts.login(Map.of("businessNumber", YONSEI_NUMBER, "hospitalId", "neighbor", "password", PASSWORD))).getStatus());
         assertEquals(401, assertThrows(ApiException.class, () -> accounts.login(Map.of("businessNumber", NUMBER, "hospitalId", "dental", "password", PASSWORD))).getStatus());
+    }
+
+    @Test void remainingDirectMatchIsVerifiedImmediatelyAfterAnotherHospitalRegisters() {
+        mongo.insert(HospitalBusinessMatchTest.hospital().append("_id", "second"), "hospitals");
+        var choices = accounts.lookup(Map.of("businessNumber", NUMBER));
+        assertEquals(List.of("second", "test-hospital"), candidateIds(choices));
+        accounts.register(registration(accounts.select(selection(choices, "test-hospital"))));
+        var remaining = accounts.lookup(Map.of("businessNumber", NUMBER));
+        assertVerifiedHospital(remaining, "second");
+        var session = accounts.register(registration(remaining));
+        assertEquals("second", auth.authenticate((String) session.get("token")).getHospitalId());
+        assertEquals(2, mongo.getCollection(HospitalAccountService.REGISTRATIONS).countDocuments());
+    }
+
+    @Test void onlyAffiliatedHospitalIsVerifiedWithoutAChoiceAndKeepsSingleHospitalPermission() {
+        yonseiHospitals();
+        mongo.remove(Query.query(Criteria.where("_id").is("severance")), "hospitals");
+        var lookup = accounts.lookup(Map.of("businessNumber", YONSEI_NUMBER));
+        assertVerifiedHospital(lookup, "dental");
+        Document proof = mongo.findOne(Query.query(Criteria.where("hospitalId").is("dental")), Document.class, HospitalAccountService.VERIFICATIONS);
+        assertEquals(List.of("dental"), proof.getList("matchedHospitalIds", String.class));
+        accounts.register(registration(lookup));
+        assertEquals(409, assertThrows(ApiException.class, () -> accounts.lookup(Map.of("businessNumber", YONSEI_NUMBER))).getStatus());
     }
 
     @Test void loginHospitalChoicesOnlyExposeActiveLinkedHospitalsAndPasswordNeverFallsBack() {
@@ -353,7 +377,8 @@ class HospitalAccountMongoIntegrationTest {
     void sharedBusinessPasswordChangeAndDeletionOnlyAffectTheSelectedHospital(boolean withdrawal) {
         yonseiHospitals();
         var dental = registerYonsei("dental", PASSWORD);
-        var unusedSeveranceProof = accounts.select(selection(accounts.lookup(Map.of("businessNumber", YONSEI_NUMBER)), "severance"));
+        var unusedSeveranceProof = accounts.lookup(Map.of("businessNumber", YONSEI_NUMBER));
+        assertVerifiedHospital(unusedSeveranceProof, "severance");
         var severance = registerYonsei("severance", PASSWORD);
         String severanceToken = (String) accounts.login(Map.of("businessNumber", YONSEI_NUMBER, "hospitalId", "severance", "password", PASSWORD)).get("token");
         SecurityContextHolder.getContext().setAuthentication(new UsernamePasswordAuthenticationToken(dental, null, List.of()));
@@ -370,7 +395,7 @@ class HospitalAccountMongoIntegrationTest {
         assertEquals(List.of("severance"), loginCandidateIds(accounts.loginHospitals(Map.of("businessNumber", YONSEI_NUMBER))));
         assertNotNull(mongo.findOne(Query.query(Criteria.where("hospitalId").is("severance")), Document.class, HospitalAccountService.VERIFICATIONS));
         assertEquals(409, assertThrows(ApiException.class, () -> accounts.register(registration(unusedSeveranceProof))).getStatus());
-        assertEquals(List.of("dental"), candidateIds(accounts.lookup(Map.of("businessNumber", YONSEI_NUMBER))));
+        assertVerifiedHospital(accounts.lookup(Map.of("businessNumber", YONSEI_NUMBER)), "dental");
     }
 
     @Test void choiceIsBoundToLookupNumberAndOfferedIdsAndCannotBeUsedForRegistration() {
@@ -549,9 +574,17 @@ class HospitalAccountMongoIntegrationTest {
     }
 
     private UserPrincipal registerYonsei(String hospitalId, String password) {
-        var selected = accounts.select(selection(accounts.lookup(Map.of("businessNumber", YONSEI_NUMBER)), hospitalId));
+        var lookup = accounts.lookup(Map.of("businessNumber", YONSEI_NUMBER));
+        var selected = lookup.containsKey("hospital") ? lookup : accounts.select(selection(lookup, hospitalId));
+        assertVerifiedHospital(selected, hospitalId);
         var body = registration(selected); body.put("password", password);
         return auth.authenticate((String) accounts.register(body).get("token"));
+    }
+
+    private void assertVerifiedHospital(Map<String, Object> lookup, String hospitalId) {
+        assertEquals(Set.of("businessNumber", "hospital", "verificationToken"), lookup.keySet());
+        assertEquals(hospitalId, ((Document) lookup.get("hospital")).getString("id"));
+        assertTrue(((String) lookup.get("verificationToken")).matches("[A-Za-z0-9_-]{43}"));
     }
 
     private List<Integer> concurrentRegistrations(Map<String, Object> first, Map<String, Object> second) throws Exception {
