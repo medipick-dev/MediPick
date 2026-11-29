@@ -48,7 +48,7 @@ public class BookingService {
         if (!Departments.contains(departmentCode)) throw new ApiException(400, "지원하는 진료과를 선택해 주세요.");
         Query selection = Query.query(Criteria.where("hospitalId").is(hospitalId)
                 .and("departmentCode").is(departmentCode).and("active").is(true).and("isVirtual").is(false).and("deleted").ne(true));
-        List<Document> result = mongo.find(selection.with(Sort.by("name", "_id")), Document.class, "doctors");
+        List<Document> result = mongo.find(selection.with(Sort.by("displayOrder", "name", "_id")), Document.class, "doctors");
         List<Document> views = new ArrayList<>();
         for (Document doctor : result) {
             views.add(doctorView(doctor));
@@ -279,7 +279,7 @@ public class BookingService {
     public List<Document> managedDoctors() {
         String hospitalId = requireHospitalManager(false).getString("_id");
         List<Document> found = mongo.find(Query.query(Criteria.where("hospitalId").is(hospitalId).and("isVirtual").is(false).and("deleted").ne(true))
-                .with(Sort.by("name", "_id")), Document.class, "doctors");
+                .with(Sort.by("departmentCode", "displayOrder", "name", "_id")), Document.class, "doctors");
         List<Document> result = new ArrayList<>();
         for (Document doctor : found) result.add(doctorView(doctor));
         return result;

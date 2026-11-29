@@ -34,6 +34,7 @@ test('bulk plan supports all actual department codes and uses bounded compact pl
   assert.equal(documents.doctors.length, 188);
   assert.equal(new Set(documents.doctors.map(doctor => doctor._id)).size, 188);
   assert.equal(new Set(documents.doctors.map(doctor => doctor.sampleCode)).size, 188);
+  assert.deepEqual(documents.doctors.slice(0,4).map(doctor=>doctor.displayOrder),[1,2,3,4]);
   assert(documents.doctors.every(doctor => doctor.active && !doctor.isVirtual && doctor.temporary && /^[가-힣]{3}$/.test(doctor.name) && !doctor.name.includes('임시')
     && doctor.seedBatchId === plan.batchId && doctor.schedulePlan.capacity === 1));
   assert.equal(plan.summary.materializedSlots, 0);
@@ -55,6 +56,9 @@ test('synthetic Korean names are stable, varied by identity and distinct through
     return four;
   });
   const first = allNames('test-batch-v1', 'hospital-first');
+  const female = new Set('서연 서윤 서현 민서 하은 하윤 윤서 채원 수아 지아 지윤 은서 다은 예은 수빈 소율 예린 예원 소은 나은 하린 유나 아린 소민 다인 세아 예나 가은 서아 지은 소영 혜진'.split(' '));
+  const male = new Set('민준 서준 도윤 예준 태준 하준 지호 지후 준우 준서 건우 현우 우진 민재 유준 선우 정우 승우 승현 지훈 수호 지환 준혁 은우 도현 태윤 유찬 성민 지한 태오 성준 재현'.split(' '));
+  assert(first.every((name,index)=>(index%2===0?female:male).has(name.slice(1))),'each department alternates female, male, female, male names');
   assert.equal(first.length, 188); assert.equal(new Set(first).size, 188, 'departments in one hospital do not share names');
   assert(first.every(name => /^[가-힣]{3}$/.test(name) && !name.includes('임시')));
   assert.deepEqual(allNames('test-batch-v1', 'hospital-first'), first);

@@ -78,6 +78,22 @@ class PlannedScheduleMongoIntegrationTest {
     }
 
     @Test
+    void seededDoctorsKeepExplicitAlternatingOrderOnPublicAndManagedLists() {
+        mongo.remove(Query.query(Criteria.where("hospitalId").is("hospital-a")), "doctors");
+        List<String> names = List.of("하서연", "가민준", "차예린", "나지훈");
+        for (int i = 0; i < names.size(); i++) {
+            mongo.insert(doctor("ordered-" + i, "hospital-a").append("name", names.get(i))
+                    .append("displayOrder", i + 1), "doctors");
+        }
+        assertEquals(names, booking.doctors("hospital-a", "01").stream().map(d -> d.getString("name")).toList());
+        authenticate("owner-hospital-a");
+        assertEquals(names, booking.managedDoctors().stream().map(d -> d.getString("name")).toList());
+        mongo.updateMulti(Query.query(Criteria.where("hospitalId").is("hospital-a")), new Update().unset("displayOrder"), "doctors");
+        assertEquals(List.of("가민준", "나지훈", "차예린", "하서연"),
+                booking.doctors("hospital-a", "01").stream().map(d -> d.getString("name")).toList());
+    }
+
+    @Test
     void readsProjectAvailabilityWithoutWritesAndExplicitRowsAlwaysWin() {
         List<Document> projected = booking.slots("planned-a", date.toString(), false);
         assertEquals(16, projected.size());
