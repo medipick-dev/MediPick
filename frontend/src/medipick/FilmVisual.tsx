@@ -171,7 +171,7 @@ export default function FilmVisual({ phase, progress, opening = 1, children }: P
       <div className="fv-sheet fv-reasons"><div className="fv-optic"><i/><i/><i/><b/></div></div>
       <div className="fv-sheet fv-map"><i className="fv-map-water"/></div>
       <div className="fv-sheet fv-doctors"><i className="fv-clinic-light"/></div>
-      <div className="fv-sheet fv-booking"><div className="fv-paper"><i/><i/><i/></div></div>
+      <div className="fv-sheet fv-booking"><div className="fv-paper-stage"><div className="fv-paper"><i/><i/><i/></div></div></div>
       <div className="fv-sheet fv-reviews"/>
       <div className="fv-sheet fv-likes"/>
     </div>

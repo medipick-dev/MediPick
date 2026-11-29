@@ -85,13 +85,12 @@
 .medipick-home .ls-doctors strong { margin-top:8px; font-size:clamp(1rem,1.7vw,1.6rem); letter-spacing:-.06em; }
 .medipick-home .ls-doctors strong small,.medipick-home .ls-doctors button>span:last-of-type { font-size:.8rem; font-weight:530; color:var(--muted); }
 .medipick-home .ls-doctors i { position:absolute; right:3px; top:2px; width:23px; height:23px; display:grid; place-items:center; border-radius:50%; color:white; background:var(--accent); }
-.medipick-home .ls-ticket { flex-direction:row; justify-content:initial; align-items:safe center; gap:0; }
+.medipick-home .ls-ticket { flex-direction:row; justify-content:initial; align-items:safe center; gap:0; background:#fff; border-radius:12px; box-shadow:0 0 0 1px #a9b8c8, 0 12px 30px -14px #354e6a55; }
 .medipick-home .ls-ticket-stub,.medipick-home .ls-ticket-body { align-self:auto; min-height:220px; background:#ffffff; border-top:5px solid #527397; }
-.medipick-home .ls-ticket-stub { width:24%; flex:none; display:grid; justify-content:center; align-content:center; align-self:stretch; height:auto; min-height:0; background:transparent; border:0; z-index:1; }
+.medipick-home .ls-ticket-stub { width:24%; flex:none; display:grid; justify-content:center; align-content:center; align-self:stretch; min-height:0; background:#edf3f9; border-right:1px dashed #a4b6c9; }
 .medipick-home .ls-ticket-stub span { color:var(--muted); font-size:.83rem; }
 .medipick-home .ls-ticket-stub b { color:var(--accent); font-size:clamp(2.8rem,5.3vw,5rem); line-height:1.06; letter-spacing:-.08em; }
-.medipick-home .ls-ticket-body { position:relative; flex:1; display:flex; flex-direction:column; justify-content:center; align-items:stretch; gap:10px; border-radius:0 9px 9px 0; padding:clamp(13px,2vw,27px); overflow-wrap:anywhere; }
-.medipick-home .ls-ticket-body::before { content:''; position:absolute; right:100%; top:-5px; bottom:0; width:32%; border-top:5px solid #527397; border-right:1px dashed #c8cfd7; border-radius:9px 0 0 9px; background:#ffffff; }
+.medipick-home .ls-ticket-body { flex:1; display:flex; flex-direction:column; justify-content:center; align-items:stretch; gap:10px; padding:clamp(13px,2vw,27px); overflow-wrap:anywhere; }
 .medipick-home .ls-ticket-body h3 { font-size:clamp(1.05rem,1.65vw,1.6rem); }
 .medipick-home .ls-times { display:grid; grid-template-columns:repeat(auto-fill,minmax(56px,1fr)); gap:5px; }
 .medipick-home .ls-times button { padding:4px; border:1px solid transparent; border-radius:8px; background:#f0f2f5; color:#37414d; font-weight:700; font-size:.86rem; }
@@ -116,7 +115,6 @@
   .medipick-home .ls-map-controls .ls-link { font-size:.82rem; }
   .medipick-home .ls-ticket { gap:0; }
   .medipick-home .ls-ticket-stub { width:20%; }
-  .medipick-home .ls-ticket-body::before { width:25%; }
   .medipick-home .ls-heading h3 { font-size:1.4rem; }
 }
 @media (max-height:610px) {

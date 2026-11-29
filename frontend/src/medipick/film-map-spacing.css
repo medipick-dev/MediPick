@@ -7,6 +7,25 @@
 }
 .medipick-home .film-word-frame[data-pane="map"] {
   top: calc(var(--map-centered-gap) - var(--map-edge-shift));
+  isolation: isolate;
+  --caption-sub: #394957;
+  --caption-accent: #284f79;
+}
+/* The light falls away in a wide arc below the caption, towards the map pin. */
+.medipick-home .film-word-frame[data-pane="map"]::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: -78% max(-350px, -21vw) -55%;
+  background: rgb(250 252 253 / 90%);
+  backdrop-filter: blur(4px);
+  mask-image: radial-gradient(ellipse 50% 50% at center,
+    black 15%, rgb(0 0 0 / 97%) 42%, rgb(0 0 0 / 84%) 64%,
+    rgb(0 0 0 / 46%) 82%, transparent 100%);
+  pointer-events: none;
+}
+.medipick-home .film-controls::before {
+  background: rgb(255 255 255 / 94%);
 }
 .medipick-home .ls-map-panel {
   display: flex;
@@ -15,7 +34,15 @@
   align-items: center;
   width: min(680px, 100%);
 }
+.medipick-home .ls-map :is(.hospital-location-details, .hospital-map-help, .map-unavailable, .ls-map-controls, .ls-map-empty) {
+  translate: 0 5px;
+}
 @media (orientation: portrait), (min-height: 561px) {
+  .medipick-home .film-word-frame[data-pane="map"] {
+    width: fit-content;
+    max-width: 100%;
+    margin-inline: auto;
+  }
   .medipick-home .sc-map-stage .ls-map {
     --map-head: calc(var(--map-centered-gap) + var(--map-edge-shift) + var(--map-caption-height, 135px) + var(--scene-gap));
     --map-window: clamp(72px, 10svh, 120px);

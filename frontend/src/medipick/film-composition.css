@@ -82,7 +82,7 @@
 /* Keep the map visible behind a short top caption and a single dock at its foot. */
 .medipick-home .film-word-frame[data-pane="map"] { top: clamp(18px, 4svh, 46px); }
 .medipick-home .film-story-copy::before {
-  background: linear-gradient(180deg, #fffffff4, #ffffffe6 14%, transparent 41%);
+  background: linear-gradient(180deg, rgb(249 251 252 / 58%), transparent 39%);
 }
 .medipick-home .ls-map {
   align-items: center;
@@ -236,8 +236,16 @@
   --between: clamp(8px, var(--free-height) / 3, var(--scene-gap));
   --outer: calc(max(8px, (var(--free-height) - var(--between)) / 2) * (1 - var(--scene-edge-trim)));
 }
-.medipick-home .film-word-frame:is([data-pane="chat"], [data-pane="doctors"], [data-pane="reviews"]) {
+.medipick-home .film-word-frame[data-pane="chat"] {
   top: var(--outer);
+}
+.medipick-home .film-word-frame[data-pane="doctors"] {
+  top: calc(var(--outer) + 8px);
+}
+.medipick-home .film-word-frame[data-pane="reviews"] {
+  /* Start from balanced gaps, then bring the caption slightly closer to the cards. */
+  --balanced-top: clamp(var(--outer), calc((var(--free-height) - var(--outer)) / 2 + 3px), calc(var(--outer) + 12px));
+  top: min(calc(var(--balanced-top) + clamp(0px, var(--between) / 4, 8px) + 16px), calc(var(--free-height) - var(--outer) - 8px));
 }
 .medipick-home .ls-chat,
 .medipick-home .ls-staff,
@@ -259,7 +267,8 @@
     padding-block: 0;
   }
   .medipick-home .film-word-frame[data-pane="likes"] {
-    top: calc(var(--scene-available-height) - var(--outer) - var(--caption-height));
+    --caption-lift: clamp(0px, (var(--free-height) - 2 * var(--outer)) / 4, 24px);
+    top: calc(var(--scene-available-height) - var(--outer) - var(--caption-height) - var(--caption-lift));
   }
 }
 @media (orientation: landscape) and (max-height: 560px) {

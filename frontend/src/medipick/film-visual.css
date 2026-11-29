@@ -179,26 +179,50 @@
 }
 .fv-portrait { display: block; width: 100%; height: 100%; object-fit: contain; object-position: 50% 100%; }
 .fv-booking {
-  background: linear-gradient(128deg, #fdfdfd, #f7f8fa 58%, #e9ecf0);
+  background: linear-gradient(128deg, #edf2f6, #f7f8fa 60%, #eff2f5);
   clip-path: var(--book-mask, inset(0 0 100%));
+}
+.fv-paper-stage {
+  position: absolute;
+  inset: 0;
+  --caption-left: calc(100% - var(--split-gutter) - var(--split-caption-width));
+  mask-image: linear-gradient(to right, black calc(var(--caption-left) - 30px), transparent var(--caption-left));
 }
 .fv-paper {
   position: absolute;
-  right: -25vw;
-  bottom: -77%;
-  width: 84vw;
-  aspect-ratio: .99;
-  transform: translateX(var(--fv-booking-parallax)) rotate(-15deg);
+  /* The stack shares the ticket's frame; each sheet fans out behind the calendar. */
+  transform: translateX(var(--fv-booking-parallax));
 }
 .fv-paper i {
+  --paper-open: var(--fv-booking-fade);
+  --paper-angle: -18deg;
+  --paper-x: -6%;
+  --paper-y: -4%;
+  --paper-tint: #dce5f0;
   position: absolute;
-  inset: 0;
-  border-radius: 4%;
-  background: linear-gradient(145deg, #ffffff, #f1f2f4 55%, #fafbfc);
-  box-shadow: 0 0 0 1px #d1d6dc, 0 -8px 27px #6873821c;
+  inset: -6% -3% -9% -8%;
+  border-radius: 14px;
+  background: linear-gradient(148deg, #fff 12%, var(--paper-tint) 92%);
+  box-shadow: 0 0 0 1px #bbc8d5, 0 9px 22px -9px #41597536;
+  transform-origin: 30% 70%;
+  transform: translate(calc(-34% * (1 - var(--paper-open)) + var(--paper-x) * var(--paper-open)),
+                       calc(32% * (1 - var(--paper-open)) + var(--paper-y) * var(--paper-open)))
+    rotate(calc(24deg * (1 - var(--paper-open)) + var(--paper-angle) * var(--paper-open)));
 }
-.fv-paper i:nth-child(2) { transform: translate(-1.5%, 2.7%) rotate(5deg); }
-.fv-paper i:nth-child(3) { transform: translate(-3.6%, 5.1%) rotate(9deg); }
+.fv-paper i:nth-child(2) {
+  --paper-open: var(--book-reveal);
+  --paper-angle: -5deg;
+  --paper-x: -1%;
+  --paper-y: 1%;
+  --paper-tint: #e5ecf4;
+}
+.fv-paper i:nth-child(3) {
+  --paper-open: clamp(0, calc((var(--book-reveal) - .2) / .8), 1);
+  --paper-angle: 9deg;
+  --paper-x: 3%;
+  --paper-y: 8%;
+  --paper-tint: #f0f3f7;
+}
 
 .fv-reviews {
   opacity: var(--fv-reviews-fade);
@@ -216,7 +240,6 @@
 @media (max-width: 760px) {
   .fv-flight { top: 37%; width: min(78vw, 53svh); }
   .fv-optic { width: 104vw; right: -53%; top: 24%; }
-  .fv-paper { width: 110vw; bottom: -26%; right: -54vw; }
 }
 @media (max-height: 550px) and (orientation: landscape) {
   .fv-flight { top: 35%; width: min(49vw, 60svh); }
@@ -227,6 +250,7 @@
   .fv-art { transform: translate(-50%, -50%); }
   .fv-orbit { display: none; }
   .fv-crown, .fv-optic, .fv-paper, .fv-map-water, .fv-clinic-light, .fv-chat-frequency { transform: none; }
+  .fv-paper i { transform: translate(var(--paper-x), var(--paper-y)) rotate(var(--paper-angle)); }
   .fv-chat { clip-path: none; }
   .fv-reasons { clip-path: none; opacity: var(--fv-reasons-fade); }
   .fv-map { clip-path: none; opacity: var(--fv-map-fade); }

@@ -12,16 +12,17 @@
   --split-caption-height: var(--reasons-caption-height, 120px);
   --split-panel-height: var(--reasons-natural-height, 300px);
 }
-.medipick-home :is(.ls-ticket, .film-word-frame[data-pane="book"]) {
+.medipick-home :is(.ls-ticket, .fv-booking, .film-word-frame[data-pane="book"]) {
   --split-caption-height: var(--book-caption-height, 120px);
   --split-panel-height: var(--book-natural-height, 240px);
 }
-.medipick-home :is(.sc-reason-sheet, .ls-ticket) {
+.medipick-home :is(.sc-reason-sheet, .ls-ticket, .fv-paper) {
   --split-panel-base: min(var(--scene-available-height), max(var(--split-panel-height), var(--split-caption-height)));
   --split-outer-height: calc((var(--scene-available-height) - var(--split-panel-base)) / 2);
   --split-card-height: calc(var(--split-panel-base) + var(--split-outer-height) * 2 * var(--scene-edge-trim, .1));
 }
 .medipick-home .sc-reason-sheet,
+.medipick-home .fv-paper,
 .medipick-home .ls-ticket {
   inset: 0 auto calc(100% - var(--scene-available-height)) var(--split-gutter);
   width: var(--split-card-width);
@@ -49,6 +50,14 @@
   height: fit-content;
   margin-block: auto;
 }
+.medipick-home .film-word-frame[data-pane="book"] {
+  container-type: inline-size;
+}
+.medipick-home .film-word-frame[data-pane="book"] h2 br { display: block; }
+.medipick-home .film-word-frame[data-pane="book"] h2 > span {
+  font-size: min(1em, 14cqi);
+  white-space: nowrap;
+}
 
 @media (orientation: landscape) and (max-height: 560px) {
   .medipick-home .sc-reason-sheet { gap: 3px; padding: 8px 12px; }
@@ -60,7 +69,7 @@
 
 /* Center the whole stack above navigation; use the same middle-gap share as the two-column view. */
 @media (max-width: 760px) and (orientation: portrait) {
-  .medipick-home :is(.sc-reason-sheet, .ls-ticket, .film-word-frame[data-pane="reasons"], .film-word-frame[data-pane="book"]) {
+  .medipick-home :is(.sc-reason-sheet, .ls-ticket, .fv-booking, .fv-paper, .film-word-frame[data-pane="reasons"], .film-word-frame[data-pane="book"]) {
     --split-panel-base: min(var(--split-panel-height), var(--scene-available-height) - var(--split-caption-height) - 32px);
     --split-free-height: calc(var(--scene-available-height) - var(--split-caption-height) - var(--split-panel-base));
     --split-vertical-gap: calc(min(var(--scene-gap), var(--split-free-height) / 3) * var(--split-inner-share));
@@ -72,8 +81,13 @@
     width: auto;
     margin: 0;
   }
+  .medipick-home .fv-paper-stage {
+    --caption-bottom: calc(var(--split-top) + var(--split-caption-height));
+    mask-image: linear-gradient(to bottom, transparent calc(var(--caption-bottom) + 4px), black calc(var(--caption-bottom) + 22px));
+  }
 
   .medipick-home .sc-reason-sheet,
+  .medipick-home .fv-paper,
   .medipick-home .ls-ticket {
     inset: calc(var(--split-top) + var(--split-caption-height) + var(--split-vertical-gap)) 5.5% auto;
     width: auto;

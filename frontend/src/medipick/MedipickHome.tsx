@@ -7,7 +7,7 @@ import type { HomeProps } from './flow'
 import './film.css'
 import ScenePanes from './LiveScenes'
 import FilmVisual from './FilmVisual'
-import { advanceFilmPosition } from './filmMotion'
+import { advanceFilmPosition, scrollFromFilmMenu } from './filmMotion'
 import { observeFilmHeight } from './filmLayout'
 import './film-composition.css'
 import './film-split-spacing.css'
@@ -107,11 +107,15 @@ export default function MedipickHome({ onBooking, onAccount, onLogin, user, reco
   const stage = useRef<HTMLDivElement>(null)
   const openingEnd = useRef<HTMLSpanElement>(null)
   const syncPosition = useRef<(() => void) | null>(null)
+  const stopMenuScroll = useRef<(() => void) | undefined>(undefined)
   const phase = Math.round(progress)
-  const goToChapter = useCallback((index: number) => {
+  const goToChapter = useCallback((index: number, fromMenu = false) => {
+    stopMenuScroll.current?.()
     const anchor = track.current?.querySelector<HTMLElement>('[data-film-anchor-index="' + index + '"]')
     if (!anchor) return
-    anchor.scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' })
+    const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches
+    if (fromMenu && !reduced) stopMenuScroll.current = scrollFromFilmMenu(anchor)
+    else anchor.scrollIntoView({ block: 'start', behavior: reduced ? 'instant' : 'smooth' })
   }, [])
 
   useEffect(() => {
@@ -173,6 +177,7 @@ export default function MedipickHome({ onBooking, onAccount, onLogin, user, reco
     }
     const resize = () => { geometryDirty = true; schedule() }
     const restore = () => {
+      stopMenuScroll.current?.()
       cancelAnimationFrame(frame)
       frame = 0
       snap = true
@@ -190,6 +195,7 @@ export default function MedipickHome({ onBooking, onAccount, onLogin, user, reco
     document.addEventListener('visibilitychange', restore)
     motion.addEventListener('change', restore)
     return () => {
+      stopMenuScroll.current?.()
       syncPosition.current = null
       cancelAnimationFrame(frame); observer.disconnect()
       window.removeEventListener('scroll', schedule); window.removeEventListener('resize', resize)
@@ -276,10 +282,10 @@ export default function MedipickHome({ onBooking, onAccount, onLogin, user, reco
           </div>
         <div className="film-controls" ref={observeFilmHeight} data-film-measure="controls">
           <nav className="film-steps" aria-label="장면 선택">
-            {chapters.map((item, i) => <button key={item.id} type="button" onClick={() => goToChapter(i)} aria-label={item.name} aria-current={phase === i ? 'step' : undefined}><i aria-hidden="true"/><span>{item.short}</span></button>)}
+            {chapters.map((item, i) => <button key={item.id} type="button" onClick={() => goToChapter(i, true)} aria-label={item.name} aria-current={phase === i ? 'step' : undefined}><i aria-hidden="true"/><span>{item.short}</span></button>)}
             <span className="film-line" aria-hidden="true"><i/></span>
           </nav>
-          <button type="button" className="film-scroll-hint" onClick={() => goToChapter((phase + 1) % chapters.length)} aria-label={phase === lastChapter ? '처음으로' : '다음 장면으로'}>
+          <button type="button" className="film-scroll-hint" onClick={() => goToChapter((phase + 1) % chapters.length, true)} aria-label={phase === lastChapter ? '처음으로' : '다음 장면으로'}>
             <span>{phase === lastChapter ? '처음으로' : '스크롤해서 둘러보기'}</span>{phase === lastChapter ? <ArrowUp size={15}/> : <ArrowDown size={15}/>}
           </button>
         </div>
