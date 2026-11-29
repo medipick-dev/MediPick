@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { MongoClient } from 'mongodb';
-import { RECEIPTS, DEPARTMENT_NAMES, hospitalFacilityName, buildBulkHospitalPlan, buildHospitalDocuments,
+import { RECEIPTS, DEPARTMENT_NAMES, hospitalFacilityName, syntheticDoctorName, buildBulkHospitalPlan, buildHospitalDocuments,
   preflightBulkHospitals, applyBulkHospitals, verifyBulkHospitals } from '../seed-bulk-hospitals.mjs';
 
 const HASH = '$2a$10$' + 'A'.repeat(53), ROTATED_HASH = '$2a$12$' + 'B'.repeat(53);
@@ -25,7 +25,7 @@ function options(plan, overrides = {}) {
     capabilityReceipt: capability(plan), ...overrides };
 }
 
-test('bulk plan supports all actual department codes and uses bounded compact plans with four explicit temporary doctors', () => {
+test('bulk plan supports all actual department codes and uses bounded compact plans with four synthetic doctors', () => {
   const input = fixture();
   input.hospitals[0].departments = Object.entries(DEPARTMENT_NAMES).map(([code, name]) => ({ code, name }));
   const plan = buildBulkHospitalPlan(input), hospital = plan.hospitals[0];
@@ -34,7 +34,7 @@ test('bulk plan supports all actual department codes and uses bounded compact pl
   assert.equal(documents.doctors.length, 188);
   assert.equal(new Set(documents.doctors.map(doctor => doctor._id)).size, 188);
   assert.equal(new Set(documents.doctors.map(doctor => doctor.sampleCode)).size, 188);
-  assert(documents.doctors.every(doctor => doctor.active && !doctor.isVirtual && doctor.temporary && doctor.name.includes('임시 의료진')
+  assert(documents.doctors.every(doctor => doctor.active && !doctor.isVirtual && doctor.temporary && /^[가-힣]{3}$/.test(doctor.name) && !doctor.name.includes('임시')
     && doctor.seedBatchId === plan.batchId && doctor.schedulePlan.capacity === 1));
   assert.equal(plan.summary.materializedSlots, 0);
   assert.equal(documents.user.name, '테스트대학교병원');
@@ -46,6 +46,23 @@ test('bulk plan supports all actual department codes and uses bounded compact pl
   const backend = fs.readFileSync(new URL('../../backend/src/main/java/kr/dmu/hospital/integration/Departments.java', import.meta.url), 'utf8');
   const expected = Object.fromEntries([...backend.matchAll(/NAMES\.put\("(\d{2})", "([^"]+)"\)/g)].map(match => [match[1], match[2]]));
   assert.deepEqual(DEPARTMENT_NAMES, expected, 'seed department names must match runtime names');
+});
+
+test('synthetic Korean names are stable, varied by identity and distinct throughout each hospital', () => {
+  const allNames = (batch, hospital) => Object.keys(DEPARTMENT_NAMES).sort().flatMap(code => {
+    const four = [1, 2, 3, 4].map(ordinal => syntheticDoctorName(batch, hospital, code, ordinal));
+    assert.equal(new Set(four).size, 4, 'each actual department has four distinct names');
+    return four;
+  });
+  const first = allNames('test-batch-v1', 'hospital-first');
+  assert.equal(first.length, 188); assert.equal(new Set(first).size, 188, 'departments in one hospital do not share names');
+  assert(first.every(name => /^[가-힣]{3}$/.test(name) && !name.includes('임시')));
+  assert.deepEqual(allNames('test-batch-v1', 'hospital-first'), first);
+  assert.notDeepEqual(allNames('test-batch-v1', 'hospital-second'), first);
+  assert.notDeepEqual(allNames('test-batch-v2', 'hospital-first'), first);
+  assert.throws(() => syntheticDoctorName('test-batch-v1', 'hospital-first', '99', 1), /invalid_synthetic_doctor_identity/);
+  assert.throws(() => syntheticDoctorName('test-batch-v1', 'hospital-first', '01', 0), /invalid_synthetic_doctor_identity/);
+  assert.throws(() => syntheticDoctorName('test-batch-v1', 'hospital-first', '01', 5), /invalid_synthetic_doctor_identity/);
 });
 
 test('plan identity is stable across input property/department order and rejects tampering', () => {

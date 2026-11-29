@@ -20,6 +20,12 @@ export const DEPARTMENT_NAMES = Object.freeze({
   '83': '한방안·이비인후·피부과', '84': '한방신경정신과', '85': '침구과', '86': '한방재활의학과', '87': '사상체질과', '88': '한방응급',
 });
 const CODES = new Set(Object.keys(DEPARTMENT_NAMES));
+const NAME_DEPARTMENTS = [...CODES].sort();
+const FAMILY_NAMES = '김 이 박 최 정 강 조 윤 장 임 한 오 서 신 권 황 안 송 전 홍 유 고 문 양 손 배 백 허 남 심 노 하'.split(' ');
+const GIVEN_NAMES = ('민준 서준 도윤 예준 태준 주원 하준 지호 지후 준우 준서 건우 현우 우진 민재 유준 '
+  + '선우 연우 정우 승우 승현 지훈 수호 지환 준혁 은우 도현 태윤 유찬 성민 지한 태오 '
+  + '서연 서윤 지우 서현 민서 하은 하윤 윤서 지민 채원 수아 지아 지윤 은서 다은 예은 '
+  + '수빈 소율 예린 예원 지원 소은 나은 하린 유나 아린 소민 다인 세아 예나 가은 서아').split(' ');
 const FORMS = '학교법인|의료법인|재단법인|사회복지법인|사단법인';
 const TYPES = new Set(['병원', '의원', '치과', '치과병원', '치과의원', '한의원', '한방병원', '종합병원', '상급종합병원', '요양병원', '정신병원', '보건소', '보건지소', '보건진료소']);
 
@@ -49,6 +55,19 @@ function isoDate(value) {
   return value;
 }
 function integer(value, min, max) { if (!Number.isInteger(value) || value < min || value > max) fail('invalid_schedule_number'); return value; }
+
+/** Synthetic names use no real doctor profiles; the same hospital's 188 possible assignments are distinct. */
+export function syntheticDoctorName(seedBatchId, hospitalId, departmentCode, ordinal) {
+  if (typeof seedBatchId !== 'string' || !/^[A-Za-z0-9_-]{1,80}$/.test(seedBatchId) || !validId(hospitalId)
+      || !CODES.has(departmentCode) || !Number.isInteger(ordinal) || ordinal < 1 || ordinal > 4) fail('invalid_synthetic_doctor_identity');
+  const digest = createHash('sha256').update(['synthetic-doctor-name-v1', seedBatchId, hospitalId].join('\n')).digest();
+  const poolSize = FAMILY_NAMES.length * GIVEN_NAMES.length;
+  // A full permutation of 2,048 combinations: every odd step is coprime to the pool size.
+  const offset = digest.readUInt32BE(0) % poolSize, step = 2 * (digest.readUInt32BE(4) % (poolSize / 2)) + 1;
+  const index = NAME_DEPARTMENTS.indexOf(departmentCode) * 4 + ordinal - 1;
+  const selected = (offset + step * index) % poolSize;
+  return FAMILY_NAMES[Math.floor(selected / GIVEN_NAMES.length)] + GIVEN_NAMES[selected % GIVEN_NAMES.length];
+}
 
 /** Display-only port of HospitalName.parse: never replaces a facility with its legal operator. */
 export function hospitalFacilityName(value) {
@@ -167,7 +186,8 @@ export function buildHospitalDocuments(planInput, hospital, passwordHash, create
     seedBusinessSource: hospital.businessSource, seedDepartmentSource: hospital.departmentSource, createdAt };
   const doctors = hospital.departments.flatMap(department => [1, 2, 3, 4].map(ordinal => ({
     _id: doctorId(plan, hospital, department.code, ordinal), hospitalId: hospital.hospitalId,
-    departmentCode: department.code, departmentName: department.name, name: `${department.name} 임시 의료진 ${ordinal}`,
+    departmentCode: department.code, departmentName: department.name,
+    name: syntheticDoctorName(plan.batchId, hospital.hospitalId, department.code, ordinal),
     specialty: department.name, sampleCode: `seed-${plan.batchId}-${department.code}-${ordinal}`,
     active: true, isVirtual: false, temporary: true, seedBatchId: plan.batchId,
     schedulePlan: structuredClone(plan.schedulePlan), createdAt,

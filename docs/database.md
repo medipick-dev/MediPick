@@ -308,7 +308,7 @@ TTL 정리는 정확히 만료 시각에 즉시 끝난다고 가정하지 않는
 
 ### `doctors` — 병원이 직접 등록한 의료진
 
-병원 계정이 의료진 이름·진료과·전문 분야를 등록하고 수정한다. 공공 API에서 의사 실명 명단을 받지 않는다. 별도 운영 스크립트는 병원의 실제 진료과마다 `임시 의료진` 4명을 생성할 수 있으며 `temporary:true`와 `seedBatchId`로 구분한다. 이들은 수업용 모의 예약 대상이므로 `isVirtual:false`를 사용한다. 예전 예약 제외 자료를 뜻하는 `isVirtual:true`와 구분하며 신규 예약 대상은 `isVirtual=false`, `active=true`인 미삭제 의료진이다.
+병원 계정이 의료진 이름·진료과·전문 분야를 등록하고 수정한다. 공공 API에서 의사 실명 명단을 받지 않는다. 별도 운영 스크립트는 병원의 실제 진료과마다 가상의 한국어 이름을 가진 의료진 4명을 생성할 수 있다. 이름에 임시 표시를 붙이지 않고 DB의 `temporary:true`와 `seedBatchId`로 생성 자료를 구분한다. 이름은 실제 의사 프로필과 연결하지 않으며 배치·병원·진료과·순번으로 정한다. 같은 배치로 한 병원에 생성한 이름끼리는 중복되지 않는다. 이들은 수업용 모의 예약 대상이므로 `isVirtual:false`를 사용한다. 예전 예약 제외 자료를 뜻하는 `isVirtual:true`와 구분하며 신규 예약 대상은 `isVirtual=false`, `active=true`인 미삭제 의료진이다.
 
 | 필드 | 타입 | 쉬운 설명 | 예시 |
 | --- | --- | --- | --- |
@@ -317,7 +317,7 @@ TTL 정리는 정확히 만료 시각에 즉시 끝난다고 가정하지 않는
 | `departmentCode` | string | 소속 진료과 코드 | `05` = 정형외과 |
 | `departmentName` | string | 화면에 보여 줄 진료과 이름 | `정형외과` |
 | `sampleCode` | string | 기존 복합 인덱스와 호환하기 위한 내부 식별값. 신규 값은 순번이 아님 | `managed-` + 의료진 UUID. 예전 자료에는 `sample-0` 등 |
-| `name` | string | 병원에서 입력한 의료진 이름 | 설명용 예시 `김하늘` |
+| `name` | string | 병원에서 입력한 의료진 이름 또는 운영 스크립트가 만든 가상의 이름 | 설명용 예시 `김하늘` |
 | `specialty` | string | 병원에서 입력한 전문 분야 | `관절 진료` |
 | `active` | bool | 신규 예약을 받는 의료진인지 | `true` / `false` |
 | `deleted` | bool, 선택 | 병원에서 삭제한 의료진인지. 기존 문서의 필드 누락은 미삭제 | 삭제 시 `true` |
@@ -326,7 +326,7 @@ TTL 정리는 정확히 만료 시각에 즉시 끝난다고 가정하지 않는
 | `bookingVersion` | int, 선택 | 의료진 설정 변경과 예약이 겹칠 때 충돌을 감지하는 내부 번호 | 예약 처리 시 증가 |
 | `createdAt` | date | 의료진 등록 시각 | 생성 시각 |
 | `updatedAt` | date, 선택 | 의료진 정보 수정 시각 | 수정 시각 |
-| `temporary`, `seedBatchId` | bool / string, 선택 | 운영자가 만든 임시 의료진과 생성 배치를 식별 | 실존 의사 명단이 아님 |
+| `temporary`, `seedBatchId` | bool / string, 선택 | 운영자가 생성한 의료진과 배치를 DB에서 식별. 화면 이름에는 임시 표시를 붙이지 않음 | 실존 의사 명단이 아님 |
 | `schedulePlan` | object, 선택 | 한정된 기간의 요일·시간·간격·정원 규칙 | 아래 설명 |
 
 **중복 방지:** `(hospitalId, departmentCode, sampleCode)` 조합이 같으면 두 번 생성할 수 없다. `sampleCode` 하나가 전국에서 유일해야 한다는 뜻은 아니다. 서로 다른 병원은 각각 `sample-0`을 가질 수 있다.
