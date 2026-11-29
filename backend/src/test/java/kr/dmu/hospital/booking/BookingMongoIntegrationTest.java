@@ -5,9 +5,13 @@ import com.mongodb.client.MongoClients;
 import kr.dmu.hospital.common.ApiException;
 import kr.dmu.hospital.auth.UserPrincipal;
 import kr.dmu.hospital.integration.HospitalCatalog;
+import kr.dmu.hospital.auth.HospitalAccountService;
+import kr.dmu.hospital.member.MemberService;
 import org.bson.Document;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.boot.DefaultApplicationArguments;
 import org.springframework.data.mongodb.MongoTransactionManager;
 import org.springframework.data.mongodb.core.MongoTemplate;
@@ -17,6 +21,7 @@ import org.springframework.data.mongodb.core.query.Query;
 import org.springframework.data.mongodb.core.query.Update;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 
 import java.time.DayOfWeek;
 import java.time.LocalDate;
@@ -31,6 +36,7 @@ import static org.junit.jupiter.api.Assertions.*;
 class BookingMongoIntegrationTest {
     private MongoClient client;
     private MongoTemplate mongo;
+    private MongoTransactionManager transactionManager;
     private BookingService booking;
     private String database;
     private String date;
@@ -62,7 +68,8 @@ class BookingMongoIntegrationTest {
                     .append("departmentCode", "01").append("departmentName", "내과").append("name", "의료진 " + i)
                     .append("specialty", "내과").append("sampleCode", "managed-" + i).append("active", true).append("isVirtual", false), "doctors");
         }
-        booking = new BookingService(mongo, new MongoTransactionManager(factory));
+        transactionManager = new MongoTransactionManager(factory);
+        booking = new BookingService(mongo, transactionManager);
         doctors = booking.doctors("test-hospital", "01");
         LocalDate next = LocalDate.now(ZoneId.of("Asia/Seoul")).plusDays(1);
         if (next.getDayOfWeek() == DayOfWeek.SUNDAY) {
@@ -488,6 +495,242 @@ class BookingMongoIntegrationTest {
         assertEquals(canceled, booking.cancelManagedReservation(id, "hospital-cancel-again"));
         assertEquals(0, count(next));
         assertEquals(1, mongo.getCollection("reservationEvents").countDocuments(new Document("action", "HOSPITAL_CANCEL")));
+    }
+
+    @Test
+    void hospitalCompletionIsIdempotentPreservesCapacityAndAppearsInBothHistories() {
+        String selectedSlot = slot(0, 0);
+        Document reserved = booking.create("user-a", "create-complete", selectedSlot);
+        String id = reserved.getString("id");
+        assertNull(reserved.get("completedAt"));
+        authenticate("hospital-owner");
+
+        Document completed = booking.completeManagedReservation(id, "hospital-complete");
+        Document stored = mongo.findById(id, Document.class, "reservations");
+        assertEquals("COMPLETED", completed.getString("status"));
+        assertNotNull(completed.getString("completedAt"));
+        assertEquals(stored.getDate("completedAt").toInstant().toString(), completed.getString("completedAt"));
+        assertEquals(stored.getDate("completedAt"), stored.getDate("updatedAt"));
+        assertEquals("hospital-owner", stored.getString("completedBy"));
+        assertFalse(completed.containsKey("completedBy"));
+        assertEquals(completed, booking.completeManagedReservation(id, "hospital-complete"));
+        assertEquals(completed, booking.completeManagedReservation(id, "hospital-complete-again"));
+        assertEquals(stored, mongo.findById(id, Document.class, "reservations"));
+        assertEquals(1, count(selectedSlot));
+        assertEquals(3, mongo.getCollection("requests").countDocuments());
+        assertEquals(1, mongo.getCollection("reservationEvents").countDocuments(new Document("action", "HOSPITAL_COMPLETE")));
+        Document event = mongo.findOne(Query.query(Criteria.where("action").is("HOSPITAL_COMPLETE")), Document.class, "reservationEvents");
+        assertEquals("hospital-owner", event.getString("actorId"));
+        assertEquals("RESERVED", event.get("before", Document.class).getString("status"));
+        assertEquals(completed, event.get("after", Document.class));
+        assertEquals(List.of(completed), booking.reservations("user-a"));
+        assertEquals(id, booking.managedReservations(date, "COMPLETED").getFirst().getString("id"));
+        assertTrue(booking.managedReservations(date, "RESERVED").isEmpty());
+        assertTrue(booking.managedReservations(date, "CANCELED").isEmpty());
+    }
+
+    @Test
+    void completedAppointmentsCannotBeChangedOrCanceledAndCanceledAppointmentsCannotComplete() {
+        String firstSlot = slot(0, 0);
+        String nextSlot = slot(0, 1);
+        String id = booking.create("user-a", "create-complete", firstSlot).getString("id");
+        authenticate("hospital-owner");
+        Document completed = booking.completeManagedReservation(id, "complete");
+        assertEquals(409, assertThrows(ApiException.class, () -> booking.change("user-a", id, "personal-change", nextSlot)).getStatus());
+        assertEquals(409, assertThrows(ApiException.class, () -> booking.cancel("user-a", id, "personal-cancel")).getStatus());
+        assertEquals(409, assertThrows(ApiException.class, () -> booking.changeManagedReservation(id, "hospital-change", nextSlot)).getStatus());
+        assertEquals(409, assertThrows(ApiException.class, () -> booking.cancelManagedReservation(id, "hospital-cancel")).getStatus());
+        assertEquals(completed, booking.reservations("user-a").getFirst());
+        assertEquals(1, count(firstSlot));
+        assertEquals(0, count(nextSlot));
+
+        String canceledId = booking.create("user-b", "create-cancel", nextSlot).getString("id");
+        booking.cancel("user-b", canceledId, "cancel");
+        assertEquals(409, assertThrows(ApiException.class, () -> booking.completeManagedReservation(canceledId, "complete-canceled")).getStatus());
+        assertNull(mongo.findById(canceledId, Document.class, "reservations").get("completedAt"));
+        assertEquals(0, count(nextSlot));
+        assertEquals(1, mongo.getCollection("reservationEvents").countDocuments(new Document("action", "HOSPITAL_COMPLETE")));
+    }
+
+    @Test
+    void completionRequiresKeyAndCurrentHospitalOwnershipEvenForARetry() {
+        String selectedSlot = slot(0, 0);
+        String id = booking.create("user-a", "create", selectedSlot).getString("id");
+        authenticate("user-a");
+        assertEquals(403, assertThrows(ApiException.class, () -> booking.completeManagedReservation(id, "personal-complete")).getStatus());
+        seedOtherHospital();
+        mongo.insert(new Document("_id", "other-owner").append("role", "HOSPITAL").append("hospitalId", "other-hospital")
+                .append("authProvider", "LOCAL"), "users");
+        authenticate("other-owner");
+        assertEquals(404, assertThrows(ApiException.class, () -> booking.completeManagedReservation(id, "other-complete")).getStatus());
+        authenticate("hospital-owner");
+        assertEquals(400, assertThrows(ApiException.class, () -> booking.completeManagedReservation(id, null)).getStatus());
+        assertEquals("RESERVED", mongo.findById(id, Document.class, "reservations").getString("status"));
+        booking.completeManagedReservation(id, "complete");
+        mongo.updateFirst(Query.query(Criteria.where("_id").is("test-hospital")), new Update().set("status", "DISABLED"), "hospitalRegistrations");
+        assertEquals(403, assertThrows(ApiException.class, () -> booking.completeManagedReservation(id, "complete")).getStatus());
+        assertEquals(1, count(selectedSlot));
+        assertEquals(1, mongo.getCollection("reservationEvents").countDocuments(new Document("action", "HOSPITAL_COMPLETE")));
+    }
+
+    @Test
+    void pastReservationStaysReservedUntilTheHospitalManuallyCompletesIt() {
+        String selectedSlot = slot(0, 0);
+        String id = booking.create("user-a", "create", selectedSlot).getString("id");
+        mongo.updateFirst(Query.query(Criteria.where("_id").is(id)), new Update().set("startAt", new Date(1)), "reservations");
+        assertEquals("RESERVED", booking.reservations("user-a").getFirst().getString("status"));
+        authenticate("hospital-owner");
+        Document completed = booking.completeManagedReservation(id, "complete-past");
+        assertEquals("COMPLETED", completed.getString("status"));
+        assertEquals(new Date(1).toInstant().toString(), completed.getString("startAt"));
+        assertNotNull(completed.getString("completedAt"));
+        assertEquals(1, count(selectedSlot));
+    }
+
+    @Test
+    void failedCompletionEventRollsBackReservationAndRequestTogether() {
+        String selectedSlot = slot(0, 0);
+        String id = booking.create("user-a", "create", selectedSlot).getString("id");
+        Document before = mongo.findById(id, Document.class, "reservations");
+        mongo.executeCommand(new Document("collMod", "reservationEvents")
+                .append("validator", new Document("action", new Document("$ne", "HOSPITAL_COMPLETE")))
+                .append("validationAction", "error"));
+        authenticate("hospital-owner");
+
+        assertThrows(RuntimeException.class, () -> booking.completeManagedReservation(id, "rejected-complete"));
+        assertEquals(before, mongo.findById(id, Document.class, "reservations"));
+        assertEquals(1, count(selectedSlot));
+        assertEquals(1, mongo.getCollection("reservationEvents").countDocuments());
+        assertEquals(1, mongo.getCollection("requests").countDocuments());
+        assertFalse(mongo.exists(Query.query(Criteria.where("key").is("rejected-complete")), "requests"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void concurrentCompletionAndCancellationOnlyCommitOneFinalState(boolean hospitalCancellation) throws Exception {
+        String selectedSlot = slot(0, 0);
+        String id = booking.create("user-a", "create", selectedSlot).getString("id");
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+        CountDownLatch start = new CountDownLatch(1);
+        try {
+            Future<Boolean> completion = executor.submit(() -> {
+                authenticate("hospital-owner");
+                try {
+                    start.await();
+                    booking.completeManagedReservation(id, "race-complete");
+                    return true;
+                } catch (ApiException rejected) {
+                    assertEquals(409, rejected.getStatus());
+                    return false;
+                } finally {
+                    SecurityContextHolder.clearContext();
+                }
+            });
+            Future<Boolean> cancellation = executor.submit(() -> {
+                authenticate(hospitalCancellation ? "hospital-owner" : "user-a");
+                try {
+                    start.await();
+                    if (hospitalCancellation) booking.cancelManagedReservation(id, "race-cancel");
+                    else booking.cancel("user-a", id, "race-cancel");
+                    return true;
+                } catch (ApiException rejected) {
+                    assertEquals(409, rejected.getStatus());
+                    return false;
+                } finally {
+                    SecurityContextHolder.clearContext();
+                }
+            });
+            start.countDown();
+            boolean completed = completion.get(30, TimeUnit.SECONDS);
+            assertNotEquals(completed, cancellation.get(30, TimeUnit.SECONDS));
+            Document stored = mongo.findById(id, Document.class, "reservations");
+            assertEquals(completed ? "COMPLETED" : "CANCELED", stored.getString("status"));
+            assertEquals(completed, stored.getDate("completedAt") != null);
+            assertEquals(completed ? 1 : 0, count(selectedSlot));
+            assertEquals(2, mongo.getCollection("reservationEvents").countDocuments());
+            assertEquals(completed ? 1 : 0, mongo.getCollection("reservationEvents").countDocuments(new Document("action", "HOSPITAL_COMPLETE")));
+        } finally {
+            executor.shutdownNow();
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void accountDeletionPreservesCompletedHistoryAndOnlyCancelsReservedAppointments(boolean hospitalDeletion) {
+        MemberService members = deletionService();
+        String completedSlot = slot(0, 0);
+        String reservedSlot = slot(0, 1);
+        String id = booking.create("user-a", "create-complete", completedSlot).getString("id");
+        String reservedId = booking.create("user-a", "create-reserved", reservedSlot).getString("id");
+        authenticate("hospital-owner");
+        Document completed = booking.completeManagedReservation(id, "complete");
+
+        Document deleted = members.delete("admin", hospitalDeletion ? "hospital-owner" : "user-a");
+        assertEquals(1, deleted.getInteger("canceledReservations"));
+        assertEquals("COMPLETED", mongo.findById(id, Document.class, "reservations").getString("status"));
+        assertEquals("CANCELED", mongo.findById(reservedId, Document.class, "reservations").getString("status"));
+        assertEquals(1, count(completedSlot));
+        assertEquals(0, count(reservedSlot));
+        assertTrue(booking.reservations("user-a").contains(completed));
+        assertEquals(1, mongo.getCollection("reservationEvents").countDocuments(new Document("action", "HOSPITAL_COMPLETE")));
+        if (!hospitalDeletion) {
+            Document history = booking.managedReservations(date, "COMPLETED").getFirst();
+            assertEquals("탈퇴한 회원", history.getString("patientName"));
+            assertEquals("", history.getString("patientPhone"));
+            assertEquals(completed, booking.completeManagedReservation(id, "complete-after-withdrawal"));
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void concurrentCompletionAndAccountDeletionPreserveTheCommittedHistory(boolean hospitalDeletion) throws Exception {
+        MemberService members = deletionService();
+        String selectedSlot = slot(0, 0);
+        String id = booking.create("user-a", "create", selectedSlot).getString("id");
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+        CountDownLatch start = new CountDownLatch(1);
+        CountDownLatch authenticated = new CountDownLatch(1);
+        try {
+            Future<Boolean> completion = executor.submit(() -> {
+                authenticate("hospital-owner");
+                authenticated.countDown();
+                try {
+                    start.await();
+                    booking.completeManagedReservation(id, "race-complete");
+                    return true;
+                } catch (ApiException rejected) {
+                    assertTrue(List.of(401, 403, 409).contains(rejected.getStatus()));
+                    return false;
+                } finally {
+                    SecurityContextHolder.clearContext();
+                }
+            });
+            Future<Document> deletion = executor.submit(() -> {
+                start.await();
+                return members.delete("admin", hospitalDeletion ? "hospital-owner" : "user-a");
+            });
+            assertTrue(authenticated.await(10, TimeUnit.SECONDS));
+            start.countDown();
+            boolean completed = completion.get(30, TimeUnit.SECONDS);
+            assertEquals(completed ? 0 : 1, deletion.get(30, TimeUnit.SECONDS).getInteger("canceledReservations"));
+            assertNull(mongo.findById(hospitalDeletion ? "hospital-owner" : "user-a", Document.class, "users"));
+            Document stored = mongo.findById(id, Document.class, "reservations");
+            assertEquals(completed ? "COMPLETED" : "CANCELED", stored.getString("status"));
+            assertEquals(completed, stored.getDate("completedAt") != null);
+            assertEquals(completed ? 1 : 0, count(selectedSlot));
+            assertEquals(2, mongo.getCollection("reservationEvents").countDocuments());
+        } finally {
+            start.countDown();
+            executor.shutdownNow();
+        }
+    }
+
+    private MemberService deletionService() {
+        mongo.insert(new Document("_id", "admin").append("role", "ADMIN"), "users");
+        mongo.updateFirst(Query.query(Criteria.where("_id").is("hospital-owner")),
+                new Update().set("businessNumber", "1234567890"), "users");
+        if (!mongo.collectionExists(HospitalAccountService.BUSINESS_CLAIMS)) mongo.createCollection(HospitalAccountService.BUSINESS_CLAIMS);
+        return new MemberService(mongo, booking, transactionManager, new BCryptPasswordEncoder());
     }
 
     @Test

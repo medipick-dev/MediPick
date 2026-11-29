@@ -10,7 +10,7 @@ import org.springframework.stereotype.Component;
 
 import java.util.List;
 
-/** Reservation schema version 1. Collections exist before any transaction starts. */
+/** Reservation collections and validators exist before any transaction starts. */
 @Component
 @Order(10)
 public class BookingIndexes implements ApplicationRunner {
@@ -65,8 +65,10 @@ public class BookingIndexes implements ApplicationRunner {
         mongo.executeCommand(new Document("collMod", "reservations")
                 .append("validator", new Document("$jsonSchema", new Document("bsonType", "object")
                         .append("required", List.of("userId", "slotId", "startAt", "status"))
-                        .append("properties", new Document("status", new Document("enum", List.of("RESERVED", "CANCELED")))
+                        .append("properties", new Document("status", new Document("enum", List.of("RESERVED", "COMPLETED", "CANCELED")))
                                 .append("startAt", new Document("bsonType", "date"))
+                                .append("completedAt", new Document("bsonType", "date"))
+                                .append("completedBy", new Document("bsonType", "string"))
                                 .append("userId", new Document("bsonType", "string")))))
                 .append("validationLevel", "strict").append("validationAction", "error"));
     }

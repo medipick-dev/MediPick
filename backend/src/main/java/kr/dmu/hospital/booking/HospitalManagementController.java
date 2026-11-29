@@ -65,6 +65,11 @@ public class HospitalManagementController {
         return booking.cancelManagedReservation(id, key);
     }
 
+    @PostMapping("/reservations/{id}/complete")
+    public Document completeReservation(@PathVariable String id, @RequestHeader(name = "Idempotency-Key", required = false) String key) {
+        return booking.completeManagedReservation(id, key);
+    }
+
     private String text(Map<String, Object> body, String name) {
         if (body == null || !(body.get(name) instanceof String value) || value.isBlank() || value.length() > 200) {
             throw new ApiException(400, "필수 입력을 확인해 주세요: " + name);

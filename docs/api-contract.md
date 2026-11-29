@@ -36,6 +36,7 @@
 | 병원 정보·의료진 관리 | GET `/api/hospital/manage/hospital`, GET·POST `/api/hospital/manage/doctors`, PATCH·DELETE `/api/hospital/manage/doctors/{id}` | HOSPITAL, 자기 병원 |
 | 병원 일정 관리 | GET·POST `/api/hospital/manage/slots`, PATCH `/api/hospital/manage/slots/{id}` | HOSPITAL, 자기 병원 |
 | 병원 예약 관리 | GET `/api/hospital/manage/reservations`, PATCH·DELETE `/api/hospital/manage/reservations/{id}` | HOSPITAL, 자기 병원 |
+| 병원 진료 완료 | POST `/api/hospital/manage/reservations/{id}/complete` | HOSPITAL, 자기 병원의 활성 등록 확인 |
 
 ## 병원 가입·관리
 
@@ -63,8 +64,9 @@
 | 의료진 삭제 | DELETE `/api/hospital/manage/doctors/{id}`, 본문 없음 | `{id,deleted:true}`. 자기 병원만 가능. 예정된 `RESERVED` 예약이 있으면 409. 반복 삭제는 같은 성공 응답 |
 | 일정 생성 | `{doctorId,date,startTime,endTime,intervalMinutes,capacity}` | `{items}`. 날짜는 오늘부터 365일 이내, 미래 시간만 생성. 간격 15~120분, 정원 1~100 |
 | 일정 수정 | `{capacity,closed}` | Slot 응답. 정원 0~100, 예약 인원 이하 축소·예약 있는 일정 휴진·지난 일정 수정 거절 |
-| 병원 예약 목록 | 선택 쿼리 `date=YYYY-MM-DD`, `status=RESERVED\|CANCELED` | `{items}`. 예약 응답에 `patientName,patientPhone`만 추가 |
-| 병원 예약 변경·취소 | 변경 `{slotId}`, 취소 본문 없음 | `Idempotency-Key` 필요. 같은 병원의 일정만 이동 가능. 기존 예약 응답 형태 유지 |
+| 병원 예약 목록 | 선택 쿼리 `date=YYYY-MM-DD`, `status=RESERVED\|COMPLETED\|CANCELED` | `{items}`. 예약 응답에 `patientName,patientPhone`만 추가 |
+| 병원 예약 변경·취소 | 변경 `{slotId}`, 취소 본문 없음 | `Idempotency-Key` 필요. 같은 병원의 일정만 이동 가능. 완료된 예약의 변경·취소는 409 |
+| 병원 진료 완료 | POST `/api/hospital/manage/reservations/{id}/complete`, 본문 없음 | `Idempotency-Key` 필요. `RESERVED`를 `COMPLETED`로 변경한 예약 응답. 이미 완료한 예약은 기존 완료 결과, 취소한 예약은 409 |
 
 로그인 화면은 사업자번호 조회 → 가입된 병원 선택 → 해당 병원 비밀번호 입력 순서입니다. 후보가 한 곳이면 자동으로 선택하고, 여러 곳이면 병원명·주소를 보고 선택합니다. 사업자번호는 하이픈을 제거한 10자리로 처리합니다. 후보 조회에는 비밀번호나 회원 식별정보를 반환하지 않으며, 다른 사업자번호의 병원 또는 잘못된 비밀번호로 로그인하면 401입니다. 사업자번호나 병원 선택을 바꾸면 이전 비밀번호 입력을 지웁니다.
 
@@ -76,7 +78,7 @@
 
 운영자가 생성한 임시 의료진은 제한된 기간의 `schedulePlan`을 가질 수 있습니다. 일정 조회의 응답 형태는 같으며 `id`는 불투명한 문자열입니다. 클라이언트는 `ps1.`으로 시작하는 일정 ID도 그대로 예약·수정 요청에 전달하고 UUID 여부로 검증하거나 분해하지 않습니다. 조회는 DB에 일정을 저장하지 않습니다. 예약·개별 수정 시 서버가 현재 계획과 소속·권한·시간을 다시 검사한 뒤 기존 UUID 규칙으로 시간표를 저장합니다. 예약 응답에는 실제 저장된 `slotId`가 반환됩니다. 동일 시간의 기존 저장 일정이 계획보다 우선하며 예약 취소 후에도 개별 정원·휴진 설정을 보존합니다.
 
-의료진 삭제는 `deleted:true`, `active:false`, `deletedAt` 기록, 미래의 빈 시간표 마감과 운영 진료과 갱신을 한 트랜잭션으로 처리합니다. 삭제된 의료진은 병원·개인 목록에서 제외하며 재수정·재활성화·일정 변경·신규 예약을 거절합니다. 이미 저장한 과거 예약·취소 이력은 유지합니다. 병원 수정 창에서 삭제 확인 후 요청하고, 예정 예약으로 인한 409는 예약 변경·취소 후 다시 시도하도록 안내합니다.
+의료진 삭제는 `deleted:true`, `active:false`, `deletedAt` 기록, 미래의 빈 시간표 마감과 운영 진료과 갱신을 한 트랜잭션으로 처리합니다. 삭제된 의료진은 병원·개인 목록에서 제외하며 재수정·재활성화·일정 변경·신규 예약을 거절합니다. 이미 저장한 과거 예약·완료·취소 이력은 유지합니다. 병원 수정 창에서 삭제 확인 후 요청하고, 예정 예약으로 인한 409는 예약 변경·취소 후 다시 시도하도록 안내합니다.
 
 모든 병원 관리 요청은 JWT 계정과 활성 `hospitalRegistrations` 소속을 서버에서 확인합니다. 병원 계정은 개인 예약을 생성할 수 없고, 병원 정보 화면에서 현재 비밀번호를 확인해 본인 탈퇴할 수 있습니다. 사업자 정보 대조는 실제 운영자 신원 인증이 아니며, 실제 병원·환자가 이용하는 서비스로 운영하려면 별도 권한 확인 절차가 필요합니다. 현재 수업 프로젝트 구현에는 운영자 승인 절차가 없습니다.
 
@@ -162,11 +164,15 @@ PATCH `/api/auth/email`은 `{email,emailVerificationToken}`을 받고 새 주소
 
 ## 예약 정합성
 
-생성·변경 본문은 `{slotId}`입니다. 생성·변경·취소 모두 `Idempotency-Key` 헤더를 전달합니다. 사용자·키와 정규화한 작업 내용의 SHA-256 해시를 저장합니다. 같은 키·같은 작업은 기존 응답, 다른 작업은 409입니다. 요청 키에는 자동 TTL을 두지 않으며 회원 삭제 시 해당 회원 키를 제거합니다.
+생성·변경 본문은 `{slotId}`입니다. 생성·변경·취소·병원 진료 완료 모두 `Idempotency-Key` 헤더를 전달합니다. 사용자·키와 정규화한 작업 내용의 SHA-256 해시를 저장합니다. 같은 키·같은 작업은 기존 응답, 다른 작업은 409입니다. 요청 키에는 자동 TTL을 두지 않으며 회원 삭제 시 해당 회원 키를 제거합니다.
 
-예약 상태는 `RESERVED`, `CANCELED`입니다. 변경은 `reservationEvents.action=CHANGE`로 기록하며 `CHANGED` 상태를 만들지 않습니다. 서버에서 소유권·참조 ID·정원·휴진을 확인합니다. 정원 확보/반환, 예약·응답·이력 저장은 하나의 트랜잭션이며 실패하면 롤백합니다. 반복 취소는 정원을 두 번 반환하지 않습니다.
+예약 상태는 `RESERVED`, `COMPLETED`, `CANCELED`입니다. 변경은 `reservationEvents.action=CHANGE`로 기록하며 `CHANGED` 상태를 만들지 않습니다. 서버에서 소유권·참조 ID·정원·휴진을 확인합니다. 정원 확보/반환, 예약·응답·이력 저장은 하나의 트랜잭션이며 실패하면 롤백합니다. 반복 취소는 정원을 두 번 반환하지 않습니다. 개인 내 예약은 예약 중·완료 내역·취소 내역으로 구분하고, 병원 예약 목록도 완료 상태로 필터링할 수 있습니다.
 
-병원에서 수행한 변경·취소 이력은 `HOSPITAL_CHANGE`, `HOSPITAL_CANCEL`로 기록하고 `actorId`는 병원 계정입니다. 개인 신규 예약은 등록 병원의 활성 의료진과 `isVirtual:false`인 일정만 가능합니다. 예전 개인 예약 내역과 취소 기능은 유지합니다.
+병원에서 수행한 변경·취소·완료 이력은 `HOSPITAL_CHANGE`, `HOSPITAL_CANCEL`, `HOSPITAL_COMPLETE`로 기록하고 `actorId`는 병원 계정입니다. 개인 신규 예약은 등록 병원의 활성 의료진과 `isVirtual:false`인 일정만 가능합니다. 예전 개인 예약 내역과 취소 기능은 유지합니다.
+
+진료 완료는 로그인한 `HOSPITAL` 계정의 활성 등록과 예약의 병원 소속을 확인한 후에만 가능합니다. `RESERVED`에서 `COMPLETED`로 변경하면서 서버 시각인 `completedAt`, 처리한 병원 계정의 `completedBy`, `updatedAt` 및 요청 결과·이력을 한 트랜잭션으로 저장합니다. 예약 응답은 선택 필드 `completedAt`을 포함하며, 개인에게 완료 처리 권한은 없습니다. 이미 완료한 예약에 다시 완료를 요청해도 최초 완료 시각·처리자와 이력을 중복 갱신하지 않습니다.
+
+완료할 때 `timeSlots.reservedCount`는 줄이지 않으므로 소비한 예약 자리를 다른 회원에게 다시 제공하지 않습니다. 완료한 예약은 개인·병원 모두 변경·취소할 수 없습니다. 예약 날짜·시각에 따른 자동 완료나 완료 요청 시각 제한은 없으며, 병원이 실제 진료 여부를 확인한 뒤 직접 완료합니다. 회원·병원 탈퇴 또는 의료진 삭제 시에도 완료 상태와 이력을 보존하며, 탈퇴로 인한 예약 취소는 `RESERVED`에만 적용합니다.
 
 관리자 일정 생성 본문은 `{doctorId,date,startTime,endTime,intervalMinutes,capacity}`, 변경은 `{capacity,closed}`입니다. 기존 예약보다 작은 정원이나 예약이 있는 일정의 휴진 변경은 409로 거부합니다.
 

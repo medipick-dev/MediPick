@@ -114,7 +114,7 @@ public class BookingService {
         return mutate(userId, key, "CHANGE\n" + reservationId + "\n" + slotId, () -> {
             Document reservation = ownedReservation(reservationId, userId);
             if (!"RESERVED".equals(reservation.getString("status"))) {
-                throw new ApiException(409, "취소된 예약은 변경할 수 없습니다.");
+                throw new ApiException(409, "진료 완료되거나 취소된 예약은 변경할 수 없습니다.");
             }
             if (PlannedSchedules.canonicalId(slotId).equals(reservation.getString("slotId"))) {
                 return reservationView(reservation);
@@ -139,6 +139,9 @@ public class BookingService {
             Document reservation = ownedReservation(reservationId, userId);
             if ("CANCELED".equals(reservation.getString("status"))) {
                 return reservationView(reservation);
+            }
+            if ("COMPLETED".equals(reservation.getString("status"))) {
+                throw new ApiException(409, "진료 완료된 예약은 취소할 수 없습니다.");
             }
             ensureFuture(reservation.getDate("startAt"));
             Document before = reservationView(reservation);
@@ -379,7 +382,7 @@ public class BookingService {
             criteria.and("startAt").gte(atSeoul(day, LocalTime.MIN)).lt(atSeoul(day.plusDays(1), LocalTime.MIN));
         }
         if (status != null && !status.isBlank()) {
-            if (!List.of("RESERVED", "CANCELED").contains(status)) throw new ApiException(400, "예약 상태를 확인해 주세요.");
+            if (!List.of("RESERVED", "COMPLETED", "CANCELED").contains(status)) throw new ApiException(400, "예약 상태를 확인해 주세요.");
             criteria.and("status").is(status);
         }
         List<Document> found = mongo.find(Query.query(criteria).with(Sort.by(Sort.Direction.DESC, "startAt")), Document.class, "reservations");
@@ -407,7 +410,7 @@ public class BookingService {
         return mutate(actorId, key, "HOSPITAL_CHANGE\n" + hospitalId + "\n" + reservationId + "\n" + slotId, () -> {
             requireHospitalManager(true);
             Document reservation = hospitalReservation(reservationId, hospitalId);
-            if (!"RESERVED".equals(reservation.getString("status"))) throw new ApiException(409, "취소된 예약은 변경할 수 없습니다.");
+            if (!"RESERVED".equals(reservation.getString("status"))) throw new ApiException(409, "진료 완료되거나 취소된 예약은 변경할 수 없습니다.");
             ensureFuture(reservation.getDate("startAt"));
             if (PlannedSchedules.canonicalId(slotId).equals(reservation.getString("slotId"))) return reservationView(reservation);
             lockPatient(reservation.getString("userId"));
@@ -433,6 +436,7 @@ public class BookingService {
             requireHospitalManager(true);
             Document reservation = hospitalReservation(reservationId, hospitalId);
             if ("CANCELED".equals(reservation.getString("status"))) return reservationView(reservation);
+            if ("COMPLETED".equals(reservation.getString("status"))) throw new ApiException(409, "진료 완료된 예약은 취소할 수 없습니다.");
             ensureFuture(reservation.getDate("startAt"));
             lockPatient(reservation.getString("userId"));
             Document before = reservationView(reservation);
@@ -441,6 +445,29 @@ public class BookingService {
             mongo.save(reservation, "reservations");
             Document response = reservationView(reservation);
             event(reservationId, actorId, "HOSPITAL_CANCEL", before, response);
+            return response;
+        });
+    }
+
+    public Document completeManagedReservation(String reservationId, String key) {
+        String hospitalId = requireHospitalManager(false).getString("_id");
+        String actorId = CurrentUser.require().getId();
+        return mutate(actorId, key, "HOSPITAL_COMPLETE\n" + hospitalId + "\n" + reservationId, () -> {
+            requireHospitalManager(true);
+            Document reservation = hospitalReservation(reservationId, hospitalId);
+            if ("COMPLETED".equals(reservation.getString("status"))) return reservationView(reservation);
+            if (!"RESERVED".equals(reservation.getString("status"))) throw new ApiException(409, "취소된 예약은 진료 완료할 수 없습니다.");
+            lockPatient(reservation.getString("userId"));
+            Document before = reservationView(reservation);
+            Date completedAt = new Date();
+            reservation.put("status", "COMPLETED");
+            reservation.put("completedAt", completedAt);
+            reservation.put("completedBy", actorId);
+            reservation.put("updatedAt", completedAt);
+            // A completed visit consumed this appointment; its seat must not become available again.
+            mongo.save(reservation, "reservations");
+            Document response = reservationView(reservation);
+            event(reservationId, actorId, "HOSPITAL_COMPLETE", before, response);
             return response;
         });
     }
@@ -763,6 +790,7 @@ public class BookingService {
                 .append("departmentName", reservation.getString("departmentName"))
                 .append("doctorName", reservation.getString("doctorName"))
                 .append("createdAt", reservation.getDate("createdAt").toInstant().toString())
+                .append("completedAt", reservation.getDate("completedAt") == null ? null : reservation.getDate("completedAt").toInstant().toString())
                 .append("isVirtual", reservation.getBoolean("isVirtual", true));
     }
 
