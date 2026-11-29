@@ -129,6 +129,7 @@ TTL 정리는 정확히 만료 시각에 즉시 끝난다고 가정하지 않는
 | 병원·AI 보조 | [`chat_usage`](#chat_usage) | 하루 상담 횟수 카운터 |
 | 예약 보조 | [`requests`](#requests) | 같은 예약 요청이 두 번 처리되는 것을 방지 |
 | 예약 보조 | [`reservationEvents`](#reservationEvents) | 예약 생성·변경·취소·진료 완료 이력 |
+| 예약 보조 | `reviews` | 완료 예약의 대상별 리뷰, 별점, 선택 작성글, 공개용 리뷰 ID |
 | 소셜 인증 보조 | [`social_signups`](#social_signups) | 추가 정보 입력 전의 소셜 가입 대기 |
 | 소셜 인증 보조 | [`oauth_authorization_requests`](#oauth_authorization_requests) | 외부 인증 페이지로 갔다 돌아오는 요청 검증 |
 | 소셜 인증 보조 | [`social_login_tickets`](#social_login_tickets) | 인증 결과를 앱 로그인으로 넘기는 일회용 티켓 |
@@ -395,6 +396,13 @@ TTL 정리는 정확히 만료 시각에 즉시 끝난다고 가정하지 않는
 | `updatedAt` | date | 예약을 생성·변경·취소·완료한 최근 시각 | 마지막 처리 시각 |
 | `completedAt` | date, 선택 | 병원이 진료 완료 처리한 서버 시각 | 완료한 예약에 저장 |
 | `completedBy` | string, 선택 | 진료 완료를 처리한 병원 계정(REF) | 처리 당시 `users._id` |
+| `hospitalReviewSubmitted` | bool, 선택 | 이 예약에서 병원을 평가했는지 | 병원 리뷰 등록 시 `true` |
+| `doctorReviewSubmitted` | bool, 선택 | 이 예약에서 담당 의료진을 평가했는지 | 의료진 리뷰 등록 시 `true` |
+| `reviewSubmitted` | bool, 선택 | 이전 통합 리뷰 작성 여부 | 기존 값이 `true`이면 두 대상을 모두 작성한 것으로 읽음 |
+
+리뷰 등록은 같은 트랜잭션에서 예약의 대상별 작성 여부를 설정하고 `reviews`에 한 건을 저장한다. 신규 리뷰의 내부 기본 키는 예약 ID와 대상(`HOSPITAL` 또는 `DOCTOR`)을 결합해 대상별 중복을 막는다. 공개 목록에는 별도 `publicId`를 사용한다. `hospitalId`, `doctorId`, `doctorName`은 예약에서 가져오고, 리뷰마다 `target`, 해당 대상의 `hospitalRating` 또는 `doctorRating`, `comment`, `createdAt`을 저장한다. 병원 평균은 병원 별점이 있는 평가에서, 의료진 평균은 같은 병원·의료진의 의료진 별점이 있는 평가에서 계산한다. 두 별점이 함께 있는 기존 통합 리뷰는 각 대상에 한 번씩 반영한다. 7일 기한이 지나도 이미 등록된 리뷰는 목록과 평균에 포함된다.
+
+병원별 리뷰 목록은 `hospital_reviews_recent_v1` 인덱스를 사용한다. 개별 의료진 목록용 `doctor_reviews_recent_v1`은 의료진 별점이 있는 리뷰만 포함하며 병원·의료진 ID, 작성 시각 역순, 내부 ID 역순으로 구성한다. 이름이 같거나 바뀌어도 의료진 ID로 해당 후기를 찾을 수 있다.
 
 `snapshot`은 **그 시점의 정보를 복사해 둔 것**이다. 나중에 병원 기본 정보가 바뀌더라도 당시 예약에 사용한 정보를 확인할 수 있다. 예약을 다른 일정으로 변경하면 새 일정의 정보로 갱신한다.
 

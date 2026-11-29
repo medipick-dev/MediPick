@@ -2,6 +2,8 @@ package kr.dmu.hospital.integration;
 
 import com.mongodb.client.MongoClient;
 import com.mongodb.client.MongoClients;
+import kr.dmu.hospital.booking.BookingController;
+import kr.dmu.hospital.booking.BookingService;
 import kr.dmu.hospital.common.ApiException;
 import org.bson.Document;
 import org.junit.jupiter.api.AfterEach;
@@ -103,6 +105,52 @@ class HospitalCacheMongoTest {
                 .andExpect(jsonPath("$.items.length()").value(1)).andExpect(jsonPath("$.items[0].id").value(id("main")));
         assertEquals(0, mongo.getCollection("hospitalDetails").countDocuments());
         verifyNoInteractions(hira);
+    }
+
+    @Test
+    void publicSearchAndDoctorListShowSeparateRoundedRatingsAndUnratedEntries() throws Exception {
+        insert(basic("rated", "가병원", "서울", "01"));
+        insert(basic("unrated", "나병원", "서울", "01"));
+        String hospitalId = id("rated");
+        for (int order = 1; order <= 3; order++) {
+            mongo.insert(new Document("_id", "doctor-" + order).append("hospitalId", hospitalId)
+                    .append("name", "김서진").append("departmentCode", "01").append("displayOrder", order)
+                    .append("active", true).append("isVirtual", false), "doctors");
+        }
+        insertRating(hospitalId, "doctor-1", 4, 2);
+        insertRating(hospitalId, "doctor-1", 3, null);
+        insertRating(hospitalId, "doctor-1", null, 2);
+        insertRating(hospitalId, "doctor-1", 5, 4);
+        insertRating(hospitalId, "doctor-2", 5, 5);
+        insertRating("another-hospital", "doctor-1", 1, 1);
+
+        var booking = new BookingService(mongo, new MongoTransactionManager(mongo.getMongoDatabaseFactory()));
+        var mvc = MockMvcBuilders.standaloneSetup(new HospitalController(service), new BookingController(booking)).build();
+        mvc.perform(get("/api/hospitals")).andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[0].id").value(hospitalId))
+                .andExpect(jsonPath("$.items[0].averageRating").value(4.3))
+                .andExpect(jsonPath("$.items[0].reviewCount").value(4))
+                .andExpect(jsonPath("$.items[1].id").value(id("unrated")))
+                .andExpect(jsonPath("$.items[1].averageRating").value(org.hamcrest.Matchers.nullValue()))
+                .andExpect(jsonPath("$.items[1].reviewCount").value(0));
+        mvc.perform(get("/api/hospitals/{id}/doctors", hospitalId)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[0].id").value("doctor-1"))
+                .andExpect(jsonPath("$.items[0].averageRating").value(2.7))
+                .andExpect(jsonPath("$.items[0].reviewCount").value(3))
+                .andExpect(jsonPath("$.items[1].averageRating").value(5.0))
+                .andExpect(jsonPath("$.items[1].reviewCount").value(1))
+                .andExpect(jsonPath("$.items[2].averageRating").value(org.hamcrest.Matchers.nullValue()))
+                .andExpect(jsonPath("$.items[2].reviewCount").value(0));
+        mvc.perform(get("/api/hospitals/{id}", hospitalId)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.averageRating").value(4.3))
+                .andExpect(jsonPath("$.reviewCount").value(4));
+    }
+
+    private void insertRating(String hospitalId, String doctorId, Integer hospitalRating, Integer doctorRating) {
+        Document row = new Document("hospitalId", hospitalId).append("doctorId", doctorId);
+        if (hospitalRating != null) row.append("hospitalRating", hospitalRating);
+        if (doctorRating != null) row.append("doctorRating", doctorRating);
+        mongo.insert(row, "reviews");
     }
 
     @Test

@@ -26,6 +26,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 import com.mongodb.MongoException;
 import java.util.function.Supplier;
 import kr.dmu.hospital.common.ApiException;
+import kr.dmu.hospital.booking.ReviewRatings;
 
 @Service
 public class HospitalService {
@@ -62,6 +63,7 @@ public class HospitalService {
         List<Map<String, Object>> items = new ArrayList<>();
         for (Document row : rows) items.add(publicHospital(RegisteredHospitals.withManagedDepartments(
                 HospitalCatalog.combine(row, null), registrations.get(row.getString("_id"))), "CACHE"));
+        ReviewRatings.addHospitalRatings(mongo, items);
         return result(items, "CACHE", items.isEmpty() ? "등록된 병원 중 검색 결과를 찾지 못했어요. 지역이나 병원명을 바꿔 보세요."
                 : "메디픽 등록 병원입니다. 기본 정보는 지역별 일정에 따라 주 1회 갱신하며 진료과와 일정은 병원에서 관리합니다.");
     }
@@ -154,8 +156,10 @@ public class HospitalService {
     }
 
     private Map<String, Object> registeredView(Document hospital, String source) {
-        return publicHospital(RegisteredHospitals.withManagedDepartments(hospital,
+        Map<String, Object> view = publicHospital(RegisteredHospitals.withManagedDepartments(hospital,
                 RegisteredHospitals.require(mongo, hospital.getString("_id"))), source);
+        ReviewRatings.addHospitalRatings(mongo, List.of(view));
+        return view;
     }
 
     private void addOptionalEvidence(String id, List<Map<String, String>> rows, String kind, String label, List<Document> evidence, Date now) {

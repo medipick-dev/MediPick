@@ -31,6 +31,8 @@
 | 병원 등록 일정 | GET `/api/slots?doctorId=...&date=YYYY-MM-DD` | 전체, 등록 병원의 실제 일정 |
 | 내 예약·생성 | GET·POST `/api/reservations` | 가입 완료 회원 |
 | 예약 변경·취소 | PATCH·DELETE `/api/reservations/{id}` | 예약 소유자 |
+| 방문 리뷰 작성 | POST `/api/reservations/{id}/review` | 완료된 예약의 개인 소유자 |
+| 병원·의료진별 방문 리뷰 | GET `/api/hospitals/{id}/reviews?target=HOSPITAL&page=0&size=10` | 전체, 등록 병원 |
 | 관리자 일정 | GET·POST `/api/admin/slots`, PATCH `/api/admin/slots/{id}` | ADMIN |
 | 회원 목록·삭제 | GET `/api/admin/members`, DELETE `/api/admin/members/{id}` | ADMIN |
 | 병원 정보·의료진 관리 | GET `/api/hospital/manage/hospital`, GET·POST `/api/hospital/manage/doctors`, PATCH·DELETE `/api/hospital/manage/doctors/{id}` | HOSPITAL, 자기 병원 |
@@ -163,6 +165,12 @@ PATCH `/api/auth/email`은 `{email,emailVerificationToken}`을 받고 새 주소
 `mode`는 `AI/FALLBACK`, 추천 전체 `source`는 `CACHE/WEB/WEB_CACHE`일 수 있습니다. 웹으로 찾은 후보도 실제 MongoDB 병원과 연결하므로 개별 병원 카드의 `source`는 `CACHE`입니다. 카드에는 `hospitalType`, `distanceKm?`(직선거리), `specialty?`, `recommendationReason?`, `recommendationSources?:[{url,title,checkedAt,kind,label}]`가 추가됩니다. `kind`는 `OFFICIAL/NEWS/EXPERIENCE/WEB`이며 출처 유형과 검색 결과의 AI 요약임을 표시합니다. 후기·SNS를 치료 성적이나 병원 간 우열로 확정하지 않습니다. 기본 공공 API를 새로 호출하지 않으며 대화 원문·정밀 위치는 저장하지 않습니다. AI·웹 검색 실패를 성공 추천으로 숨기지 않습니다. [추천 동작](recommendations.md)을 함께 참고하세요.
 
 ## 예약 정합성
+
+리뷰 작성 본문은 `{target, rating, comment?}`입니다. 완료 시각부터 정확히 7일이 되기 전까지 병원(`HOSPITAL`)과 담당 의료진(`DOCTOR`)을 각각 한 번씩 평가할 수 있습니다. 대상마다 별점은 정수 1~5이며 글은 선택 사항으로 최대 50 유니코드 코드 포인트까지 입력할 수 있습니다. 같은 대상에 다시 쓰거나 작성 기한이 지나면 409, 타인의 예약이면 404입니다. 개인 예약의 `hospitalReviewSubmitted`, `doctorReviewSubmitted`가 대상별 작성 여부를 나타내며, 두 대상에 모두 작성하면 `reviewSubmitted`도 참입니다. 한 번도 작성하지 않은 예약은 세 필드를 생략할 수 있습니다.
+
+병원의 공개 리뷰 목록은 `target=HOSPITAL`(기본값) 또는 `target=DOCTOR`로 나누어 최신순으로 `{items, page, hasNext}`를 반환합니다. `target=DOCTOR&doctorId={id}`는 해당 병원과 의료진 ID가 모두 일치하는 리뷰만 조회합니다. `doctorId`를 생략하면 해당 병원 의료진 전체를 조회하고, 일치하는 리뷰가 없으면 빈 목록을 반환합니다. 빈 `doctorId`를 보내거나 병원 리뷰에 이 필터를 지정하면 400입니다.
+
+각 항목에는 공개 리뷰 ID인 `id`, 조회 대상 `target`, 예약 당시 의료진 이름 `doctorName`, 해당 대상의 `rating`, `comment`, 작성 시각 `createdAt`이 있습니다. 의료진 리뷰 항목은 의료진 목록과 같은 공개 ID `doctorId`를 함께 제공합니다. 이전 통합 리뷰에는 두 목록에서 각 대상의 별점과 원문이 표시되며 `isCombinedReview: true`가 추가됩니다. 병원 검색과 상세의 `averageRating`은 병원 별점 평균, 의료진 목록의 `averageRating`은 해당 병원의 해당 의료진 별점 평균입니다. 평균은 소수점 한 자리로 반올림하고 `reviewCount`는 각각의 평가 수입니다. 평가가 없으면 각각 `null`, `0`입니다.
 
 생성·변경 본문은 `{slotId}`입니다. 생성·변경·취소·병원 진료 완료 모두 `Idempotency-Key` 헤더를 전달합니다. 사용자·키와 정규화한 작업 내용의 SHA-256 해시를 저장합니다. 같은 키·같은 작업은 기존 응답, 다른 작업은 409입니다. 요청 키에는 자동 TTL을 두지 않으며 회원 삭제 시 해당 회원 키를 제거합니다.
 

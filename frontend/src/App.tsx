@@ -1,13 +1,16 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { FormEvent, ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { CalendarDays, Check, CheckCircle2, ChevronLeft, ChevronRight, ClipboardList, Clock3, Hospital as HospitalIcon, Info, LoaderCircle, LogOut, MapPin, Menu, Phone, Plus, Search, Send, Settings2, ShieldCheck, Sparkles, Stethoscope, UserRound, X, AlertCircle, RefreshCw, CalendarCheck2, ExternalLink, Building2 } from 'lucide-react';
+import { CalendarDays, Check, CheckCircle2, ChevronLeft, ChevronRight, ClipboardList, Clock3, Hospital as HospitalIcon, Info, LoaderCircle, LogOut, MapPin, Menu, Phone, Plus, Search, Send, Settings2, ShieldCheck, Sparkles, UserRound, X, AlertCircle, RefreshCw, CalendarCheck2, ExternalLink, Building2 } from 'lucide-react';
 import { api, ApiError, clearToken, dateLabel, DEPARTMENTS, departmentName, fetchedLabel, getToken, normalizePhone, queryString, reservationDepartmentCode, setToken, timeLabel, today } from './api';
 import MedipickHome from './medipick/MedipickHome';
 import {DoctorPortrait} from './medipick/FilmVisual';
 import type {BookingDraft, HomeRecommendation} from './medipick/flow';
 import {HOME_HOSPITAL_FILTERS} from './medipick/flow';
-import HospitalLocation from './HospitalLocation';
+import HospitalDetailLayout from './HospitalDetailLayout';
+import ReviewRatingSummary from './ReviewRatingSummary';
+import Dialog from './Dialog';
+import {CompletedReviewAction} from './HospitalReviews';
 import PhoneInput from './PhoneInput';
 import PasswordChange from './PasswordChange';
 import SignupPasswordFields from './SignupPasswordFields';
@@ -172,7 +175,7 @@ export default function App(){
     sessionStorage.setItem(SOCIAL_RETURN,JSON.stringify(saved));
     setPreferredLogin(provider);setSocialError('');setToast('');go('/login');setAuthMode('login');
   }
-  const active = route.startsWith('/chat')?'chat':route.startsWith('/reservations')?'reservations':(route==='/hospital'||route==='/mypage'&&user?.role==='HOSPITAL')?'hospital':route==='/mypage'?'mypage':route==='/admin/members'?'members':route==='/admin'?'admin':route.startsWith('/search')?'search':'home';
+  const active = route.startsWith('/chat')?'chat':route.startsWith('/reservations')?'reservations':(route==='/hospital'||route==='/mypage'&&user?.role==='HOSPITAL')?'hospital':route==='/mypage'?'mypage':route==='/admin/members'?'members':route==='/admin'?'admin':route==='/booking'&&booking?.reservation?'reservations':(route.startsWith('/search')||route==='/booking')?'search':'home';
   return <><a className="skip-link" href="#main-content" onClick={e=>{e.preventDefault();document.getElementById('main-content')?.focus();}}>본문으로 이동</a><header className={homeVisible?'site-header home-header':'site-header'} inert={homeVisible&&headerHidden} aria-hidden={homeVisible&&headerHidden||undefined}><div className="header-inner">
     <a href="#/" className="brand" aria-label="메디픽 홈"><span className="brand-mark" aria-hidden="true"><Plus size={26} strokeWidth={4}/></span><span>메디픽</span></a>
     <nav className={mobileMenu?'nav open':'nav'} aria-label="주 메뉴">{profilePending?<a href="#/complete-profile" className="active">가입 정보 입력</a>:<>
@@ -220,6 +223,7 @@ function HospitalCard({hospital,onBooking,onExplore,compact=false,department}:{h
     <div className="hospital-card-top"><div className="hospital-symbol"><Building2 size={24}/></div><SourceBadge source={hospital.source}/></div>
     <div className="hospital-category">{hospital.departmentName || hospital.departments?.slice(0,2).map(d=>d.name).join(' · ') || '진료과 정보 확인'}</div>
     <h3>{hospital.name}</h3>
+    {hospital.reviewCount !== undefined && <ReviewRatingSummary {...hospital}/>}
     {(hospital.hospitalType||hospital.specialty)&&<div className="hospital-care-tags">{hospital.hospitalType&&<span>{hospital.hospitalType}</span>}{hospital.specialty&&<span>상담 분야 · {hospital.specialty}</span>}</div>}
     <p className="icon-text"><MapPin size={16}/><span>{hospital.address || '주소 정보 미제공'}</span></p>
     {distance&&<p className="hospital-distance"><MapPin size={14}/><span>{distance}<small>이동 시간·실제 이동 거리와 달라요.</small></span></p>}
@@ -367,7 +371,6 @@ function BookingPage({selection,onDraft,user,login,onDone}:{selection:BookingSel
   const slotId=selection.draft?.slotId||'';
   const [confirmed,setConfirmed]=useState(false);
   const [idempotency,setIdempotency]=useState(crypto.randomUUID());
-  const [step,setStep]=useState(selection.draft?.slotId?3:selection.draft?.doctorId?2:1);
   const hospitalQuery=useQuery({queryKey:['hospital',selection.hospital.id],queryFn:()=>api<Hospital>(`/hospitals/${encodeURIComponent(selection.hospital.id)}`)});
   const hospital=hospitalQuery.data || selection.hospital;
   const doctors=useQuery({queryKey:['doctors',hospital.id,department],queryFn:()=>api<{items:Doctor[]}>(`/hospitals/${encodeURIComponent(hospital.id)}/doctors?department=${encodeURIComponent(department)}`)});
@@ -380,7 +383,95 @@ function BookingPage({selection,onDraft,user,login,onDone}:{selection:BookingSel
     setConfirmed(false);setIdempotency(crypto.randomUUID());save.reset();
   }
   const departmentOptions=hospital.departments?.length?hospital.departments:DEPARTMENTS;
-  return <div className="page-wrap booking-page"><button className="back-link" onClick={()=>go('/search')}><ChevronLeft size={18}/>병원 목록</button><div className="booking-heading"><div><SourceBadge source={hospital.source}/><h1>{hospital.name}</h1><p className="icon-text"><MapPin size={17}/>{hospital.address}</p></div><span className="booking-mode"><CalendarCheck2 size={19}/>{selection.reservation?'예약 일정 변경':'예약'}</span></div><Notice>병원이 등록한 의료진과 진료 시간표를 확인하고 예약해 주세요.</Notice><div className="booking-layout"><div className="booking-main"><HospitalLocation hospital={hospital}/><div className="stepper" aria-label="예약 진행"><span className={step>=1?'current':''}><b>1</b>의료진 선택</span><ChevronRight size={16}/><span className={step>=2?'current':''}><b>2</b>일정 선택</span><ChevronRight size={16}/><span className={step>=3?'current':''}><b>3</b>최종 확인</span></div><section className="panel booking-section"><div className="section-title-row"><h2>진료과와 의료진을 선택해 주세요</h2><Stethoscope size={23}/></div><label className="field department-select">진료과<select value={department} onChange={e=>{changeDraft(e.target.value,'',date);setStep(1);}}>{!departmentOptions.some(d=>d.code===department)&&<option value={department}>{departmentName(department)}</option>}{departmentOptions.map(d=><option key={d.code} value={d.code}>{d.name}</option>)}</select></label>{doctors.isLoading?<Loading/>:doctors.isError?<ErrorState error={doctors.error} retry={()=>doctors.refetch()}/>:<div className="doctor-grid">{doctors.data?.items.map((d,i)=><button key={d.id} className={`doctor-card ${doctorId===d.id?'selected':''}`} onClick={()=>{changeDraft(department,d.id,date);setStep(2);}}><span className="doctor-portrait" aria-hidden="true"><DoctorPortrait index={i}/></span><strong>{d.name}<small>{d.isVirtual?'가상 의료진':'의료진'}</small></strong><span>{d.specialty||departmentName(d.departmentCode)}</span><span className="select-circle">{doctorId===d.id&&<Check size={14}/>}</span></button>)}</div>}{doctors.data?.items.length===0&&<p className="empty-inline">선택 가능한 의료진이 없어요.</p>}</section><section className="panel booking-section"><div className="section-title-row"><h2>편한 날짜와 시간을 골라 주세요</h2><CalendarDays size={23}/></div><label className="field date-field">진료 날짜<input type="date" min={today()} max={today(90)} value={date} onChange={e=>{if(e.target.value&&e.target.validity.valid)changeDraft(department,doctorId,e.target.value);}}/></label><div className="date-shortcuts">{Array.from({length:7},(_,i)=>today(i+1)).map(day=><button key={day} className={date===day?'selected':''} onClick={()=>{changeDraft(department,doctorId,day);}}><span>{new Intl.DateTimeFormat('ko-KR',{weekday:'short'}).format(new Date(`${day}T12:00:00+09:00`))}</span><strong>{day.slice(8)}</strong></button>)}</div>{!doctorId?<div className="slot-placeholder"><Clock3 size={26}/><p>의료진을 선택하면 예약 가능한 시간이 보여요.</p></div>:slots.isLoading?<Loading text="시간대별 잔여 정원을 확인하고 있어요"/>:slots.isError?<ErrorState error={slots.error} retry={()=>slots.refetch()}/>:slots.data?.items.length?<div className="slot-grid">{slots.data.items.map(s=>{const unavailable=s.closed||s.remaining<=0||new Date(s.startAt)<new Date();return <button disabled={unavailable} key={s.id} className={`slot-button ${slotId===s.id?'selected':''}`} onClick={()=>{changeDraft(department,doctorId,date,s.id);setStep(3);}}><strong>{timeLabel(s.startAt)}</strong><span>{s.closed?'휴진':s.remaining<=0?'예약 마감':new Date(s.startAt)<new Date()?'지난 시간':`잔여 ${s.remaining}명`}</span></button>;})}</div>:<div className="empty-inline">이 날짜에 등록된 진료 일정이 없어요. 다른 날짜를 선택해 주세요.</div>}</section><section className="panel evidence-panel"><h2><ShieldCheck size={20}/>병원 정보와 출처</h2>{hospital.tel&&<p className="icon-text"><Phone size={16}/><a href={`tel:${hospital.tel}`}>{hospital.tel}</a></p>}{hospitalQuery.isError&&<Notice tone="warning">상세 정보를 불러오지 못해 검색 결과의 기본 정보를 표시하고 있어요.</Notice>}{hospital.evidence?.length?<ul className="evidence-list">{hospital.evidence.map((e,i)=><li key={i}><strong>{e.label||e.kind}</strong><span>{typeof e.value==='string'?e.value:JSON.stringify(e.value)}</span>{e.sourceUrl&&<a href={e.sourceUrl} target="_blank" rel="noreferrer">출처 확인<ExternalLink size={13}/></a>}{e.basePeriod&&<small>기준: {e.basePeriod}</small>}</li>)}</ul>:<p className="muted">추가로 확인된 진료 근거가 없어요.</p>}<p className="source-footnote">조회 시각: {fetchedLabel(hospital.fetchedAt)} · {hospital.source==='SAMPLE'?'시연용 샘플 데이터':'건강보험심사평가원'}</p></section></div><aside className="booking-summary panel"><div className="booking-date-stub" aria-hidden="true"><span>{date.slice(0,4)}년 {Number(date.slice(5,7))}월</span><b>{date.slice(8)}</b></div><h2>{selection.reservation?'변경할 예약 정보':'예약 정보 확인'}</h2><dl><div><dt>병원</dt><dd>{hospital.name}</dd></div><div><dt>진료과</dt><dd>{departmentOptions.find(d=>d.code===department)?.name||departmentName(department)}</dd></div><div><dt>의료진</dt><dd>{doctor?doctor.name:'선택해 주세요'}</dd></div><div><dt>날짜</dt><dd>{slot?dateLabel(slot.startAt):'선택해 주세요'}</dd></div><div><dt>시간</dt><dd>{slot?timeLabel(slot.startAt):'선택해 주세요'}</dd></div><div><dt>예약자</dt><dd>{user?.name||'로그인 필요'}</dd></div></dl>{selection.reservation&&<div className="previous-booking">기존 일정<br/>{dateLabel(selection.reservation.startAt)} {timeLabel(selection.reservation.startAt)}</div>}<label className="check-label"><input type="checkbox" checked={confirmed} disabled={!slot} onChange={e=>setConfirmed(e.target.checked)}/><span>병원, 의료진, 날짜와 시간을 확인했으며 선택한 일정으로 예약할게요.</span></label>{slotId&&slots.isSuccess&&!slot&&<Notice tone="warning">선택한 시간의 예약이 마감됐어요. 다른 일정을 골라 주세요.</Notice>}{save.isError&&<Notice tone="error">{save.error.message}</Notice>}{user?<button className="button primary full" disabled={!doctor||!slot||!confirmed||save.isPending} onClick={()=>save.mutate()}>{save.isPending?<><LoaderCircle size={18} className="spin"/>예약 처리 중</>:selection.reservation?'일정 변경 확정':'예약 확정'}</button>:<button className="button primary full" onClick={login}>로그인하고 예약하기</button>}<p className="summary-note"><ShieldCheck size={15}/>예약 전 잔여 정원을 다시 확인해요.</p></aside></div></div>;
+  return (
+    <HospitalDetailLayout key={hospital.id} hospital={hospital} onBack={()=>go('/search')}
+      detailFailed={hospitalQuery.isError} rescheduling={!!selection.reservation}>
+      {openDoctorReviews => <div className="detail-booking-grid">
+        <div className="detail-booking-main">
+          <section className="detail-booking-section" aria-labelledby="detail-doctors-title">
+            <div className="detail-section-head">
+              <h2 id="detail-doctors-title">의료진 선택</h2>
+              <label className="detail-department"><span>진료과</span>
+                <select value={department} onChange={event=>changeDraft(event.target.value,'',date)}>
+                  {!departmentOptions.some(d=>d.code===department) && <option value={department}>{departmentName(department)}</option>}
+                  {departmentOptions.map(d=><option key={d.code} value={d.code}>{d.name}</option>)}
+                </select>
+              </label>
+            </div>
+            {doctors.isLoading ? <Loading/> : doctors.isError ? <ErrorState error={doctors.error} retry={()=>doctors.refetch()}/> :
+              doctors.data?.items.length ? <div className="detail-doctors">{doctors.data.items.map((d,index)=>(
+                <article className="detail-doctor-card" key={d.id}>
+                  <button type="button" className="detail-doctor" aria-pressed={doctorId===d.id}
+                    aria-label={d.name + ' 의료진 선택'} onClick={()=>changeDraft(department,d.id,date)}>
+                    <span className="detail-portrait" aria-hidden="true"><DoctorPortrait index={index}/></span>
+                    <span className="detail-doctor-info">
+                      <strong>{d.name}</strong>
+                      <span className="detail-specialty">{d.isVirtual && '가상 의료진 · '}{d.specialty||departmentName(d.departmentCode)}</span>
+                    </span>
+                    <span className="detail-choice" aria-hidden="true">{doctorId===d.id && <Check size={13}/>}</span>
+                  </button>
+                  <button type="button" className="detail-doctor-reviews" aria-label={d.name + ' 의료진 리뷰 보기'}
+                    onClick={()=>openDoctorReviews(d)}>
+                    <ReviewRatingSummary {...d} showViewLabel/>
+                    <ChevronRight size={16} aria-hidden="true"/>
+                  </button>
+                </article>
+              ))}</div> : <p className="empty-inline">선택 가능한 의료진이 없어요.</p>}
+          </section>
+          <section className="detail-booking-section" aria-labelledby="detail-schedule-title">
+            <div className="detail-section-head">
+              <h2 id="detail-schedule-title">진료 일정</h2>
+              <label className="detail-date"><span className="sr-only">진료 날짜</span>
+                <input type="date" min={today()} max={today(90)} value={date}
+                  onChange={event=>{if(event.target.value&&event.target.validity.valid)changeDraft(department,doctorId,event.target.value);}}/>
+              </label>
+            </div>
+            <div className="detail-dates">{Array.from({length:7},(_,i)=>today(i+1)).map(day=>(
+              <button type="button" key={day} aria-pressed={date===day} aria-label={dateLabel(day+'T12:00:00+09:00')}
+                onClick={()=>changeDraft(department,doctorId,day)}>
+                <span>{new Intl.DateTimeFormat('ko-KR',{weekday:'short',timeZone:'Asia/Seoul'}).format(new Date(day+'T12:00:00+09:00'))}</span>
+                <strong>{Number(day.slice(8))}</strong>
+              </button>
+            ))}</div>
+            {!doctorId ? <p className="detail-empty-slots"><Clock3 size={18}/>의료진을 선택하면 예약 가능한 시간이 보여요.</p> :
+              slots.isLoading ? <Loading text="시간대별 잔여 정원을 확인하고 있어요"/> :
+              slots.isError ? <ErrorState error={slots.error} retry={()=>slots.refetch()}/> :
+              slots.data?.items.length ? <div className="detail-slots">{slots.data.items.map(s=>{
+                const past=new Date(s.startAt)<=new Date();
+                const unavailable=s.closed||s.remaining<=0||past;
+                return <button key={s.id} className="slot-button" type="button" disabled={unavailable} aria-pressed={slotId===s.id}
+                  onClick={()=>changeDraft(department,doctorId,date,s.id)}>
+                  <strong>{timeLabel(s.startAt)}</strong>
+                  <span>{s.closed?'휴진':s.remaining<=0?'예약 마감':past?'지난 시간':`잔여 ${s.remaining}명`}</span>
+                </button>;
+              })}</div> : <p className="detail-empty-slots">이 날짜에 등록된 진료 일정이 없어요. 다른 날짜를 선택해 주세요.</p>}
+          </section>
+        </div>
+        <aside className="detail-summary" aria-labelledby="detail-summary-title">
+          <h2 id="detail-summary-title"><CalendarCheck2 size={21}/>{selection.reservation?'변경할 예약 정보':'예약 정보 확인'}</h2>
+          <div className="detail-summary-date">
+            <span>{date.slice(0,4)}년</span><strong>{dateLabel(date+'T12:00:00+09:00')}</strong>
+            <span>{slot?timeLabel(slot.startAt):'시간 선택 전'}</span>
+          </div>
+          <dl>
+            <div><dt>병원</dt><dd>{hospital.name}</dd></div>
+            <div><dt>진료과</dt><dd>{departmentOptions.find(d=>d.code===department)?.name||departmentName(department)}</dd></div>
+            <div><dt>의료진</dt><dd>{doctor?.name||'선택 전'}</dd></div>
+            <div><dt>예약자</dt><dd>{user?.name||'로그인 필요'}</dd></div>
+          </dl>
+          {selection.reservation && <p className="previous-booking">기존 일정　{dateLabel(selection.reservation.startAt)} {timeLabel(selection.reservation.startAt)}</p>}
+          <label className="check-label"><input type="checkbox" checked={confirmed} disabled={!slot} onChange={event=>setConfirmed(event.target.checked)}/>
+            <span>병원과 의료진, 예약 일정을 확인했어요.</span>
+          </label>
+          {slotId&&slots.isSuccess&&!slot && <Notice tone="warning">선택한 시간의 예약이 마감됐어요. 다른 일정을 골라 주세요.</Notice>}
+          {save.isError && <Notice tone="error">{save.error.message}</Notice>}
+          {user ? <button className="button primary full" disabled={!doctor||!slot||!confirmed||save.isPending} onClick={()=>save.mutate()}>
+            {save.isPending?<><LoaderCircle size={18} className="spin"/>예약 처리 중</>:selection.reservation?'일정 변경 확정':'예약 확정'}
+          </button> : <button className="button primary full" onClick={login}>로그인하고 예약하기</button>}
+        </aside>
+      </div>}
+    </HospitalDetailLayout>
+  );
 }
 
 function ReservationsPage({user,ready,login,onBooking,notify}:{user:User|null;ready:boolean;login:()=>void;onBooking:(hospital:Hospital,department?:string,reservation?:Reservation)=>void;notify:(message:string)=>void}){
@@ -401,7 +492,9 @@ function ReservationsPage({user,ready,login,onBooking,notify}:{user:User|null;re
   const statusLabels={RESERVED:'예약 중',COMPLETED:'진료 완료',CANCELED:'취소 완료'};
   const emptyTitles={RESERVED:'아직 예약한 일정이 없어요',COMPLETED:'완료한 진료가 없어요',CANCELED:'취소한 예약이 없어요'};
   const emptyDescriptions={RESERVED:'원하는 병원과 시간을 선택해 첫 예약을 해보세요.',COMPLETED:'병원에서 진료 완료로 처리한 예약이 여기에 표시됩니다.',CANCELED:'취소한 예약은 여기에 표시됩니다.'};
-  return <div className="page-wrap reservations-page"><div className="page-heading"><span className="eyebrow">MY APPOINTMENTS</span><h1>{user.name}님의 예약</h1><p>예약한 일정을 확인하고, 필요한 경우 변경하거나 취소하세요.</p></div><div className="reservation-overview"><span className="overview-icon"><CalendarCheck2 size={30}/></span><div><span>나의 예약</span><h2>예약 중인 일정 <strong>{upcoming}건</strong></h2></div><button className="button secondary" onClick={()=>go('/search')}><Plus size={17}/>새 예약</button></div><div className="tabs" role="tablist" aria-label="예약 상태"><button role="tab" aria-selected={tab==='RESERVED'} className={tab==='RESERVED'?'selected':''} onClick={()=>setTab('RESERVED')}>예약 중 <span>{upcoming}</span></button><button role="tab" aria-selected={tab==='COMPLETED'} className={tab==='COMPLETED'?'selected':''} onClick={()=>setTab('COMPLETED')}>완료 내역 <span>{completed}</span></button><button role="tab" aria-selected={tab==='CANCELED'} className={tab==='CANCELED'?'selected':''} onClick={()=>setTab('CANCELED')}>취소 내역 <span>{canceled}</span></button></div>{changeError&&<Notice tone="error">{changeError}</Notice>}{reservations.isLoading?<Loading text="예약 내역을 불러오고 있어요"/>:reservations.isError?<ErrorState error={reservations.error} retry={()=>reservations.refetch()}/>:items.length?<div className="reservation-list">{items.map(r=><article className="reservation-card panel" key={r.id}><div className="reservation-date"><span>{new Date(r.startAt).toLocaleDateString('ko-KR',{month:'short',timeZone:'Asia/Seoul'})}</span><strong>{new Date(r.startAt).toLocaleDateString('ko-KR',{day:'numeric',timeZone:'Asia/Seoul'}).replace('일','')}</strong><small>{new Date(r.startAt).toLocaleDateString('ko-KR',{weekday:'long',timeZone:'Asia/Seoul'})}</small></div><div className="reservation-detail"><span className={`status-badge ${r.status==='CANCELED'?'canceled':r.status==='COMPLETED'?'completed':''}`}>{statusLabels[r.status]}</span><h2>{r.hospitalName}</h2><p>{r.departmentName} · {r.doctorName}</p><p className="icon-text"><Clock3 size={15}/>{dateLabel(r.startAt)} {timeLabel(r.startAt)}</p>{r.status==='COMPLETED'&&r.completedAt&&<p className="reservation-completed-time">완료 처리 · {dateLabel(r.completedAt)} {timeLabel(r.completedAt)}</p>}<small className="reservation-number">예약 번호 {r.id.slice(0,8).toUpperCase()}</small></div>{r.status==='RESERVED'&&Date.parse(r.startAt)>Date.now()&&<div className="reservation-actions"><button className="button outline small" onClick={()=>change(r)} disabled={!!changing}>{changing===r.id?<LoaderCircle className="spin" size={16}/>:<CalendarDays size={16}/>}일정 변경</button><button className="button quiet small" onClick={()=>{cancel.reset();setCancelTarget(r);}}>예약 취소</button></div>}</article>)}</div>:<div className="empty-inline reservation-empty"><CalendarDays size={39}/><h3>{emptyTitles[tab]}</h3><p>{emptyDescriptions[tab]}</p>{tab==='RESERVED'&&<button className="button primary" onClick={()=>go('/search')}>병원 찾기</button>}</div>}<Notice>병원에서 예약을 변경·취소하거나 진료 완료로 처리할 수 있어요. 방문 전에 최신 예약 상태를 확인해 주세요.</Notice>{cancelTarget&&<Dialog title="예약을 취소할까요?" close={()=>{if(!cancel.isPending)setCancelTarget(null);}}><p className="dialog-copy">{cancelTarget.hospitalName}<br/>{dateLabel(cancelTarget.startAt)} {timeLabel(cancelTarget.startAt)}</p><p className="muted">취소한 예약은 다시 예약해야 이용할 수 있어요.</p>{cancel.isError&&<Notice tone="error">{cancel.error.message}</Notice>}<div className="dialog-actions"><button className="button secondary" onClick={()=>setCancelTarget(null)} disabled={cancel.isPending}>유지하기</button><button className="button danger" onClick={()=>cancel.mutate(cancelTarget)} disabled={cancel.isPending}>{cancel.isPending?'취소 중':'예약 취소'}</button></div></Dialog>}</div>;
+  return <div className="page-wrap reservations-page"><div className="page-heading"><span className="eyebrow">MY APPOINTMENTS</span><h1>{user.name}님의 예약</h1><p>예약한 일정을 확인하고, 필요한 경우 변경하거나 취소하세요.</p></div><div className="reservation-overview"><span className="overview-icon"><CalendarCheck2 size={30}/></span><div><span>나의 예약</span><h2>예약 중인 일정 <strong>{upcoming}건</strong></h2></div><button className="button secondary" onClick={()=>go('/search')}><Plus size={17}/>새 예약</button></div><div className="tabs" role="tablist" aria-label="예약 상태"><button role="tab" aria-selected={tab==='RESERVED'} className={tab==='RESERVED'?'selected':''} onClick={()=>setTab('RESERVED')}>예약 중 <span>{upcoming}</span></button><button role="tab" aria-selected={tab==='COMPLETED'} className={tab==='COMPLETED'?'selected':''} onClick={()=>setTab('COMPLETED')}>완료 내역 <span>{completed}</span></button><button role="tab" aria-selected={tab==='CANCELED'} className={tab==='CANCELED'?'selected':''} onClick={()=>setTab('CANCELED')}>취소 내역 <span>{canceled}</span></button></div>{changeError&&<Notice tone="error">{changeError}</Notice>}{reservations.isLoading?<Loading text="예약 내역을 불러오고 있어요"/>:reservations.isError?<ErrorState error={reservations.error} retry={()=>reservations.refetch()}/>:items.length?<div className="reservation-list">{items.map(r=><article className="reservation-card panel" key={r.id}><div className="reservation-date"><span>{new Date(r.startAt).toLocaleDateString('ko-KR',{month:'short',timeZone:'Asia/Seoul'})}</span><strong>{new Date(r.startAt).toLocaleDateString('ko-KR',{day:'numeric',timeZone:'Asia/Seoul'}).replace('일','')}</strong><small>{new Date(r.startAt).toLocaleDateString('ko-KR',{weekday:'long',timeZone:'Asia/Seoul'})}</small></div><div className="reservation-detail"><span className={`status-badge ${r.status==='CANCELED'?'canceled':r.status==='COMPLETED'?'completed':''}`}>{statusLabels[r.status]}</span><h2>{r.hospitalName}</h2><p>{r.departmentName} · {r.doctorName}</p><p className="icon-text"><Clock3 size={15}/>{dateLabel(r.startAt)} {timeLabel(r.startAt)}</p>{r.status==='COMPLETED'&&r.completedAt&&<p className="reservation-completed-time">완료 처리 · {dateLabel(r.completedAt)} {timeLabel(r.completedAt)}</p>}<small className="reservation-number">예약 번호 {r.id.slice(0,8).toUpperCase()}</small></div>
+        {r.status === 'COMPLETED' && <CompletedReviewAction reservation={r} userId={user.id} notify={notify}/>}
+        {r.status==='RESERVED'&&Date.parse(r.startAt)>Date.now()&&<div className="reservation-actions"><button className="button outline small" onClick={()=>change(r)} disabled={!!changing}>{changing===r.id?<LoaderCircle className="spin" size={16}/>:<CalendarDays size={16}/>}일정 변경</button><button className="button quiet small" onClick={()=>{cancel.reset();setCancelTarget(r);}}>예약 취소</button></div>}</article>)}</div>:<div className="empty-inline reservation-empty"><CalendarDays size={39}/><h3>{emptyTitles[tab]}</h3><p>{emptyDescriptions[tab]}</p>{tab==='RESERVED'&&<button className="button primary" onClick={()=>go('/search')}>병원 찾기</button>}</div>}<Notice>병원에서 예약을 변경·취소하거나 진료 완료로 처리할 수 있어요. 방문 전에 최신 예약 상태를 확인해 주세요.</Notice>{cancelTarget&&<Dialog title="예약을 취소할까요?" close={()=>{if(!cancel.isPending)setCancelTarget(null);}}><p className="dialog-copy">{cancelTarget.hospitalName}<br/>{dateLabel(cancelTarget.startAt)} {timeLabel(cancelTarget.startAt)}</p><p className="muted">취소한 예약은 다시 예약해야 이용할 수 있어요.</p>{cancel.isError&&<Notice tone="error">{cancel.error.message}</Notice>}<div className="dialog-actions"><button className="button secondary" onClick={()=>setCancelTarget(null)} disabled={cancel.isPending}>유지하기</button><button className="button danger" onClick={()=>cancel.mutate(cancelTarget)} disabled={cancel.isPending}>{cancel.isPending?'취소 중':'예약 취소'}</button></div></Dialog>}</div>;
 }
 
 function MyPage({user,ready,login,withdrawalReturn,onWithdrawalReturnHandled,onWithdrawn,onPasswordChanged}:{user:User|null;ready:boolean;login:()=>void;withdrawalReturn:string;onWithdrawalReturnHandled:()=>void;onWithdrawn:(result:DeleteMemberResult)=>void;onPasswordChanged:(result:AuthResult,previousToken:string)=>void}){
@@ -592,20 +685,6 @@ function AdminPage({user,login,notify}:{user:User|null;login:()=>void;notify:(me
   return <div className="page-wrap admin-page"><div className="page-heading compact-heading"><div><span className="eyebrow">SCHEDULE MANAGEMENT</span><h1>진료 일정 관리</h1><p>등록된 의료진의 시간표, 예약 정원, 휴진 여부를 관리해요.</p></div><span className="admin-badge"><ShieldCheck size={17}/>관리자</span></div><div className="admin-filters panel"><label className="field">병원<select value={hospitalId} onChange={e=>{setHospitalId(e.target.value);setDoctorId('');}}><option value="">병원 선택</option>{hospitals.data?.items.map(h=><option value={h.id} key={h.id}>{h.name}</option>)}</select></label><label className="field">진료과<select value={department} onChange={e=>{setDepartment(e.target.value);setDoctorId('');}}>{DEPARTMENTS.map(d=><option key={d.code} value={d.code}>{d.name}</option>)}</select></label><label className="field">의료진<select value={doctorId} disabled={!hospitalId} onChange={e=>setDoctorId(e.target.value)}><option value="">의료진 선택</option>{doctors.data?.items.map(d=><option key={d.id} value={d.id}>{d.name}</option>)}</select></label><label className="field">날짜<input type="date" value={date} min={today()} max={today(90)} onChange={e=>setDate(e.target.value)}/></label></div>{(hospitals.isError||doctors.isError)&&<ErrorState error={hospitals.error||doctors.error}/>}<section className="panel admin-schedule"><div className="section-heading"><div><h2>{dateLabel(`${date}T12:00:00+09:00`)} 진료 일정</h2><p>시간대를 선택하면 정원과 휴진 여부를 수정할 수 있어요.</p></div><button className="button primary small" disabled={!doctorId} onClick={()=>{create.reset();setGenerate(true);}}><Plus size={17}/>시간표 생성</button></div>{!doctorId?<div className="empty-inline"><CalendarDays size={35}/><h3>병원과 의료진을 선택해 주세요</h3><p>선택한 의료진의 진료 시간표가 표시됩니다.</p></div>:slots.isLoading?<Loading/>:slots.isError?<ErrorState error={slots.error} retry={()=>slots.refetch()}/>:<><div className="schedule-legend"><span><i className="legend-open"/>예약 가능</span><span><i className="legend-full"/>정원 마감</span><span><i className="legend-closed"/>휴진</span></div><div className="admin-slots">{slots.data?.items.map(s=><button key={s.id} className={`admin-slot ${s.closed?'closed':s.remaining<=0?'full':''}`} onClick={()=>{update.reset();setEditing(s);setCapacity(s.capacity);setClosed(s.closed);}}><span>{timeLabel(s.startAt)}</span><strong>{s.closed?'휴진':`${s.reservedCount} / ${s.capacity}`}</strong><small>{s.closed?'예약 불가':`잔여 ${s.remaining}명`}</small><Settings2 size={15}/></button>)}</div>{slots.data?.items.length===0&&<div className="empty-inline">등록된 시간이 없어요. 시간표를 생성해 주세요.</div>}</>}</section><Notice>기존 예약 수보다 정원을 줄일 수 없으며, 예약이 있는 시간은 휴진으로 변경할 수 없어요.</Notice>{editing&&<Dialog title={`${timeLabel(editing.startAt)} 일정 수정`} close={()=>{if(!update.isPending)setEditing(null);}}><p className="dialog-copy">현재 예약 {editing.reservedCount}명 / 정원 {editing.capacity}명</p><label className="field">총 정원<input type="number" min={Math.max(1,editing.reservedCount)} max={100} value={capacity} onChange={e=>setCapacity(Number(e.target.value))}/></label><label className="check-label"><input type="checkbox" checked={closed} onChange={e=>setClosed(e.target.checked)}/><span>이 시간대를 휴진으로 설정</span></label>{update.isError&&<Notice tone="error">{update.error.message}</Notice>}<div className="dialog-actions"><button className="button secondary" onClick={()=>setEditing(null)} disabled={update.isPending}>닫기</button><button className="button primary" onClick={()=>update.mutate()} disabled={update.isPending||!Number.isFinite(capacity)||capacity<1||capacity>100}>{update.isPending?'저장 중':'변경 저장'}</button></div></Dialog>}{generate&&<Dialog title="진료 시간표 생성" close={()=>{if(!create.isPending)setGenerate(false);}}><p className="dialog-copy">{doctors.data?.items.find(d=>d.id===doctorId)?.name} · {dateLabel(`${date}T12:00:00+09:00`)}</p><div className="form-grid"><label className="field">시작 시간<input type="time" value={startTime} onChange={e=>setStartTime(e.target.value)}/></label><label className="field">종료 시간<input type="time" value={endTime} onChange={e=>setEndTime(e.target.value)}/></label><label className="field">시간 간격<select value={interval} onChange={e=>setInterval(Number(e.target.value))}><option value={15}>15분</option><option value={30}>30분</option><option value={60}>60분</option></select></label><label className="field">시간당 정원<input type="number" min={1} max={100} value={newCapacity} onChange={e=>setNewCapacity(Number(e.target.value))}/></label></div><p className="muted">이미 등록된 시간과 중복되는 경우 서버의 처리 결과를 안내해요.</p>{create.isError&&<Notice tone="error">{create.error.message}</Notice>}<div className="dialog-actions"><button className="button secondary" onClick={()=>setGenerate(false)} disabled={create.isPending}>닫기</button><button className="button primary" onClick={()=>create.mutate()} disabled={create.isPending||startTime>=endTime||newCapacity<1||newCapacity>100}>{create.isPending?'생성 중':'시간표 생성'}</button></div></Dialog>}</div>;
 }
 
-function Dialog({title,children,close,className='',headingBrand}:{title:string;children:ReactNode;close:()=>void;className?:string;headingBrand?:ReactNode}){
-  const panel=useRef<HTMLDivElement>(null);
-  const previousView=useRef(className);
-  useLayoutEffect(()=>{
-    if(previousView.current!==className&&panel.current){
-      panel.current.scrollTop=0;
-      panel.current.focus({preventScroll:true});
-    }
-    previousView.current=className;
-  },[className]);
-  const closeRef=useRef(close);closeRef.current=close;
-  useEffect(()=>{const previous=document.activeElement as HTMLElement|null;const old=document.body.style.overflow;document.body.style.overflow='hidden';panel.current?.focus();function key(e:KeyboardEvent){if(e.key==='Escape')closeRef.current();if(e.key==='Tab'){const nodes=panel.current?.querySelectorAll<HTMLElement>('button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), a[href], [tabindex="0"]');if(!nodes?.length)return;const first=nodes[0],last=nodes[nodes.length-1];if(e.shiftKey&&(document.activeElement===first||document.activeElement===panel.current)){e.preventDefault();last.focus();}else if(!e.shiftKey&&document.activeElement===last){e.preventDefault();first.focus();}}}document.addEventListener('keydown',key);return()=>{document.body.style.overflow=old;document.removeEventListener('keydown',key);previous?.focus();};},[]);
-  return <div className="dialog-overlay" onMouseDown={e=>{if(e.target===e.currentTarget)close();}}><div className={'dialog '+className} ref={panel} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby="dialog-title"><div className="dialog-heading">{headingBrand?<div>{headingBrand}<h2 id="dialog-title">{title}</h2></div>:<h2 id="dialog-title">{title}</h2>}<button className="icon-button" aria-label="창 닫기" onClick={close}><X size={22}/></button></div>{children}</div></div>;
-}
 function AuthDialog({mode,setMode,close,onSuccess,beforeSocialLogin,socialError,initialPreferredProvider}:{mode:'login'|'register';setMode:(mode:'login'|'register')=>void;close:()=>void;onSuccess:(result:AuthResult)=>void;beforeSocialLogin:()=>void;socialError:string;initialPreferredProvider?:AuthProvider}){
   const [accountType,setAccountType]=useState<'personal'|'hospital'>('personal');
   const [hospitalBusy,setHospitalBusy]=useState(false);

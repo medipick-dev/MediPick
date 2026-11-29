@@ -34,6 +34,7 @@ import java.util.function.Supplier;
 public class BookingService {
     private static final ZoneId SEOUL = ZoneId.of("Asia/Seoul");
     private static final int RETRIES = 8;
+    private static final Duration REVIEW_WINDOW = Duration.ofDays(7);
     private final MongoTemplate mongo;
     private final TransactionTemplate transaction;
 
@@ -53,6 +54,7 @@ public class BookingService {
         for (Document doctor : result) {
             views.add(doctorView(doctor));
         }
+        ReviewRatings.addDoctorRatings(mongo, hospitalId, views);
         return views;
     }
 
@@ -87,9 +89,89 @@ public class BookingService {
                 .with(Sort.by(Sort.Direction.DESC, "startAt")), Document.class, "reservations");
         List<Document> result = new ArrayList<>();
         for (Document reservation : found) {
-            result.add(reservationView(reservation));
+            Document view = reservationView(reservation);
+            boolean legacyReview = reservation.getBoolean("reviewSubmitted", false);
+            boolean hospitalReview = legacyReview || reservation.getBoolean("hospitalReviewSubmitted", false);
+            boolean doctorReview = legacyReview || reservation.getBoolean("doctorReviewSubmitted", false);
+            if (hospitalReview || doctorReview) {
+                view.put("hospitalReviewSubmitted", hospitalReview);
+                view.put("doctorReviewSubmitted", doctorReview);
+                view.put("reviewSubmitted", hospitalReview && doctorReview);
+            }
+            result.add(view);
         }
         return result;
+    }
+
+    public Document submitReview(String userId, String reservationId, VisitReviewInput input) {
+        return runWithRetry(() -> {
+            requirePatientAccount(userId);
+            lockPatient(userId);
+            Document reservation = ownedReservation(reservationId, userId);
+            if (!"COMPLETED".equals(reservation.getString("status"))) {
+                throw new ApiException(409, "진료가 완료된 예약에만 리뷰를 작성할 수 있어요.");
+            }
+            VisitReviewInput.Target target = input.target();
+            if (reservation.getBoolean("reviewSubmitted", false) || reservation.getBoolean(target.submittedField, false)) {
+                throw new ApiException(409, "이미 이 대상의 리뷰를 작성했어요.");
+            }
+            Date completedAt = reservation.getDate("completedAt");
+            Instant now = Instant.now();
+            if (completedAt == null || !withinReviewWindow(completedAt.toInstant(), now)) {
+                throw new ApiException(409, "리뷰는 진료 완료 후 7일 동안 작성할 수 있어요.");
+            }
+            // The private key allows each target once per visit. Only publicId is published.
+            Document review = new Document("_id", reservationId + ":" + target.name())
+                    .append("publicId", UUID.randomUUID().toString())
+                    .append("target", target.name())
+                    .append("hospitalId", reservation.getString("hospitalId"))
+                    .append("doctorId", reservation.getString("doctorId"))
+                    .append("doctorName", reservation.getString("doctorName"))
+                    .append(target.ratingField, input.rating())
+                    .append("comment", input.comment())
+                    .append("createdAt", Date.from(now));
+            mongo.insert(review, "reviews");
+            mongo.updateFirst(Query.query(Criteria.where("_id").is(reservationId)),
+                    new Update().set(target.submittedField, true), "reservations");
+            return publicReview(review, target);
+        });
+    }
+
+    static boolean withinReviewWindow(Instant completedAt, Instant now) {
+        return !now.isBefore(completedAt) && now.isBefore(completedAt.plus(REVIEW_WINDOW));
+    }
+
+    public Document hospitalReviews(String hospitalId, VisitReviewInput.Target target, String doctorId, int page, int size) {
+        long offset = (long) page * size;
+        if (page < 0 || size < 1 || size > 50 || offset > Integer.MAX_VALUE) {
+            throw new ApiException(400, "리뷰 목록의 페이지와 개수를 확인해 주세요.");
+        }
+        // Legacy combined reviews have both rating fields and belong in both lists.
+        Criteria filter = Criteria.where("hospitalId").is(hospitalId).and(target.ratingField).exists(true);
+        if (doctorId != null) {
+            if (target != VisitReviewInput.Target.DOCTOR || doctorId.isBlank()) {
+                throw new ApiException(400, "의료진 리뷰에서 조회할 의료진 ID를 지정해 주세요.");
+            }
+            filter.and("doctorId").is(doctorId);
+        }
+        requireRegisteredHospital(hospitalId);
+        Query query = Query.query(filter)
+                .with(Sort.by(Sort.Direction.DESC, "createdAt", "_id")).skip(offset).limit(size + 1);
+        List<Document> found = mongo.find(query, Document.class, "reviews");
+        List<Document> items = found.stream().limit(size).map(row -> publicReview(row, target)).toList();
+        return new Document("items", items).append("page", page).append("hasNext", found.size() > size);
+    }
+
+    private Document publicReview(Document review, VisitReviewInput.Target target) {
+        Document view = new Document("id", review.getString("publicId"))
+                .append("target", target.name())
+                .append("doctorName", review.getString("doctorName"))
+                .append("rating", review.getInteger(target.ratingField))
+                .append("comment", review.getString("comment"))
+                .append("createdAt", review.getDate("createdAt").toInstant().toString());
+        if (target == VisitReviewInput.Target.DOCTOR) view.put("doctorId", review.getString("doctorId"));
+        if (!review.containsKey("target")) view.put("isCombinedReview", true);
+        return view;
     }
 
     public Document create(String userId, String key, String slotId) {

@@ -33,6 +33,20 @@ public class BookingController {
         return Map.of("items", booking.reservations(CurrentUser.require().getId()));
     }
 
+    @PostMapping("/reservations/{id}/review")
+    public Document submitReview(@PathVariable String id, @RequestBody Map<String, Object> body) {
+        return booking.submitReview(CurrentUser.require().getId(), id, VisitReviewInput.from(body));
+    }
+
+    @GetMapping("/hospitals/{hospitalId}/reviews")
+    public Document hospitalReviews(@PathVariable String hospitalId,
+                                   @RequestParam(defaultValue = "HOSPITAL") String target,
+                                   @RequestParam(required = false) String doctorId,
+                                   @RequestParam(defaultValue = "0") int page,
+                                   @RequestParam(defaultValue = "10") int size) {
+        return booking.hospitalReviews(hospitalId, VisitReviewInput.Target.parse(target), doctorId, page, size);
+    }
+
     @PostMapping("/reservations")
     public Document create(@RequestHeader(name = "Idempotency-Key", required = false) String key,
                            @RequestBody Map<String, Object> body) {

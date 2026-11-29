@@ -22,7 +22,7 @@ public class BookingIndexes implements ApplicationRunner {
 
     @Override
     public void run(ApplicationArguments args) {
-        for (String collection : List.of("doctors", "timeSlots", "reservations", "requests", "reservationEvents")) {
+        for (String collection : List.of("doctors", "timeSlots", "reservations", "requests", "reservationEvents", "reviews")) {
             if (!mongo.collectionExists(collection)) {
                 mongo.createCollection(collection);
             }
@@ -42,6 +42,13 @@ public class BookingIndexes implements ApplicationRunner {
                 new IndexOptions().unique(true).name("user_request_key_v1"));
         mongo.getCollection("reservationEvents").createIndex(
                 new Document("reservationId", 1).append("createdAt", 1));
+        mongo.getCollection("reviews").createIndex(
+                new Document("hospitalId", 1).append("createdAt", -1).append("_id", -1),
+                new IndexOptions().name("hospital_reviews_recent_v1"));
+        mongo.getCollection("reviews").createIndex(
+                new Document("hospitalId", 1).append("doctorId", 1).append("createdAt", -1).append("_id", -1),
+                new IndexOptions().name("doctor_reviews_recent_v1")
+                        .partialFilterExpression(new Document("doctorRating", new Document("$exists", true))));
         mongo.getCollection("doctors").createIndex(
                 new Document("hospitalId", 1).append("active", 1).append("isVirtual", 1).append("departmentCode", 1),
                 new IndexOptions().name("hospital_managed_doctors_v1"));
