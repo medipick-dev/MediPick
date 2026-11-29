@@ -155,7 +155,7 @@ class PasswordChangeMongoTest {
                 .append("passwordHash", passwords.encode(CURRENT)).append("tokenVersion", 0);
         mongo.insert(hospital, "users");
         mongo.insert(new Document("_id", "hospital-1").append("userId", "hospital-owner")
-                .append("businessNumber", "1234567890").append("status", "ACTIVE"), HospitalAccountService.REGISTRATIONS);
+                .append("businessNumber", "1234567890").append("storageVersion", 2).append("status", "ACTIVE"), "hospitals");
         String token = (String) auth.issueHospitalSession(hospital).get("token");
         authenticate(token);
         Map<String, Object> response = auth.changePassword(change(CURRENT, NEXT));

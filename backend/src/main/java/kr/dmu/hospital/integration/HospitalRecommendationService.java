@@ -71,7 +71,7 @@ public class HospitalRecommendationService {
             pipeline.add(new Document("$sort", new Document("_typeOrder", 1).append("name", 1).append("_id", 1)));
             pipeline.add(new Document("$limit", 3));
         }
-        List<Document> rows = mongo.getCollection(HospitalCatalog.COLLECTION).aggregate(pipeline)
+        List<Document> rows = mongo.getCollection(HospitalStorage.collection(mongo)).aggregate(pipeline)
                 .maxTime(8, TimeUnit.SECONDS).into(new ArrayList<>());
         if (lat != null) rows.sort(Comparator.comparingDouble(row -> distance(lat, lon, number(row.get("latitude")), number(row.get("longitude")))));
         List<Map<String, Object>> items = new ArrayList<>();
@@ -130,7 +130,7 @@ public class HospitalRecommendationService {
         for (String alias : aliases(name)) alternatives.add(new Document("name", new Document("$regex", spacedPattern(alias)).append("$options", "i")));
         Document filter = new Document("provider", "HIRA").append("active", true).append("$or", alternatives)
                 .append("_id", new Document("$in", new ArrayList<>(registeredIds)));
-        List<Document> found = mongo.getCollection(HospitalCatalog.COLLECTION).find(filter).limit(21)
+        List<Document> found = mongo.getCollection(HospitalStorage.collection(mongo)).find(filter).limit(21)
                 .maxTime(5, TimeUnit.SECONDS).into(new ArrayList<>());
         if (found.size() > 20) return null;
         List<Document> matching = found.stream().filter(row -> addressesMatch(address, row.getString("address"))).toList();

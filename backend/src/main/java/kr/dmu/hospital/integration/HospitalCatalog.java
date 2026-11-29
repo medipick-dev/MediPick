@@ -11,8 +11,9 @@ import org.bson.Document;
 import org.springframework.data.mongodb.core.MongoTemplate;
 import org.springframework.data.mongodb.core.query.Criteria;
 import org.springframework.data.mongodb.core.query.Query;
+import org.springframework.data.mongodb.core.query.Update;
 
-/** hospitals owns daily basic facts; hospitalDetails retains selected-hospital detail caches. */
+/** Registered hospitals own their API basic facts; hospitalDetails retains detail caches. */
 public final class HospitalCatalog {
     public static final String COLLECTION = "hospitals";
     private static final String SOURCE = "https://www.data.go.kr/data/15001698/openapi.do";
@@ -27,7 +28,16 @@ public final class HospitalCatalog {
     }
 
     public static Document find(MongoTemplate mongo, String id) {
-        return mongo.findOne(publicFields(Query.query(Criteria.where("_id").is(id))), Document.class, COLLECTION);
+        return mongo.findOne(publicFields(Query.query(Criteria.where("_id").is(id))), Document.class, HospitalStorage.collection(mongo));
+    }
+
+    public static void archiveForHistory(MongoTemplate mongo, Document hospital) {
+        Update snapshot = new Update().set("active", false);
+        for (String field : BASIC_FIELDS) {
+            if (hospital.containsKey(field)) snapshot.set(field, hospital.get(field));
+        }
+        snapshot.setOnInsert("source", "CACHE");
+        mongo.upsert(Query.query(Criteria.where("_id").is(hospital.getString("_id"))), snapshot, "hospitalDetails");
     }
 
     public static Document require(MongoTemplate mongo, String id) {

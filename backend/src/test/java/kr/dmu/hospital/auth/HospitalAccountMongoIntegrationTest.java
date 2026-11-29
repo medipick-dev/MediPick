@@ -52,6 +52,15 @@ class HospitalAccountMongoIntegrationTest {
     private AuthService auth;
     private HospitalAccountService accounts;
     private ComwelClient comwel;
+    private HospitalSignupCandidates candidates;
+    private final Map<String, Document> apiSources = new HashMap<>();
+
+    private void addSource(Document source) {
+        source.putIfAbsent("postalCode", source.get("apiFields", Document.class).getString("postNo"));
+        source.putIfAbsent("tel", "");
+        apiSources.put(source.getString("_id"), source);
+    }
+
     @BeforeEach void setUp() {
         String uri = System.getenv("MONGODB_TEST_URI");
         assertTrue(uri.startsWith("mongodb://"));
@@ -64,8 +73,21 @@ class HospitalAccountMongoIntegrationTest {
         auth = new AuthService(mongo, passwords, "hospital-account-local-test-secret-at-least-32-characters");
         comwel = mock(ComwelClient.class);
         when(comwel.lookup(NUMBER)).thenReturn(List.of(HospitalBusinessMatchTest.business(), HospitalBusinessMatchTest.business()));
-        accounts = new HospitalAccountService(mongo, passwords, auth, comwel, new MongoTransactionManager(mongo.getMongoDatabaseFactory()));
-        mongo.insert(HospitalBusinessMatchTest.hospital(), "hospitals");
+        candidates = mock(HospitalSignupCandidates.class);
+        when(candidates.find(anyList(), anyString())).thenAnswer(invocation -> {
+            List<Map<String, String>> businesses = invocation.getArgument(0);
+            String number = invocation.getArgument(1);
+            Map<String, List<Map<String, String>>> byPost = new HashMap<>();
+            for (var row : businesses) {
+                if (number.equals(row.get("saeopjaDrno"))) byPost.computeIfAbsent(row.get("post"), ignored -> new ArrayList<>()).add(row);
+            }
+            var sources = apiSources.values().stream()
+                    .filter(source -> byPost.containsKey(source.get("apiFields", Document.class).getString("postNo")))
+                    .map(Document::new).toList();
+            return HospitalSignupCandidates.match(byPost, number, sources);
+        });
+        accounts = new HospitalAccountService(mongo, passwords, auth, comwel, candidates, new MongoTransactionManager(mongo.getMongoDatabaseFactory()));
+        addSource(HospitalBusinessMatchTest.hospital());
     }
     @AfterEach void tearDown() {
         SecurityContextHolder.clearContext();
@@ -75,6 +97,7 @@ class HospitalAccountMongoIntegrationTest {
 
     @Test void lookupThenSignupUsesOnlyServerBasicsWithoutEmailAndSupportsBusinessNumberLogin() {
         Map<String, Object> lookup = accounts.lookup(Map.of("businessNumber", "691-17-02710"));
+        assertEquals(0, mongo.getCollection("hospitals").countDocuments());
         assertEquals(NUMBER, lookup.get("businessNumber"));
         assertFalse(lookup.containsKey("candidates"));
         assertFalse(lookup.containsKey("selectionToken"));
@@ -92,10 +115,17 @@ class HospitalAccountMongoIntegrationTest {
         assertFalse(stored.containsKey("email")); assertFalse(stored.containsKey("memberIdentityClaimed"));
         assertEquals("", stored.getString("phone"));
         assertNotEquals(PASSWORD, stored.getString("passwordHash"));
-        Document registered = mongo.findById("test-hospital", Document.class, HospitalAccountService.REGISTRATIONS);
+        Document registered = mongo.findById("test-hospital", Document.class, "hospitals");
         assertEquals(principal.getId(), registered.getString("userId"));
         assertEquals("ACTIVE", registered.getString("status"));
-        assertEquals("10306", registered.get("basicInformation", Document.class).getString("postalCode"));
+        assertEquals("10306", registered.getString("postalCode"));
+        assertFalse(registered.containsKey("basicInformation"));
+        assertEquals(2, registered.getInteger("storageVersion"));
+        assertEquals(NUMBER, registered.getString("businessNumber"));
+        assertEquals(apiSources.get("test-hospital").get("apiFields"), registered.get("apiFields"));
+        assertEquals(List.of(), registered.get("departmentCodes"));
+        assertEquals(1, mongo.getCollection("hospitals").countDocuments());
+        verify(candidates, times(1)).find(anyList(), eq(NUMBER));
         assertEquals(0, mongo.getCollection(HospitalAccountService.VERIFICATIONS).countDocuments());
         var login = accounts.login(Map.of("businessNumber", "691-17-02710", "password", PASSWORD));
         assertEquals(principal.getId(), auth.authenticate((String) login.get("token")).getId());
@@ -109,7 +139,7 @@ class HospitalAccountMongoIntegrationTest {
         assertEquals(409, assertThrows(ApiException.class, () -> accounts.register(registration(second))).getStatus());
         assertEquals(409, assertThrows(ApiException.class, () -> accounts.lookup(Map.of("businessNumber", NUMBER))).getStatus());
         assertEquals(1, mongo.getCollection("users").countDocuments());
-        assertEquals(1, mongo.getCollection(HospitalAccountService.REGISTRATIONS).countDocuments());
+        assertEquals(1, mongo.getCollection("hospitals").countDocuments());
     }
 
     @Test void administratorDeletionRequiresFreshLookupForRejoiningAndNeverRevivesOldSessionsOrSchedules() {
@@ -126,9 +156,10 @@ class HospitalAccountMongoIntegrationTest {
         String doctorId = booking.createDoctor("기존 의료진", "01", "내과").getString("id");
         String date = java.time.LocalDate.now(java.time.ZoneId.of("Asia/Seoul")).plusDays(3).toString();
         var slots = booking.createManagedSlots(doctorId, date, "09:00", "10:00", 30, 4);
-        Document catalog = mongo.findById("test-hospital", Document.class, "hospitals");
+        Document initialHospital = mongo.findById("test-hospital", Document.class, "hospitals");
         mongo.insert(new Document("_id", "admin").append("loginId", "admin").append("role", "ADMIN"), "users");
         members.delete("admin", oldAccount.getId());
+        assertNull(mongo.findById("test-hospital", Document.class, "hospitals"));
         assertThrows(JwtException.class, () -> auth.authenticate(oldToken));
         assertEquals(401, assertThrows(ApiException.class, () -> accounts.login(Map.of("businessNumber", NUMBER, "password", PASSWORD))).getStatus());
         assertEquals(400, assertThrows(ApiException.class, () -> accounts.register(registration(unusedLookup))).getStatus());
@@ -137,7 +168,9 @@ class HospitalAccountMongoIntegrationTest {
         assertNotEquals(oldAccount.getId(), newAccount.getId());
         assertEquals("test-hospital", newAccount.getHospitalId());
         assertEquals(NUMBER, newAccount.getBusinessNumber());
-        assertEquals(catalog, mongo.findById("test-hospital", Document.class, "hospitals"));
+        Document rejoined = mongo.findById("test-hospital", Document.class, "hospitals");
+        assertEquals(initialHospital.getString("address"), rejoined.getString("address"));
+        assertEquals(newAccount.getId(), rejoined.getString("userId"));
         assertThrows(JwtException.class, () -> auth.authenticate(oldToken));
         assertFalse(mongo.findById(doctorId, Document.class, "doctors").getBoolean("active"));
         for (Document slot : slots) assertTrue(mongo.findById(slot.getString("id"), Document.class, "timeSlots").getBoolean("closed"));
@@ -145,17 +178,18 @@ class HospitalAccountMongoIntegrationTest {
         assertEquals(409, assertThrows(ApiException.class, () -> accounts.lookup(Map.of("businessNumber", NUMBER))).getStatus());
     }
 
-    @Test void expiredChangedAndForgedProofsCannotCreateAnAccount() {
+    @Test void expiredAndForgedProofsFailAndValidProofKeepsOriginalApiSnapshot() {
         var lookup = accounts.lookup(Map.of("businessNumber", NUMBER));
         var forged = registration(lookup); forged.put("businessNumber", "0000000000");
         assertEquals(400, assertThrows(ApiException.class, () -> accounts.register(forged)).getStatus());
         mongo.updateFirst(new Query(), new Update().set("expiresAt", Date.from(Instant.now().minusSeconds(1))), HospitalAccountService.VERIFICATIONS);
         assertEquals(400, assertThrows(ApiException.class, () -> accounts.register(registration(lookup))).getStatus());
         var current = accounts.lookup(Map.of("businessNumber", NUMBER));
-        mongo.updateFirst(Query.query(Criteria.where("_id").is("test-hospital")), new Update().set("tel", "031-000-0000"), "hospitals");
-        assertEquals(409, assertThrows(ApiException.class, () -> accounts.register(registration(current))).getStatus());
-        assertEquals(0, mongo.getCollection("users").countDocuments());
-        assertEquals(0, mongo.getCollection(HospitalAccountService.REGISTRATIONS).countDocuments());
+        apiSources.get("test-hospital").put("tel", "031-000-0000");
+        assertEquals(0, mongo.getCollection("hospitals").countDocuments());
+        accounts.register(registration(current));
+        verify(candidates, times(2)).find(anyList(), eq(NUMBER));
+        assertEquals("", mongo.findById("test-hospital", Document.class, "hospitals").getString("tel"));
     }
 
     @Test void unmatchedBusinessDoesNotIssueVerification() {
@@ -173,9 +207,9 @@ class HospitalAccountMongoIntegrationTest {
         when(comwel.lookup(number)).thenReturn(List.of(business, business));
         var catalog = new Document("_id", "bareun-clinic").append("active", true).append("name", name)
                 .append("address", address).append("apiFields", new Document("postNo", "10305"));
-        mongo.insert(catalog, "hospitals");
-        mongo.insert(new Document(catalog).append("_id", "neighbor").append("name", "풍동연세이비인후과의원")
-                .append("address", "경기도 고양시 일산동구 숲속마을1로 76, (풍동, 힘찬프라자 303호)"), "hospitals");
+        addSource(catalog);
+        addSource(new Document(catalog).append("_id", "neighbor").append("name", "풍동연세이비인후과의원")
+                .append("address", "경기도 고양시 일산동구 숲속마을1로 76, (풍동, 힘찬프라자 303호)"));
 
         var lookup = accounts.lookup(Map.of("businessNumber", "784-95-01821"));
         Document hospital = (Document) lookup.get("hospital");
@@ -189,14 +223,15 @@ class HospitalAccountMongoIntegrationTest {
         var business = new HashMap<>(HospitalBusinessMatchTest.business());
         business.put("addr", "경기 고양시 일산동구 숲속마을로 48 4층");
         when(comwel.lookup(NUMBER)).thenReturn(List.of(business));
-        mongo.insert(HospitalBusinessMatchTest.hospital().append("_id", "other-suite")
-                .append("address", "경기 고양시 일산동구 숲속마을로 48 4층 402호"), "hospitals");
+        addSource(HospitalBusinessMatchTest.hospital().append("_id", "other-suite")
+                .append("address", "경기 고양시 일산동구 숲속마을로 48 4층 402호"));
         String address = "경기 고양시 일산동구 숲속마을로 48 4층 403호";
-        mongo.insert(HospitalBusinessMatchTest.hospital().append("_id", "third-suite").append("address", address)
-                .append("tel", "031-000-0403"), "hospitals");
+        addSource(HospitalBusinessMatchTest.hospital().append("_id", "third-suite").append("address", address)
+                .append("tel", "031-000-0403"));
 
         var lookup = accounts.lookup(Map.of("businessNumber", NUMBER));
         assertEquals(List.of("other-suite", "test-hospital", "third-suite"), candidateIds(lookup));
+        assertEquals(0, mongo.getCollection("hospitals").countDocuments());
         assertEquals(NUMBER, lookup.get("businessNumber"));
         assertEquals(0, mongo.getCollection("users").countDocuments());
         Date originalExpiry = Date.from(Instant.now().plusSeconds(75));
@@ -219,8 +254,8 @@ class HospitalAccountMongoIntegrationTest {
         form.put("address", "다른 주소");
         var session = accounts.register(form);
         assertEquals("third-suite", auth.authenticate((String) session.get("token")).getHospitalId());
-        Document saved = mongo.findById("third-suite", Document.class, HospitalAccountService.REGISTRATIONS);
-        assertEquals(address, saved.get("basicInformation", Document.class).getString("address"));
+        Document saved = mongo.findById("third-suite", Document.class, "hospitals");
+        assertEquals(address, saved.getString("address"));
     }
 
     @Test void yonseiMedicalCenterOffersBothCatalogHospitalsAndDoesNotOfferAnUnrelatedNeighbor() {
@@ -253,7 +288,7 @@ class HospitalAccountMongoIntegrationTest {
         assertEquals("hospital:" + YONSEI_NUMBER + ":severance", severance.getLoginId());
         assertEquals(409, assertThrows(ApiException.class, () -> accounts.register(registration(duplicate))).getStatus());
         assertEquals(409, assertThrows(ApiException.class, () -> accounts.lookup(Map.of("businessNumber", YONSEI_NUMBER))).getStatus());
-        assertEquals(2, mongo.getCollection(HospitalAccountService.REGISTRATIONS).countDocuments());
+        assertEquals(2, mongo.getCollection("hospitals").countDocuments());
         var choices = accounts.loginHospitals(Map.of("businessNumber", "110-82-00472"));
         assertEquals(Set.of("businessNumber", "candidates"), choices.keySet());
         assertEquals(List.of("dental", "severance"), loginCandidateIds(choices));
@@ -267,7 +302,7 @@ class HospitalAccountMongoIntegrationTest {
     }
 
     @Test void remainingDirectMatchIsVerifiedImmediatelyAfterAnotherHospitalRegisters() {
-        mongo.insert(HospitalBusinessMatchTest.hospital().append("_id", "second"), "hospitals");
+        addSource(HospitalBusinessMatchTest.hospital().append("_id", "second"));
         var choices = accounts.lookup(Map.of("businessNumber", NUMBER));
         assertEquals(List.of("second", "test-hospital"), candidateIds(choices));
         accounts.register(registration(accounts.select(selection(choices, "test-hospital"))));
@@ -275,12 +310,12 @@ class HospitalAccountMongoIntegrationTest {
         assertVerifiedHospital(remaining, "second");
         var session = accounts.register(registration(remaining));
         assertEquals("second", auth.authenticate((String) session.get("token")).getHospitalId());
-        assertEquals(2, mongo.getCollection(HospitalAccountService.REGISTRATIONS).countDocuments());
+        assertEquals(2, mongo.getCollection("hospitals").countDocuments());
     }
 
     @Test void onlyAffiliatedHospitalIsVerifiedWithoutAChoiceAndKeepsSingleHospitalPermission() {
         yonseiHospitals();
-        mongo.remove(Query.query(Criteria.where("_id").is("severance")), "hospitals");
+        apiSources.remove("severance");
         var lookup = accounts.lookup(Map.of("businessNumber", YONSEI_NUMBER));
         assertVerifiedHospital(lookup, "dental");
         Document proof = mongo.findOne(Query.query(Criteria.where("hospitalId").is("dental")), Document.class, HospitalAccountService.VERIFICATIONS);
@@ -298,11 +333,11 @@ class HospitalAccountMongoIntegrationTest {
         assertEquals(401, assertThrows(ApiException.class, () -> accounts.login(Map.of("businessNumber", YONSEI_NUMBER, "hospitalId", "severance", "password", PASSWORD))).getStatus());
         assertEquals(401, assertThrows(ApiException.class, () -> accounts.login(Map.of("businessNumber", YONSEI_NUMBER, "hospitalId", "dental", "password", otherPassword))).getStatus());
         assertEquals(401, assertThrows(ApiException.class, () -> accounts.login(Map.of("businessNumber", YONSEI_NUMBER, "hospitalId", "", "password", PASSWORD))).getStatus());
-        mongo.updateFirst(Query.query(Criteria.where("_id").is("dental")), new Update().set("status", "INACTIVE"), HospitalAccountService.REGISTRATIONS);
+        mongo.updateFirst(Query.query(Criteria.where("_id").is("dental")), new Update().set("status", "INACTIVE"), "hospitals");
         assertEquals(List.of("severance"), loginCandidateIds(accounts.loginHospitals(Map.of("businessNumber", YONSEI_NUMBER))));
         assertEquals(401, assertThrows(ApiException.class, () -> accounts.login(Map.of("businessNumber", YONSEI_NUMBER, "hospitalId", "dental", "password", PASSWORD))).getStatus());
         assertEquals(severance.getId(), auth.authenticate((String) accounts.login(Map.of("businessNumber", YONSEI_NUMBER, "password", otherPassword)).get("token")).getId());
-        mongo.updateFirst(Query.query(Criteria.where("_id").is("severance")), new Update().set("userId", "missing-owner"), HospitalAccountService.REGISTRATIONS);
+        mongo.updateFirst(Query.query(Criteria.where("_id").is("severance")), new Update().set("userId", "missing-owner"), "hospitals");
         assertEquals(404, assertThrows(ApiException.class, () -> accounts.loginHospitals(Map.of("businessNumber", YONSEI_NUMBER))).getStatus());
     }
 
@@ -314,9 +349,9 @@ class HospitalAccountMongoIntegrationTest {
         var body = registration(legacy);
         body.put("matchedHospitalIds", List.of("dental", "severance")); body.put("multipleHospitals", true);
         assertEquals(409, assertThrows(ApiException.class, () -> accounts.register(body)).getStatus());
-        mongo.updateFirst(Query.query(Criteria.where("_id").is("dental")), new Update().set("active", false), "hospitals");
+        apiSources.get("dental").put("active", false);
         assertEquals(409, assertThrows(ApiException.class, () -> accounts.lookup(Map.of("businessNumber", YONSEI_NUMBER))).getStatus());
-        assertEquals(1, mongo.getCollection(HospitalAccountService.REGISTRATIONS).countDocuments());
+        assertEquals(1, mongo.getCollection("hospitals").countDocuments());
     }
 
     @Test void legacySelectionProofDoesNotGainMultiHospitalPermissionWhenSelected() {
@@ -329,13 +364,13 @@ class HospitalAccountMongoIntegrationTest {
 
     @RepeatedTest(3) void concurrentSingleHospitalProofsCannotCreateTwoAccountsForOneBusiness() throws Exception {
         var first = accounts.lookup(Map.of("businessNumber", NUMBER));
-        mongo.updateFirst(Query.query(Criteria.where("_id").is("test-hospital")), new Update().set("active", false), "hospitals");
-        mongo.insert(HospitalBusinessMatchTest.hospital().append("_id", "second"), "hospitals");
+        apiSources.get("test-hospital").put("active", false);
+        addSource(HospitalBusinessMatchTest.hospital().append("_id", "second"));
         var second = accounts.lookup(Map.of("businessNumber", NUMBER));
-        mongo.updateFirst(Query.query(Criteria.where("_id").is("test-hospital")), new Update().set("active", true), "hospitals");
+        apiSources.get("test-hospital").put("active", true);
         assertEquals(List.of(200, 409), concurrentRegistrations(first, second));
         assertEquals(1, mongo.getCollection("users").countDocuments());
-        assertEquals(1, mongo.getCollection(HospitalAccountService.REGISTRATIONS).countDocuments());
+        assertEquals(1, mongo.getCollection("hospitals").countDocuments());
     }
 
     @RepeatedTest(3) void concurrentAuthorizedSharedBusinessClaimsRegisterBothDistinctHospitals() throws Exception {
@@ -344,7 +379,7 @@ class HospitalAccountMongoIntegrationTest {
         var second = accounts.select(selection(accounts.lookup(Map.of("businessNumber", YONSEI_NUMBER)), "severance"));
         assertEquals(List.of(200, 200), concurrentRegistrations(first, second));
         assertEquals(2, mongo.getCollection("users").countDocuments());
-        assertEquals(2, mongo.getCollection(HospitalAccountService.REGISTRATIONS).countDocuments());
+        assertEquals(2, mongo.getCollection("hospitals").countDocuments());
     }
 
     @Test void concurrentProofsForTheSameHospitalStillCreateOneAccount() throws Exception {
@@ -353,7 +388,7 @@ class HospitalAccountMongoIntegrationTest {
         var second = accounts.select(selection(accounts.lookup(Map.of("businessNumber", YONSEI_NUMBER)), "dental"));
         assertEquals(List.of(200, 409), concurrentRegistrations(first, second));
         assertEquals(1, mongo.getCollection("users").countDocuments());
-        assertEquals(1, mongo.getCollection(HospitalAccountService.REGISTRATIONS).countDocuments());
+        assertEquals(1, mongo.getCollection("hospitals").countDocuments());
     }
 
     @ParameterizedTest @ValueSource(booleans = {false, true})
@@ -366,10 +401,10 @@ class HospitalAccountMongoIntegrationTest {
             second = accounts.select(selection(accounts.lookup(Map.of("businessNumber", YONSEI_NUMBER)), "severance"));
         } else {
             first = accounts.lookup(Map.of("businessNumber", NUMBER));
-            mongo.updateFirst(Query.query(Criteria.where("_id").is("test-hospital")), new Update().set("active", false), "hospitals");
-            mongo.insert(HospitalBusinessMatchTest.hospital().append("_id", "second"), "hospitals");
+            apiSources.get("test-hospital").put("active", false);
+            addSource(HospitalBusinessMatchTest.hospital().append("_id", "second"));
             second = accounts.lookup(Map.of("businessNumber", NUMBER));
-            mongo.updateFirst(Query.query(Criteria.where("_id").is("test-hospital")), new Update().set("active", true), "hospitals");
+            apiSources.get("test-hospital").put("active", true);
         }
         // Both templates use the same factory so their real writes join each thread's Mongo transaction.
         var leadingMongo = spy(new MongoTemplate(mongo.getMongoDatabaseFactory(), mongo.getConverter()));
@@ -382,14 +417,14 @@ class HospitalAccountMongoIntegrationTest {
             // Simulate a slow database write while the first transaction still owns the business claim.
             Thread.sleep(200);
             return invocation.callRealMethod();
-        }).when(leadingMongo).insert(any(Document.class), eq(HospitalAccountService.REGISTRATIONS));
+        }).when(leadingMongo).insert(any(Document.class), eq("hospitals"));
         doAnswer(invocation -> {
             competitorAttemptsLock.countDown();
             return invocation.callRealMethod();
         }).when(competingMongo).upsert(any(Query.class), any(Update.class), eq(HospitalAccountService.BUSINESS_CLAIMS));
         var manager = new MongoTransactionManager(mongo.getMongoDatabaseFactory());
-        var leadingAccounts = new HospitalAccountService(leadingMongo, new BCryptPasswordEncoder(), auth, comwel, manager);
-        var competingAccounts = new HospitalAccountService(competingMongo, new BCryptPasswordEncoder(), auth, comwel, manager);
+        var leadingAccounts = new HospitalAccountService(leadingMongo, new BCryptPasswordEncoder(), auth, comwel, candidates, manager);
+        var competingAccounts = new HospitalAccountService(competingMongo, new BCryptPasswordEncoder(), auth, comwel, candidates, manager);
         var executor = Executors.newFixedThreadPool(2);
         try {
             Future<Integer> leading = executor.submit(() -> registrationStatus(leadingAccounts, first));
@@ -398,7 +433,7 @@ class HospitalAccountMongoIntegrationTest {
             assertEquals(200, leading.get(30, TimeUnit.SECONDS));
             assertEquals(multipleHospitals ? 200 : 409, competing.get(30, TimeUnit.SECONDS));
             assertEquals(multipleHospitals ? 2 : 1, mongo.getCollection("users").countDocuments());
-            assertEquals(multipleHospitals ? 2 : 1, mongo.getCollection(HospitalAccountService.REGISTRATIONS).countDocuments());
+            assertEquals(multipleHospitals ? 2 : 1, mongo.getCollection("hospitals").countDocuments());
         } finally {
             competitorAttemptsLock.countDown();
             executor.shutdownNow();
@@ -411,11 +446,11 @@ class HospitalAccountMongoIntegrationTest {
         var dental = registerYonsei("dental", PASSWORD);
         mongo.updateFirst(Query.query(Criteria.where("_id").is(dental.getId())), new Update().set("loginId", "hospital:" + YONSEI_NUMBER), "users");
         Document before = mongo.findById(dental.getId(), Document.class, "users");
-        mongo.getCollection(HospitalAccountService.REGISTRATIONS).createIndex(new Document("businessNumber", 1),
+        mongo.getCollection("hospitals").createIndex(new Document("businessNumber", 1),
                 new IndexOptions().unique(true).name("hospital_registration_business_v1"));
         for (int i = 0; i < 2; i++) new UserIndexes(mongo).run(new DefaultApplicationArguments(new String[0]));
         assertEquals(before, mongo.findById(dental.getId(), Document.class, "users"));
-        List<Document> registrationIndexes = mongo.getCollection(HospitalAccountService.REGISTRATIONS).listIndexes().into(new ArrayList<>());
+        List<Document> registrationIndexes = mongo.getCollection("hospitals").listIndexes().into(new ArrayList<>());
         assertTrue(registrationIndexes.stream().noneMatch(index -> "hospital_registration_business_v1".equals(index.getString("name"))));
         assertTrue(registrationIndexes.stream().anyMatch(index -> "hospital_registration_business_status_v2".equals(index.getString("name"))));
         assertTrue(registrationIndexes.stream().anyMatch(index -> "hospital_registration_owner_v1".equals(index.getString("name")) && Boolean.TRUE.equals(index.getBoolean("unique"))));
@@ -450,9 +485,9 @@ class HospitalAccountMongoIntegrationTest {
     }
 
     @Test void choiceIsBoundToLookupNumberAndOfferedIdsAndCannotBeUsedForRegistration() {
-        mongo.insert(HospitalBusinessMatchTest.hospital().append("_id", "second"), "hospitals");
+        addSource(HospitalBusinessMatchTest.hospital().append("_id", "second"));
         var lookup = accounts.lookup(Map.of("businessNumber", NUMBER));
-        mongo.insert(HospitalBusinessMatchTest.hospital().append("_id", "added-later"), "hospitals");
+        addSource(HospitalBusinessMatchTest.hospital().append("_id", "added-later"));
         var premature = Map.<String, Object>of("businessNumber", NUMBER, "password", PASSWORD,
                 "verificationToken", lookup.get("selectionToken"));
         assertEquals(400, assertThrows(ApiException.class, () -> accounts.register(premature)).getStatus());
@@ -469,21 +504,22 @@ class HospitalAccountMongoIntegrationTest {
         assertEquals(400, assertThrows(ApiException.class, () -> accounts.select(selection(lookup, "second"))).getStatus());
     }
 
-    @Test void expiredChoiceAndCatalogChangeRequireAnotherLookup() {
-        mongo.insert(HospitalBusinessMatchTest.hospital().append("_id", "second"), "hospitals");
+    @Test void expiredChoiceRequiresNewLookupAndFreshChoiceUsesOriginalApiSnapshot() {
+        addSource(HospitalBusinessMatchTest.hospital().append("_id", "second"));
         var expired = accounts.lookup(Map.of("businessNumber", NUMBER));
         mongo.updateFirst(new Query(), new Update().set("expiresAt", Date.from(Instant.now().minusSeconds(5))),
                 HospitalAccountService.VERIFICATIONS);
         assertEquals(400, assertThrows(ApiException.class, () -> accounts.select(selection(expired, "second"))).getStatus());
         var fresh = accounts.lookup(Map.of("businessNumber", NUMBER));
-        mongo.updateFirst(Query.query(Criteria.where("_id").is("second")),
-                new Update().set("address", "경기도 고양시 일산동구 숲속마을로 49"), "hospitals");
-        assertEquals(409, assertThrows(ApiException.class, () -> accounts.select(selection(fresh, "second"))).getStatus());
+        apiSources.get("second").put("address", "경기도 고양시 일산동구 숲속마을로 49");
+        var selected = accounts.select(selection(fresh, "second"));
+        assertEquals(HospitalBusinessMatchTest.hospital().getString("address"), ((Document) selected.get("hospital")).getString("address"));
+        verify(candidates, times(2)).find(anyList(), eq(NUMBER));
         assertEquals(0, mongo.getCollection("users").countDocuments());
     }
 
     @Test void concurrentChoicesIssueOneProofForTheWinningHospital() throws Exception {
-        mongo.insert(HospitalBusinessMatchTest.hospital().append("_id", "second"), "hospitals");
+        addSource(HospitalBusinessMatchTest.hospital().append("_id", "second"));
         var lookup = accounts.lookup(Map.of("businessNumber", NUMBER));
         var start = new CyclicBarrier(2);
         List<String> confirmed = new ArrayList<>();
@@ -514,11 +550,11 @@ class HospitalAccountMongoIntegrationTest {
     }
 
     @Test void hospitalClaimedAfterLookupIsRejectedAndIsOmittedFromTheNextList() {
-        mongo.insert(HospitalBusinessMatchTest.hospital().append("_id", "second"), "hospitals");
-        mongo.insert(HospitalBusinessMatchTest.hospital().append("_id", "third"), "hospitals");
+        addSource(HospitalBusinessMatchTest.hospital().append("_id", "second"));
+        addSource(HospitalBusinessMatchTest.hospital().append("_id", "third"));
         var lookup = accounts.lookup(Map.of("businessNumber", NUMBER));
         mongo.insert(new Document("_id", "second").append("businessNumber", "0123456789")
-                .append("status", "ACTIVE").append("userId", "existing-owner"), HospitalAccountService.REGISTRATIONS);
+                .append("status", "ACTIVE").append("userId", "existing-owner"), "hospitals");
         assertEquals(409, assertThrows(ApiException.class, () -> accounts.select(selection(lookup, "second"))).getStatus());
         var fresh = accounts.lookup(Map.of("businessNumber", NUMBER));
         assertEquals(List.of("test-hospital", "third"), candidateIds(fresh));
@@ -547,10 +583,10 @@ class HospitalAccountMongoIntegrationTest {
         for (int i = 0; i < 30; i++) {
             Document neighbor = HospitalBusinessMatchTest.seoulStMaryHospital()
                     .append("_id", "neighbor-" + i).append("name", "이웃의원" + i);
-            mongo.insert(neighbor, "hospitals");
+            addSource(neighbor);
         }
         Document catalog = HospitalBusinessMatchTest.seoulStMaryHospital();
-        mongo.insert(catalog, "hospitals");
+        addSource(catalog);
 
         var result = accounts.lookup(Map.of("businessNumber", number));
         Document hospital = (Document) result.get("hospital");
@@ -564,13 +600,13 @@ class HospitalAccountMongoIntegrationTest {
         Map<String, String> business = new HashMap<>(HospitalBusinessMatchTest.business());
         business.put("saeopjangNm", "새봄의원동부분원");
         when(comwel.lookup(NUMBER)).thenReturn(List.of(business));
-        mongo.updateFirst(Query.query(Criteria.where("_id").is("test-hospital")),
-                new Update().set("name", catalogName), "hospitals");
+        apiSources.get("test-hospital").put("name", catalogName);
 
         var result = accounts.lookup(Map.of("businessNumber", NUMBER));
         Document hospital = (Document) result.get("hospital");
         assertEquals("새봄의원 동부분원", hospital.getString("name"));
-        Document original = mongo.findById("test-hospital", Document.class, "hospitals");
+        Document original = apiSources.get("test-hospital");
+        assertEquals(0, mongo.getCollection("hospitals").countDocuments());
         assertEquals(catalogName, original.getString("name"));
     }
 
@@ -578,9 +614,9 @@ class HospitalAccountMongoIntegrationTest {
         String number = HospitalBusinessMatchTest.SEOUL_ST_MARY_NUMBER;
         var business = HospitalBusinessMatchTest.seoulStMaryBusiness();
         when(comwel.lookup(number)).thenReturn(List.of(business));
-        mongo.insert(HospitalBusinessMatchTest.seoulStMaryHospital(), "hospitals");
-        mongo.insert(HospitalBusinessMatchTest.seoulStMaryHospital().append("_id", "test-exact-name")
-                .append("name", business.get("saeopjangNm")), "hospitals");
+        addSource(HospitalBusinessMatchTest.seoulStMaryHospital());
+        addSource(HospitalBusinessMatchTest.seoulStMaryHospital().append("_id", "test-exact-name")
+                .append("name", business.get("saeopjangNm")));
 
         var lookup = accounts.lookup(Map.of("businessNumber", number));
         assertEquals(List.of("test-exact-name", "test-seoul-st-mary"), candidateIds(lookup));
@@ -598,13 +634,13 @@ class HospitalAccountMongoIntegrationTest {
         var signedIn = accounts.login(Map.of("businessNumber", NUMBER, "password", changedPassword));
         assertEquals(principal.getId(), auth.authenticate((String) signedIn.get("token")).getId());
         assertEquals(401, assertThrows(ApiException.class, () -> accounts.login(Map.of("businessNumber", NUMBER, "password", changedPassword.trim()))).getStatus());
-        mongo.updateFirst(Query.query(Criteria.where("_id").is("test-hospital")), new Update().set("status", "INACTIVE"), HospitalAccountService.REGISTRATIONS);
+        mongo.updateFirst(Query.query(Criteria.where("_id").is("test-hospital")), new Update().set("status", "INACTIVE"), "hospitals");
         assertThrows(JwtException.class, () -> auth.authenticate((String) updated.get("token")));
         assertEquals(401, assertThrows(ApiException.class, () -> accounts.login(Map.of("businessNumber", NUMBER, "password", changedPassword))).getStatus());
     }
 
     @Test void hospitalPhoneDoesNotTakeOverPersonalDuplicateChecksOrStartupMigration() {
-        mongo.updateFirst(Query.query(Criteria.where("_id").is("test-hospital")), new Update().set("tel", "0319030119"), "hospitals");
+        apiSources.get("test-hospital").put("tel", "0319030119");
         accounts.register(registration(accounts.lookup(Map.of("businessNumber", NUMBER))));
         auth.register(TestContactProofs.signup(mongo, Map.of("loginId", "hospital_" + NUMBER, "password", PASSWORD, "name", "개인", "email", "person@example.com", "phone", "0319030119")));
         new UserIndexes(mongo).run(new DefaultApplicationArguments(new String[0]));
@@ -619,9 +655,9 @@ class HospitalAccountMongoIntegrationTest {
         when(comwel.lookup(YONSEI_NUMBER)).thenReturn(List.of(business, business));
         Document hospital = new Document("_id", "severance").append("name", "연세대학교의과대학세브란스병원")
                 .append("address", "서울특별시 서대문구 연세로 50-1, (신촌동)").append("active", true).append("apiFields", new Document("postNo", "03722"));
-        mongo.insert(hospital, "hospitals");
-        mongo.insert(new Document(hospital).append("_id", "dental").append("name", "연세대학교치과대학치과병원"), "hospitals");
-        mongo.insert(new Document(hospital).append("_id", "neighbor").append("name", "다른대학교치과대학치과병원"), "hospitals");
+        addSource(hospital);
+        addSource(new Document(hospital).append("_id", "dental").append("name", "연세대학교치과대학치과병원"));
+        addSource(new Document(hospital).append("_id", "neighbor").append("name", "다른대학교치과대학치과병원"));
     }
 
     private UserPrincipal registerYonsei(String hospitalId, String password) {

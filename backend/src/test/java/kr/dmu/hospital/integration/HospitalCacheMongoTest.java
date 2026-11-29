@@ -75,12 +75,14 @@ class HospitalCacheMongoTest {
         Map<String, Object> result = service.search("우리", "수원 영통", "01");
         List<?> items = (List<?>) result.get("items");
         assertEquals("CACHE", result.get("source"));
-        assertTrue(result.get("message").toString().contains("지역별 일정에 따라 주 1회 갱신"));
+        assertTrue(result.get("message").toString().contains("가입 시 공공 API로 확인"));
         assertEquals(1, items.size());
         Map<?, ?> hospital = (Map<?, ?>) items.getFirst();
         assertEquals(id("match"), hospital.get("id"));
         assertEquals("1970-01-01T00:00:00Z", hospital.get("fetchedAt"));
         assertFalse(hospital.containsKey("apiFields"));
+        assertFalse(hospital.containsKey("userId"));
+        assertFalse(hospital.containsKey("businessNumber"));
         assertFalse(hospital.containsKey("externalId"));
         assertEquals(0, mongo.getCollection("hospitalDetails").countDocuments());
         verifyNoInteractions(hira);
@@ -298,6 +300,39 @@ class HospitalCacheMongoTest {
     }
 
     @Test
+    void detailResponseArrivingDuringMigrationCannotUpdateCacheOrEvidence() throws Exception {
+        String hospitalId = id("cutover");
+        insert(basic("cutover", "전환 대상 병원", "서울", "01"));
+        Document oldFact = fact(hospitalId, "SPECIAL", "기존 진료", new Date(0));
+        Document oldCache = basic("cutover", "전환 대상 병원", "서울", "01")
+                .append("detailFetchedAt", new Date(0)).append("evidence", List.of(oldFact));
+        mongo.insert(oldCache, "hospitalDetails");
+        mongo.insert(oldFact, "hospitalEvidence");
+        when(hira.detailsConfigured()).thenReturn(true);
+        CountDownLatch requested = new CountDownLatch(1);
+        CountDownLatch respond = new CountDownLatch(1);
+        when(hira.detail("getDgsbjtInfo2.8", "cutover")).thenAnswer(invocation -> {
+            requested.countDown();
+            assertTrue(respond.await(10, TimeUnit.SECONDS));
+            return List.of(Map.of("dgsbjtCd", "13", "dgsbjtCdNm", "이비인후과"));
+        });
+
+        try (var executor = Executors.newSingleThreadExecutor()) {
+            var failure = executor.submit(() -> assertThrows(ApiException.class, () -> service.detail(hospitalId)));
+            try {
+                assertTrue(requested.await(10, TimeUnit.SECONDS));
+                mongo.insert(new Document("_id", HospitalStorage.STATE_ID).append("phase", "MIGRATING"),
+                        HospitalStorage.STATE_COLLECTION);
+            } finally {
+                respond.countDown();
+            }
+            assertEquals(503, failure.get(15, TimeUnit.SECONDS).getStatus());
+        }
+        assertEquals(oldCache, cached("cutover"));
+        assertEquals(List.of(oldFact), mongo.findAll(Document.class, "hospitalEvidence"));
+    }
+
+    @Test
     void failedDetailKeepsCatalogBasicInformationAvailable() {
         insert(basic("failure", "기본 병원", "서울", "01"));
         when(hira.detailsConfigured()).thenReturn(true);
@@ -347,12 +382,12 @@ class HospitalCacheMongoTest {
     }
 
     @Test
-    void fullCatalogRemainsStoredButUnregisteredAndSuspendedHospitalsStayHidden() {
+    void unregisteredAndSuspendedHospitalsAreNeverVisible() {
         mongo.insert(basic("unregistered", "미등록 병원", "서울", "01"), HospitalCatalog.COLLECTION);
         insert(basic("registered", "등록 병원", "서울", "01"));
         insert(basic("suspended", "중지 병원", "서울", "01"));
         mongo.updateFirst(Query.query(Criteria.where("_id").is(id("suspended"))),
-                new Update().set("status", "INACTIVE"), RegisteredHospitals.COLLECTION);
+                new Update().set("status", "INACTIVE"), "hospitals");
         List<?> items = (List<?>) service.search("", "서울", "").get("items");
         assertEquals(1, items.size());
         assertEquals(id("registered"), ((Map<?, ?>) items.getFirst()).get("id"));
@@ -364,15 +399,17 @@ class HospitalCacheMongoTest {
     }
 
     @Test
-    void managedDepartmentSelectionOverridesCatalogWithoutChangingBasicData() {
+    void managedDepartmentChangesUpdateTheSameHospitalAndPreserveRawBasicData() {
         insert(basic("managed", "등록 병원", "서울", "01"));
         mongo.updateFirst(Query.query(Criteria.where("_id").is(id("managed"))), new Update()
-                .set("departmentCodes", List.of("05")).set("departments", List.of(new Document("code", "05").append("name", "정형외과"))), RegisteredHospitals.COLLECTION);
+                .set("departmentCodes", List.of("05")).set("departments", List.of(new Document("code", "05").append("name", "정형외과"))), "hospitals");
         assertTrue(((List<?>) service.search("", "", "01").get("items")).isEmpty());
         List<?> items = (List<?>) service.search("", "", "05").get("items");
         assertEquals(1, items.size());
         assertEquals("05", ((Map<?, ?>) items.getFirst()).get("departmentCode"));
-        assertEquals(List.of("01"), mongo.findById(id("managed"), Document.class, HospitalCatalog.COLLECTION).get("departmentCodes"));
+        Document updated = mongo.findById(id("managed"), Document.class, "hospitals");
+        assertEquals(List.of("05"), updated.get("departmentCodes"));
+        assertEquals("등록 병원", updated.get("apiFields", Document.class).getString("yadmNm"));
     }
 
     @Test
@@ -382,7 +419,7 @@ class HospitalCacheMongoTest {
         mongo.updateFirst(Query.query(Criteria.where("_id").is(id("dental"))), new Update()
                 .set("departmentCodes", List.of("55", "61"))
                 .set("departments", List.of(new Document("code", "55").append("name", "치과보존과"),
-                        new Document("code", "61").append("name", "통합치의학과"))), RegisteredHospitals.COLLECTION);
+                        new Document("code", "61").append("name", "통합치의학과"))), "hospitals");
         List<?> items = (List<?>) service.search("", "서울", "55").get("items");
         assertEquals(1, items.size());
         Map<?, ?> hospital = (Map<?, ?>) items.getFirst();
@@ -390,14 +427,13 @@ class HospitalCacheMongoTest {
         assertEquals("55", hospital.get("departmentCode"));
         assertEquals(2, ((List<?>) hospital.get("departments")).size());
         assertTrue(((List<?>) service.search("", "서울", "49").get("items")).isEmpty());
-        assertEquals(List.of(), mongo.findById(id("dental"), Document.class, HospitalCatalog.COLLECTION).get("departmentCodes"));
+        assertEquals(List.of("55", "61"), mongo.findById(id("dental"), Document.class, "hospitals").get("departmentCodes"));
         verifyNoInteractions(hira);
     }
 
     private void insert(Document row) {
-        mongo.insert(row, HospitalCatalog.COLLECTION);
-        mongo.insert(new Document("_id", row.getString("_id")).append("status", "ACTIVE")
-                .append("departmentCodes", row.get("departmentCodes")).append("departments", row.get("departments")), RegisteredHospitals.COLLECTION);
+        mongo.insert(row.append("storageVersion", 2).append("status", "ACTIVE")
+                .append("userId", "owner-" + row.getString("_id")), "hospitals");
     }
     private Document cached(String external) { return mongo.findById(id(external), Document.class, "hospitalDetails"); }
     private static String id(String external) { return UUID.nameUUIDFromBytes(("HIRA:" + external).getBytes(StandardCharsets.UTF_8)).toString(); }

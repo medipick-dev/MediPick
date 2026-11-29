@@ -10,9 +10,9 @@ import org.springframework.data.mongodb.core.MongoTemplate;
 import org.springframework.data.mongodb.core.query.Criteria;
 import org.springframework.data.mongodb.core.query.Query;
 
-/** The full HIRA catalogue is retained; only participating hospitals are exposed to patients. */
+/** Only registered hospitals are stored and exposed to patients. */
 public final class RegisteredHospitals {
-    public static final String COLLECTION = "hospitalRegistrations";
+    public static final String COLLECTION = "hospitals";
     private RegisteredHospitals() { }
 
     public static Map<String, Document> active(MongoTemplate mongo, String department) {
@@ -21,7 +21,7 @@ public final class RegisteredHospitals {
         Query query = Query.query(criteria);
         query.fields().include("_id").include("departments").include("departmentCodes");
         Map<String, Document> result = new LinkedHashMap<>();
-        for (Document registration : mongo.find(query, Document.class, COLLECTION)) {
+        for (Document registration : mongo.find(query, Document.class, HospitalStorage.collection(mongo))) {
             result.put(registration.getString("_id"), registration);
         }
         return result;
@@ -29,7 +29,7 @@ public final class RegisteredHospitals {
 
     public static Document require(MongoTemplate mongo, String hospitalId) {
         Document registration = mongo.findOne(Query.query(Criteria.where("_id").is(hospitalId)
-                .and("status").is("ACTIVE")), Document.class, COLLECTION);
+                .and("status").is("ACTIVE")), Document.class, HospitalStorage.collection(mongo));
         if (registration == null) throw new ApiException(404, "메디픽에 등록된 병원이 아닙니다.");
         return registration;
     }

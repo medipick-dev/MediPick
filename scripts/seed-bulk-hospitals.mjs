@@ -232,6 +232,7 @@ async function checkHospital(db, plan, hospital, session) {
 }
 
 export async function preflightBulkHospitals(db, planInput, { workers = 4 } = {}) {
+  await (await import('./hospital-storage-guard.mjs')).requireLegacyHospitalStorage(db);
   const plan = built(planInput);
   const hospitals = await mapWorkers(plan.hospitals, workers, async hospital => {
     try { return { hospitalId: hospital.hospitalId, status: await checkHospital(db, plan, hospital) }; }
@@ -297,6 +298,7 @@ export async function applyBulkHospitals(client, db, planInput, { passwordHashes
   const plan = built(planInput); requireCapability(capabilityReceipt, plan);
   if (!object(passwordHashes)) fail('password_hash_map_required');
   for (const hospital of plan.hospitals) if (!hospital.existingRegistration && !validHash(passwordHashes[hospital.hospitalId])) fail('bcrypt_hash_required_for_each_new_hospital');
+  await (await import('./hospital-storage-guard.mjs')).requireLegacyHospitalStorage(db);
   await requireIndexes(db);
   for (const name of [RECEIPTS, 'hospitalBusinessClaims']) {
     try { await db.createCollection(name); } catch (error) { if (error.code !== 48) throw error; }

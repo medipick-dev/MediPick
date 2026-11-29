@@ -61,8 +61,9 @@ class BookingMongoIntegrationTest {
                 .append("address", "테스트 주소").append("tel", "000-0000-0000")
                 .append("source", "SAMPLE").append("departmentCode", "01")
                 .append("departments", List.of(new Document("code", "01").append("name", "내과"))), "hospitalDetails");
-        mongo.insert(new Document("_id", "test-hospital").append("userId", "hospital-owner").append("businessNumber", "1234567890")
-                .append("status", "ACTIVE"), "hospitalRegistrations");
+        mongo.insert(catalogHospital("test-hospital").append("name", "시험용 가상 병원").append("address", "테스트 주소")
+                .append("userId", "hospital-owner").append("businessNumber", "1234567890")
+                .append("status", "ACTIVE"), "hospitals");
         mongo.insert(new Document("_id", "hospital-owner").append("role", "HOSPITAL").append("hospitalId", "test-hospital")
                 .append("authProvider", "LOCAL").append("name", "시험 병원"), "users");
         for (int i = 0; i < 3; i++) {
@@ -256,7 +257,8 @@ class BookingMongoIntegrationTest {
     void catalogOnlyHospitalCannotCreateVirtualDoctorsOrAcceptBookings() {
         mongo.insert(catalogHospital("catalog-only"), HospitalCatalog.COLLECTION);
         assertEquals(404, assertThrows(ApiException.class, () -> booking.doctors("catalog-only", "01")).getStatus());
-        mongo.insert(new Document("_id", "catalog-only").append("userId", "another-owner").append("status", "ACTIVE"), "hospitalRegistrations");
+        mongo.updateFirst(Query.query(Criteria.where("_id").is("catalog-only")),
+                new Update().set("userId", "another-owner").set("status", "ACTIVE"), "hospitals");
         assertTrue(booking.doctors("catalog-only", "01").isEmpty());
         assertEquals(0, mongo.getCollection("doctors").countDocuments(new Document("hospitalId", "catalog-only")));
         assertNull(mongo.findById("catalog-only", Document.class, "hospitalDetails"));
@@ -265,7 +267,8 @@ class BookingMongoIntegrationTest {
     @Test
     void reservationUsesCurrentCatalogBasicFactsInsteadOfOldDetailCache() {
         String slot = slot(0, 0);
-        mongo.insert(catalogHospital("test-hospital"), HospitalCatalog.COLLECTION);
+        mongo.updateFirst(Query.query(Criteria.where("_id").is("test-hospital")), new Update()
+                .set("name", "갱신된 병원").set("address", "서울 갱신 주소"), "hospitals");
         Document reservation = booking.create("user-a", "catalog-current", slot);
         assertEquals("갱신된 병원", reservation.getString("hospitalName"));
         Document saved = mongo.findById(reservation.getString("id"), Document.class, "reservations");
@@ -275,7 +278,6 @@ class BookingMongoIntegrationTest {
 
     @Test
     void retirementBlocksNewBookingButPreservesExistingHistoryAndCancellation() {
-        mongo.insert(catalogHospital("test-hospital"), HospitalCatalog.COLLECTION);
         String first = slot(0, 0);
         String next = slot(0, 1);
         Document reservation = booking.create("user-a", "before-retirement", first);
@@ -316,7 +318,6 @@ class BookingMongoIntegrationTest {
 
     @Test
     void hospitalCanManageRealDoctorsAndSchedulesWithoutGeneratingSamples() {
-        mongo.insert(catalogHospital("test-hospital"), HospitalCatalog.COLLECTION);
         authenticate("hospital-owner");
         Document doctor = booking.createDoctor("등록 의료진", "05", "관절 진료");
         String doctorId = doctor.getString("id");
@@ -335,7 +336,6 @@ class BookingMongoIntegrationTest {
 
     @Test
     void deletingDoctorHidesItClosesUnusedFutureSlotsAndPreservesReservationHistory() {
-        mongo.insert(catalogHospital("test-hospital"), HospitalCatalog.COLLECTION);
         authenticate("hospital-owner");
         String doctorId = booking.createDoctor("삭제할 의료진", "05", "관절 진료").getString("id");
         List<Document> slots = booking.createManagedSlots(doctorId, date, "13:00", "14:30", 30, 2);
@@ -360,7 +360,7 @@ class BookingMongoIntegrationTest {
         assertNotNull(deleted.getDate("deletedAt"));
         assertTrue(booking.managedDoctors().stream().noneMatch(d -> doctorId.equals(d.getString("id"))));
         assertTrue(booking.doctors("test-hospital", "05").isEmpty());
-        assertEquals(List.of("01"), mongo.findById("test-hospital", Document.class, "hospitalRegistrations").getList("departmentCodes", String.class));
+        assertEquals(List.of("01"), mongo.findById("test-hospital", Document.class, "hospitals").getList("departmentCodes", String.class));
         assertTrue(mongo.findById(canceledSlot, Document.class, "timeSlots").getBoolean("closed"));
         assertTrue(mongo.findById(unusedSlot, Document.class, "timeSlots").getBoolean("closed"));
         assertFalse(mongo.findById(pastSlot, Document.class, "timeSlots").getBoolean("closed"));
@@ -382,14 +382,14 @@ class BookingMongoIntegrationTest {
         String freeSlot = slot(0, 1);
         String reservationId = booking.create("user-a", "before-delete", occupiedSlot).getString("id");
         Document before = mongo.findById(doctorId, Document.class, "doctors");
-        Document registrationBefore = mongo.findById("test-hospital", Document.class, "hospitalRegistrations");
+        Document registrationBefore = mongo.findById("test-hospital", Document.class, "hospitals");
 
         ApiException error = assertThrows(ApiException.class, () -> booking.deleteDoctor(doctorId));
 
         assertEquals(409, error.getStatus());
         assertTrue(error.getMessage().contains("예약을 먼저 변경하거나 취소"));
         assertEquals(before, mongo.findById(doctorId, Document.class, "doctors"));
-        assertEquals(registrationBefore, mongo.findById("test-hospital", Document.class, "hospitalRegistrations"));
+        assertEquals(registrationBefore, mongo.findById("test-hospital", Document.class, "hospitals"));
         assertFalse(mongo.findById(freeSlot, Document.class, "timeSlots").getBoolean("closed"));
         assertEquals(1, count(occupiedSlot));
         assertEquals("RESERVED", mongo.findById(reservationId, Document.class, "reservations").getString("status"));
@@ -432,7 +432,7 @@ class BookingMongoIntegrationTest {
         authenticate("user-a");
         assertEquals(403, assertThrows(ApiException.class, () -> booking.deleteDoctor("doctor-0")).getStatus());
         authenticate("hospital-owner");
-        mongo.updateFirst(Query.query(Criteria.where("_id").is("test-hospital")), new Update().set("status", "DISABLED"), "hospitalRegistrations");
+        mongo.updateFirst(Query.query(Criteria.where("_id").is("test-hospital")), new Update().set("status", "DISABLED"), "hospitals");
         assertEquals(403, assertThrows(ApiException.class, () -> booking.deleteDoctor("doctor-0")).getStatus());
         assertTrue(mongo.findById("doctor-0", Document.class, "doctors").getBoolean("active"));
     }
@@ -569,7 +569,7 @@ class BookingMongoIntegrationTest {
         assertEquals(400, assertThrows(ApiException.class, () -> booking.completeManagedReservation(id, null)).getStatus());
         assertEquals("RESERVED", mongo.findById(id, Document.class, "reservations").getString("status"));
         booking.completeManagedReservation(id, "complete");
-        mongo.updateFirst(Query.query(Criteria.where("_id").is("test-hospital")), new Update().set("status", "DISABLED"), "hospitalRegistrations");
+        mongo.updateFirst(Query.query(Criteria.where("_id").is("test-hospital")), new Update().set("status", "DISABLED"), "hospitals");
         assertEquals(403, assertThrows(ApiException.class, () -> booking.completeManagedReservation(id, "complete")).getStatus());
         assertEquals(1, count(selectedSlot));
         assertEquals(1, mongo.getCollection("reservationEvents").countDocuments(new Document("action", "HOSPITAL_COMPLETE")));
@@ -930,7 +930,7 @@ class BookingMongoIntegrationTest {
         assertEquals("legacy-public", popular.getList("items", Document.class).getFirst().getString("id"));
         assertTrue(popular.getList("items", Document.class).getFirst().getBoolean("likedByMe"));
 
-        mongo.remove(Query.query(Criteria.where("_id").is(hospital)), "hospitalRegistrations");
+        mongo.remove(Query.query(Criteria.where("_id").is(hospital)), "hospitals");
         Document closed = booking.personalReviews("user-b", "LIKED", "LIKES", 0, 1).getList("items", Document.class).getFirst();
         assertFalse(closed.getBoolean("hospitalAvailable"));
         assertEquals("시험용 가상 병원", closed.getString("hospitalName"));
@@ -1026,7 +1026,7 @@ class BookingMongoIntegrationTest {
         authenticate("user-a");
         assertEquals(403, assertThrows(ApiException.class, () -> booking.managedDoctors()).getStatus());
         authenticate("hospital-owner");
-        mongo.updateFirst(Query.query(Criteria.where("_id").is("test-hospital")), new Update().set("status", "DISABLED"), "hospitalRegistrations");
+        mongo.updateFirst(Query.query(Criteria.where("_id").is("test-hospital")), new Update().set("status", "DISABLED"), "hospitals");
         assertEquals(403, assertThrows(ApiException.class, () -> booking.managedDoctors()).getStatus());
         assertEquals(403, assertThrows(ApiException.class, () -> booking.createDoctor("이름", "01", "")).getStatus());
     }
@@ -1064,8 +1064,7 @@ class BookingMongoIntegrationTest {
     }
 
     private void seedOtherHospital() {
-        mongo.insert(catalogHospital("other-hospital"), HospitalCatalog.COLLECTION);
-        mongo.insert(new Document("_id", "other-hospital").append("userId", "other-owner").append("status", "ACTIVE"), "hospitalRegistrations");
+        mongo.insert(catalogHospital("other-hospital").append("userId", "other-owner").append("status", "ACTIVE"), "hospitals");
         mongo.insert(new Document("_id", "other-doctor").append("hospitalId", "other-hospital").append("name", "다른 의료진")
                 .append("departmentCode", "01").append("departmentName", "내과").append("sampleCode", "managed-other")
                 .append("active", true).append("isVirtual", false), "doctors");
@@ -1077,7 +1076,7 @@ class BookingMongoIntegrationTest {
     }
 
     private Document catalogHospital(String id) {
-        return new Document("_id", id).append("provider", "HIRA").append("externalId", id)
+        return new Document("_id", id).append("storageVersion", 2).append("provider", "HIRA").append("externalId", id)
                 .append("name", "갱신된 병원").append("address", "서울 갱신 주소").append("tel", "02-123-4567")
                 .append("active", true).append("basicFetchedAt", new Date()).append("departmentCodes", List.of("01"))
                 .append("departments", List.of(new Document("code", "01").append("name", "내과")));

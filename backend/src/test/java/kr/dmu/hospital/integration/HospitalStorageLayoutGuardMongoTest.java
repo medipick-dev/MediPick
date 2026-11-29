@@ -7,7 +7,11 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.data.mongodb.core.MongoTemplate;
+import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.mock.web.MockHttpServletResponse;
 
 import java.util.Date;
 import java.util.List;
@@ -82,8 +86,9 @@ class HospitalStorageLayoutGuardMongoTest {
     }
 
     @Test
-    void renamedLayoutKeepsBasicDetailsAndTheirSharedIdUnchanged() {
-        Document basic = basic().append("active", false);
+    void unifiedHospitalAndDetailsCanKeepTheirSharedId() {
+        Document basic = basic().append("active", false).append("storageVersion", 2)
+                .append("userId", "owner").append("businessNumber", "1234567890").append("status", "INACTIVE");
         Document details = new Document("_id", "same-id").append("detailComplete", true)
                 .append("detailFetchedAt", new Date(1)).append("evidence", List.of());
         mongo.insert(basic, "hospitals");
@@ -92,6 +97,50 @@ class HospitalStorageLayoutGuardMongoTest {
         assertEquals(Set.of("hospitals", "hospitalDetails"), mongo.getCollectionNames());
         assertEquals(basic, mongo.findById("same-id", Document.class, "hospitals"));
         assertEquals(details, mongo.findById("same-id", Document.class, "hospitalDetails"));
+    }
+
+    @Test
+    void unconvertedRegistrationCollectionBlocksStartupEvenWithAnEmptyCatalog() {
+        mongo.createCollection("hospitalRegistrations");
+        assertThrows(IllegalStateException.class, this::validate);
+        assertEquals(Set.of("hospitalRegistrations"), mongo.getCollectionNames());
+    }
+
+    @ParameterizedTest
+    @CsvSource({"BRIDGE,hospitalRegistrations", "FINAL,hospitals"})
+    void missingCollectionSelectedByMarkerBlocksStartupWithoutCreatingIt(String phase, String collection) {
+        Document state = new Document("_id", HospitalStorage.STATE_ID).append("version", 2)
+                .append("phase", phase).append("collection", collection);
+        mongo.insert(state, HospitalStorage.STATE_COLLECTION);
+        assertThrows(IllegalStateException.class, this::validate);
+        assertEquals(Set.of(HospitalStorage.STATE_COLLECTION), mongo.getCollectionNames());
+        assertEquals(state, mongo.findById(HospitalStorage.STATE_ID, Document.class, HospitalStorage.STATE_COLLECTION));
+    }
+
+    @Test
+    void storageMarkerChoosesOnlyTheVerifiedCollectionAndStopsReadsDuringCutover() {
+        Document state = new Document("_id", HospitalStorage.STATE_ID).append("phase", "BRIDGE")
+                .append("collection", "hospitalRegistrations");
+        mongo.save(state, HospitalStorage.STATE_COLLECTION);
+        assertEquals("hospitalRegistrations", HospitalStorage.collection(mongo));
+        mongo.save(state.append("phase", "MIGRATING"), HospitalStorage.STATE_COLLECTION);
+        var blocked = assertThrows(kr.dmu.hospital.common.ApiException.class, () -> HospitalStorage.collection(mongo));
+        assertEquals(503, blocked.getStatus());
+        mongo.save(state.append("phase", "FINAL").append("collection", "hospitals"), HospitalStorage.STATE_COLLECTION);
+        assertEquals("hospitals", HospitalStorage.collection(mongo));
+    }
+
+    @Test
+    void migrationFilterPausesApiWithoutCallingHandlersOrChangingData() throws Exception {
+        Document state = new Document("_id", HospitalStorage.STATE_ID).append("phase", "MIGRATING");
+        mongo.save(state, HospitalStorage.STATE_COLLECTION);
+        var response = new MockHttpServletResponse();
+        new HospitalStorageFilter(mongo).doFilter(new MockHttpServletRequest("POST", "/api/auth/hospital/register"),
+                response, (request, ignored) -> fail("Handler ran during migration"));
+        assertEquals(503, response.getStatus());
+        assertEquals("30", response.getHeader("Retry-After"));
+        assertEquals(Set.of(HospitalStorage.STATE_COLLECTION), mongo.getCollectionNames());
+        assertEquals(state, mongo.findById(HospitalStorage.STATE_ID, Document.class, HospitalStorage.STATE_COLLECTION));
     }
 
     private Document basic() {

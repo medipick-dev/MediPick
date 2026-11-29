@@ -164,6 +164,7 @@ function snapshotIdentity(snapshot) {
     protected: snapshot.protected, absent: snapshot.absent, alreadyRemoved: snapshot.alreadyRemoved, totals: snapshot.totals };
 }
 export async function preflightHospitalPrune(db, planInput, { workers: concurrency = 4 } = {}) {
+  await (await import('./hospital-storage-guard.mjs')).requireLegacyHospitalStorage(db);
   const plan = trustedPlan(planInput), present = await presentHospitals(db, plan);
   const existing = plan.hospitals.filter(hospital => present.has(hospital.hospitalId)), groups = [];
   for (let index = 0; index < existing.length; index += 100) groups.push(existing.slice(index, index + 100));
@@ -222,6 +223,7 @@ export async function applyHospitalPrune(client, db, planInput, { confirmationTo
       || typeof confirmationToken !== 'string' || !/^[a-f0-9]{64}$/.test(confirmationToken)
       || confirmationToken !== preflightSnapshot.snapshotHash || confirmationToken !== hash(snapshotIdentity(preflightSnapshot))) fail('exact_preflight_confirmation_required');
   if (preflightSnapshot.protected.length) fail('protected_hospitals_must_be_retained');
+  await (await import('./hospital-storage-guard.mjs')).requireLegacyHospitalStorage(db);
   const current = await preflightHospitalPrune(db, plan, { workers: concurrency });
   if (current.snapshotHash !== confirmationToken) fail('preflight_snapshot_changed_no_deletions');
   const byId = new Map(plan.hospitals.map(hospital => [hospital.hospitalId, hospital]));

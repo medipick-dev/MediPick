@@ -1,5 +1,6 @@
 package kr.dmu.hospital.booking;
 
+import kr.dmu.hospital.integration.HospitalStorage;
 import com.mongodb.MongoException;
 import kr.dmu.hospital.common.ApiException;
 import kr.dmu.hospital.auth.CurrentUser;
@@ -361,7 +362,7 @@ public class BookingService {
 
     public Document managedHospital() {
         Document registration = requireHospitalManager(false);
-        Document hospital = requireDocument("hospitals", registration.getString("_id"), "병원 정보를 찾을 수 없습니다.");
+        Document hospital = requireDocument(HospitalStorage.collection(mongo), registration.getString("_id"), "병원 정보를 찾을 수 없습니다.");
         return HospitalAccountService.basicInformation(hospital)
                 .append("businessNumber", registration.getString("businessNumber"))
                 .append("departments", registration.getOrDefault("departments", List.of()))
@@ -568,8 +569,8 @@ public class BookingService {
         }
         Query query = Query.query(Criteria.where("_id").is(user.getHospitalId()).and("userId").is(user.getId()).and("status").is("ACTIVE"));
         Document registration = lock ? mongo.findAndModify(query, new Update().inc("managementVersion", 1),
-                FindAndModifyOptions.options().returnNew(true), Document.class, "hospitalRegistrations")
-                : mongo.findOne(query, Document.class, "hospitalRegistrations");
+                FindAndModifyOptions.options().returnNew(true), Document.class, HospitalStorage.collection(mongo))
+                : mongo.findOne(query, Document.class, HospitalStorage.collection(mongo));
         if (registration == null) throw new ApiException(403, "관리 권한이 있는 병원 정보를 찾을 수 없습니다.");
         return registration;
     }
@@ -589,7 +590,7 @@ public class BookingService {
 
     private Document requireRegisteredHospital(String id) {
         Document hospital = HospitalCatalog.require(mongo, id);
-        if (!mongo.exists(Query.query(Criteria.where("_id").is(id).and("status").is("ACTIVE")), "hospitalRegistrations")) {
+        if (!mongo.exists(Query.query(Criteria.where("_id").is(id).and("status").is("ACTIVE")), HospitalStorage.collection(mongo))) {
             throw new ApiException(404, "메디픽에 등록된 병원을 찾을 수 없습니다.");
         }
         return hospital;
@@ -597,7 +598,7 @@ public class BookingService {
 
     private void lockRegisteredHospital(String id) {
         if (mongo.updateFirst(Query.query(Criteria.where("_id").is(id).and("status").is("ACTIVE")),
-                new Update().inc("managementVersion", 1), HospitalAccountService.REGISTRATIONS).getMatchedCount() != 1) {
+                new Update().inc("managementVersion", 1), HospitalStorage.collection(mongo)).getMatchedCount() != 1) {
             throw new ApiException(404, "메디픽에 등록된 병원을 찾을 수 없습니다.");
         }
     }
@@ -653,7 +654,7 @@ public class BookingService {
         List<String> codes = new ArrayList<>(uniqueCodes);
         List<Document> departments = new ArrayList<>();
         for (String code : codes) departments.add(new Document("code", code).append("name", Departments.name(code)));
-        mongo.updateFirst(Query.query(Criteria.where("_id").is(hospitalId)), new Update().set("departments", departments).set("departmentCodes", codes), "hospitalRegistrations");
+        mongo.updateFirst(Query.query(Criteria.where("_id").is(hospitalId)), new Update().set("departments", departments).set("departmentCodes", codes), HospitalStorage.collection(mongo));
     }
 
     private Document mutate(String userId, String key, String body, Supplier<Document> operation) {

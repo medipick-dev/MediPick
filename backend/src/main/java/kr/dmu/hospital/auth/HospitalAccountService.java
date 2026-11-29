@@ -10,12 +10,12 @@ import java.util.Base64;
 import java.util.Comparator;
 import java.util.Date;
 import java.util.HashSet;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.function.Supplier;
 import kr.dmu.hospital.common.ApiException;
+import kr.dmu.hospital.integration.HospitalStorage;
 import org.bson.Document;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.data.mongodb.MongoTransactionManager;
@@ -29,7 +29,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 @Service
 public class HospitalAccountService {
-    public static final String REGISTRATIONS = "hospitalRegistrations";
+    public static final String REGISTRATIONS = "hospitals";
     public static final String VERIFICATIONS = "hospitalSignupVerifications";
     public static final String BUSINESS_CLAIMS = "hospitalBusinessClaims";
     private static final int TRANSACTION_RETRIES = 8;
@@ -37,43 +37,28 @@ public class HospitalAccountService {
     private final PasswordEncoder passwords;
     private final AuthService auth;
     private final ComwelClient comwel;
+    private final HospitalSignupCandidates signupCandidates;
     private final TransactionTemplate transaction;
     private final SecureRandom random = new SecureRandom();
 
     public HospitalAccountService(MongoTemplate mongo, PasswordEncoder passwords, AuthService auth,
-                                  ComwelClient comwel, MongoTransactionManager manager) {
+                                  ComwelClient comwel, HospitalSignupCandidates signupCandidates, MongoTransactionManager manager) {
         this.mongo = mongo; this.passwords = passwords; this.auth = auth; this.comwel = comwel;
+        this.signupCandidates = signupCandidates;
         transaction = new TransactionTemplate(manager); transaction.setTimeout(20);
     }
 
     public Map<String, Object> lookup(Map<String, Object> body) {
         String number = businessNumber(body);
         List<Map<String, String>> businesses = comwel.lookup(number);
-        Map<String, List<Map<String, String>>> businessesByPostcode = new LinkedHashMap<>();
-        for (Map<String, String> business : businesses) {
-            if (!number.equals(business.get("saeopjaDrno"))) continue;
-            String postcode = business.getOrDefault("post", "").trim();
-            if (postcode.isEmpty() || business.getOrDefault("saeopjangNm", "").isBlank()) continue;
-            businessesByPostcode.computeIfAbsent(postcode, key -> new ArrayList<>()).add(business);
-        }
-        List<Document> direct = new ArrayList<>();
-        List<Document> affiliated = new ArrayList<>();
-        for (var group : businessesByPostcode.entrySet()) {
-            for (Document candidate : activeHospitalsAtPostcode(group.getKey())) {
-                if (HospitalBusinessMatch.matches(group.getValue(), candidate, number)) direct.add(candidate);
-                else if (HospitalBusinessMatch.isChoiceCandidate(group.getValue(), candidate, number)) affiliated.add(candidate);
-            }
-        }
-        Map<String, Document> distinctCandidates = new LinkedHashMap<>();
-        for (Document hospital : direct.isEmpty() ? affiliated : direct) distinctCandidates.put(hospital.getString("_id"), hospital);
-        List<Document> candidates = new ArrayList<>(distinctCandidates.values());
+        List<Document> candidates = new ArrayList<>(signupCandidates.find(businesses, number));
         if (candidates.isEmpty()) throw new ApiException(404, "사업자 정보와 일치하는 병원을 찾지 못했어요. 사업자번호와 병원 등록 정보를 확인해 주세요.");
         List<String> matchedHospitalIds = candidates.stream().map(h -> h.getString("_id")).toList();
         boolean multipleHospitals = matchedHospitalIds.size() > 1;
         requireUnregistered(number, null, multipleHospitals);
         Date expiresAt = Date.from(Instant.now().plusSeconds(900));
         List<String> ids = candidates.stream().map(h -> h.getString("_id")).toList();
-        var registeredIds = new HashSet<>(mongo.findDistinct(Query.query(Criteria.where("_id").in(ids)), "_id", REGISTRATIONS, String.class));
+        var registeredIds = new HashSet<>(mongo.findDistinct(Query.query(Criteria.where("_id").in(ids)), "_id", HospitalStorage.collection(mongo), String.class));
         registeredIds.addAll(mongo.findDistinct(Query.query(Criteria.where("role").is("HOSPITAL").and("hospitalId").in(ids)), "hospitalId", "users", String.class));
         candidates.removeIf(h -> registeredIds.contains(h.getString("_id")));
         if (candidates.isEmpty()) throw alreadyRegistered();
@@ -85,7 +70,8 @@ public class HospitalAccountService {
         candidates.sort(Comparator.comparing((Document h) -> h.getString("name"))
                 .thenComparing(h -> h.getString("address")).thenComparing(h -> h.getString("_id")));
         List<Document> snapshots = candidates.stream().map(HospitalAccountService::catalogInformation).toList();
-        String token = storeProof(number, new Document("candidates", snapshots).append("matchedHospitalIds", matchedHospitalIds), expiresAt);
+        String token = storeProof(number, new Document("candidates", snapshots).append("candidateSources", candidates)
+                .append("matchedHospitalIds", matchedHospitalIds), expiresAt);
         return Map.of("businessNumber", number, "candidates", candidates.stream().map(HospitalAccountService::basicInformation).toList(),
                 "selectionToken", token);
     }
@@ -101,17 +87,18 @@ public class HospitalAccountService {
             Document selection = mongo.findAndRemove(offered, Document.class, VERIFICATIONS);
             if (selection == null) throw invalidSelection();
             requireUnregistered(number, hospitalId, allowsMultipleHospitals(selection, hospitalId));
-            Document hospital = mongo.findOne(Query.query(Criteria.where("_id").is(hospitalId).and("active").is(true)), Document.class, "hospitals");
-            if (hospital == null || !selection.getList("candidates", Document.class).contains(catalogInformation(hospital))) {
-                throw hospitalChanged();
-            }
+            List<Document> sources = selection.getList("candidateSources", Document.class);
+            Document hospital = sources == null ? null : sources.stream().filter(row -> hospitalId.equals(row.getString("_id"))).findFirst().orElse(null);
+            if (hospital == null || !Boolean.TRUE.equals(hospital.getBoolean("active"))
+                    || !selection.getList("candidates", Document.class).contains(catalogInformation(hospital))) throw invalidSelection();
             return verifiedHospital(number, hospital, matchedHospitalIds(selection), selection.getDate("expiresAt"));
         });
     }
 
     private Map<String, Object> verifiedHospital(String number, Document hospital, List<String> matchedHospitalIds, Date expiresAt) {
         String token = storeProof(number, new Document("hospitalId", hospital.getString("_id"))
-                .append("hospital", catalogInformation(hospital)).append("matchedHospitalIds", matchedHospitalIds), expiresAt);
+                .append("hospital", catalogInformation(hospital)).append("hospitalSource", hospital)
+                .append("matchedHospitalIds", matchedHospitalIds), expiresAt);
         return Map.of("businessNumber", number, "hospital", basicInformation(hospital), "verificationToken", token);
     }
 
@@ -122,12 +109,6 @@ public class HospitalAccountService {
         mongo.insert(details.append("_id", digest(token)).append("businessNumber", number)
                 .append("createdAt", new Date()).append("expiresAt", expiresAt), VERIFICATIONS);
         return token;
-    }
-
-    private List<Document> activeHospitalsAtPostcode(String postcode) {
-        Query query = Query.query(Criteria.where("apiFields.postNo").is(postcode).and("active").is(true));
-        query.fields().include("name", "address", "tel", "active", "apiFields.postNo");
-        return mongo.find(query, Document.class, "hospitals");
     }
 
     public Map<String, Object> register(Map<String, Object> body) {
@@ -147,10 +128,10 @@ public class HospitalAccountService {
                 // Snapshot reads alone would let two single-hospital proofs claim different hospitals concurrently.
                 mongo.upsert(Query.query(Criteria.where("_id").is(number)), new Update().inc("revision", 1L), BUSINESS_CLAIMS);
                 requireUnregistered(number, hospitalId, allowsMultipleHospitals(proof, hospitalId));
-                Document hospital = mongo.findOne(Query.query(Criteria.where("_id").is(hospitalId).and("active").is(true)), Document.class, "hospitals");
-                if (hospital == null || !catalogInformation(hospital).equals(proof.get("hospital", Document.class))) {
-                    throw hospitalChanged();
-                }
+                Document hospital = proof.get("hospitalSource", Document.class);
+                if (hospital == null || !hospitalId.equals(hospital.getString("_id"))
+                        || !Boolean.TRUE.equals(hospital.getBoolean("active"))
+                        || !catalogInformation(hospital).equals(proof.get("hospital", Document.class))) throw verificationExpired();
                 Document basic = basicInformation(hospital);
                 String userId = UUID.randomUUID().toString();
                 Date now = new Date();
@@ -158,8 +139,10 @@ public class HospitalAccountService {
                         .append("businessNumber", number).append("hospitalId", hospitalId).append("name", basic.getString("name"))
                         .append("phone", basic.getString("tel")).append("passwordHash", hash).append("role", "HOSPITAL")
                         .append("authProvider", "LOCAL").append("profileComplete", true).append("tokenVersion", 0).append("createdAt", now);
-                mongo.insert(new Document("_id", hospitalId).append("businessNumber", number).append("userId", userId)
-                        .append("status", "ACTIVE").append("basicInformation", basic).append("createdAt", now), REGISTRATIONS);
+                mongo.insert(new Document(hospital).append("businessNumber", number).append("userId", userId)
+                        .append("status", "ACTIVE").append("storageVersion", 2)
+                        .append("departments", List.of()).append("departmentCodes", List.of())
+                        .append("createdAt", now), HospitalStorage.collection(mongo));
                 mongo.insert(member, "users");
                 if (mongo.remove(Query.query(Criteria.where("_id").is(proof.getString("_id"))), VERIFICATIONS).getDeletedCount() != 1) throw verificationExpired();
                 return member;
@@ -191,10 +174,9 @@ public class HospitalAccountService {
         List<Document> candidates = new ArrayList<>();
         for (Document user : registeredAccounts(number)) {
             Document registration = mongo.findOne(Query.query(Criteria.where("_id").is(user.getString("hospitalId"))
-                    .and("userId").is(user.getString("_id")).and("businessNumber").is(number).and("status").is("ACTIVE")), Document.class, REGISTRATIONS);
+                    .and("userId").is(user.getString("_id")).and("businessNumber").is(number).and("status").is("ACTIVE")), Document.class, HospitalStorage.collection(mongo));
             if (registration == null) continue;
-            Document basic = registration.get("basicInformation", Document.class);
-            if (basic == null) continue;
+            Document basic = basicInformation(registration);
             Document candidate = new Document("id", user.getString("hospitalId"));
             for (String field : List.of("name", "address", "postalCode", "tel")) candidate.append(field, basic.getString(field) == null ? "" : basic.getString(field));
             candidates.add(candidate);
@@ -230,9 +212,9 @@ public class HospitalAccountService {
     }
 
     private void requireUnregistered(String number, String hospitalId, boolean multipleHospitals) {
-        boolean hospitalRegistered = hospitalId != null && (mongo.exists(Query.query(Criteria.where("_id").is(hospitalId)), REGISTRATIONS)
+        boolean hospitalRegistered = hospitalId != null && (mongo.exists(Query.query(Criteria.where("_id").is(hospitalId)), HospitalStorage.collection(mongo))
                 || mongo.exists(Query.query(Criteria.where("role").is("HOSPITAL").and("hospitalId").is(hospitalId)), "users"));
-        boolean businessRegistered = !multipleHospitals && (mongo.exists(Query.query(Criteria.where("businessNumber").is(number)), REGISTRATIONS)
+        boolean businessRegistered = !multipleHospitals && (mongo.exists(Query.query(Criteria.where("businessNumber").is(number)), HospitalStorage.collection(mongo))
                 || mongo.exists(Query.query(new Criteria().orOperator(Criteria.where("loginId").is("hospital:" + number),
                     Criteria.where("role").is("HOSPITAL").and("businessNumber").is(number))), "users"));
         if (hospitalRegistered || businessRegistered) {
@@ -255,7 +237,7 @@ public class HospitalAccountService {
         return catalogInformation(hospital).append("name", HospitalName.parse(hospital.getString("name")).facility());
     }
 
-    // The verification snapshot includes the original catalog name so a change of operator still invalidates it.
+    // Keep the original API name in the server-owned proof, including the verified operator.
     private static Document catalogInformation(Document hospital) {
         Document fields = hospital.get("apiFields", Document.class);
         return new Document("id", hospital.getString("_id")).append("name", hospital.getString("name"))
@@ -274,7 +256,6 @@ public class HospitalAccountService {
     private static String rawPassword(Map<String, Object> body) { return body != null && body.get("password") instanceof String value ? value : ""; }
     private static ApiException invalidLogin() { return new ApiException(401, "사업자등록번호 또는 비밀번호가 맞지 않습니다."); }
     private static ApiException alreadyRegistered() { return new ApiException(409, "이미 가입된 병원이에요. 병원 로그인으로 진행해 주세요."); }
-    private static ApiException hospitalChanged() { return new ApiException(409, "병원 기본정보가 변경됐어요. 사업자번호를 다시 조회해 주세요."); }
     private static ApiException invalidSelection() { return new ApiException(400, "조회한 병원 후보를 확인할 수 없어요. 사업자번호를 다시 조회해 주세요."); }
     private static ApiException verificationExpired() { return new ApiException(400, "사업자번호 조회가 만료됐어요. 다시 조회한 뒤 가입해 주세요."); }
     private static String digest(String token) {

@@ -58,9 +58,9 @@ class PlannedScheduleMongoIntegrationTest {
         for (String id : List.of("hospital-a", "hospital-b")) {
             mongo.insert(new Document("_id", id).append("provider", "HIRA").append("externalId", id)
                     .append("name", "Schedule test hospital").append("address", "Test address").append("tel", "0000000000")
-                    .append("active", true).append("departmentCodes", List.of("01"))
+                    .append("storageVersion", 2).append("active", true).append("departmentCodes", List.of("01"))
+                    .append("userId", "owner-" + id).append("status", "ACTIVE")
                     .append("departments", List.of(new Document("code", "01").append("name", "내과"))), "hospitals");
-            mongo.insert(new Document("_id", id).append("userId", "owner-" + id).append("status", "ACTIVE"), "hospitalRegistrations");
             mongo.insert(new Document("_id", "owner-" + id).append("role", "HOSPITAL").append("hospitalId", id)
                     .append("authProvider", "LOCAL").append("name", "Test owner"), "users");
         }
@@ -235,7 +235,7 @@ class PlannedScheduleMongoIntegrationTest {
         Document reserved = booking.create("patient-a", "active", alias);
         transaction.executeWithoutResult(status -> {
             assertEquals(1, booking.closeHospitalBookings("hospital-a", "admin"));
-            mongo.remove(Query.query(Criteria.where("_id").is("hospital-a")), "hospitalRegistrations");
+            mongo.remove(Query.query(Criteria.where("_id").is("hospital-a")), "hospitals");
         });
         assertEquals("CANCELED", mongo.findById(reserved.getString("id"), Document.class, "reservations").getString("status"));
         assertEquals(0, reserved(PlannedSchedules.canonicalId(alias)));

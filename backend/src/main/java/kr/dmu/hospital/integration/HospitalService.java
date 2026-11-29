@@ -59,13 +59,13 @@ public class HospitalService {
         filters.add(Criteria.where("active").is(true));
         Query selection = Query.query(new Criteria().andOperator(filters.toArray(Criteria[]::new)))
                 .with(Sort.by("name", "_id")).limit(30);
-        List<Document> rows = mongo.find(HospitalCatalog.publicFields(selection), Document.class, HospitalCatalog.COLLECTION);
+        List<Document> rows = mongo.find(HospitalCatalog.publicFields(selection), Document.class, HospitalStorage.collection(mongo));
         List<Map<String, Object>> items = new ArrayList<>();
         for (Document row : rows) items.add(publicHospital(RegisteredHospitals.withManagedDepartments(
                 HospitalCatalog.combine(row, null), registrations.get(row.getString("_id"))), "CACHE"));
         ReviewRatings.addHospitalRatings(mongo, items);
         return result(items, "CACHE", items.isEmpty() ? "등록된 병원 중 검색 결과를 찾지 못했어요. 지역이나 병원명을 바꿔 보세요."
-                : "메디픽 등록 병원입니다. 기본 정보는 지역별 일정에 따라 주 1회 갱신하며 진료과와 일정은 병원에서 관리합니다.");
+                : "메디픽 등록 병원입니다. 기본 정보는 가입 시 공공 API로 확인하며 진료과와 일정은 병원에서 관리합니다.");
     }
 
     private List<Criteria> searchFilters(String name, String region, boolean exactName) {
@@ -283,7 +283,10 @@ public class HospitalService {
     private <T> T writeTogether(Supplier<T> operation) {
         for (int attempt = 0; attempt < 8; attempt++) {
             try {
-                return transaction.execute(status -> operation.get());
+                return transaction.execute(status -> {
+                    HospitalStorage.collection(mongo);
+                    return operation.get();
+                });
             } catch (RuntimeException error) {
                 boolean retry = false;
                 for (Throwable cause = error; cause != null; cause = cause.getCause()) {

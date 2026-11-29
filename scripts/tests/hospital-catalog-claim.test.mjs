@@ -56,7 +56,7 @@ test('claim CLI requires exactly its four explicit flags and writes the claimed 
 
 test('a failed claim never authorizes API work and validation runs before database access',async()=>{
   let calls=0;
-  const db={collection(){calls++;return {insertOne(){throw new Error('database_unavailable');}};}};
+  const db={collection(){calls++;return {findOne(){throw new Error('database_unavailable');},insertOne(){throw new Error('database_unavailable');}};}};
   await assert.rejects(claimBatch(db,selection({mode:'retry'}),{now:monday}),/catalog_batch_wrong_day/);
   assert.equal(calls,0);
   await assert.rejects(claimBatch(db,selection(),{now:monday}),/database_unavailable/);

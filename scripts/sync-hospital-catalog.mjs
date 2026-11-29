@@ -3,6 +3,7 @@ import readline from 'node:readline';
 import crypto from 'node:crypto';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { requireLegacyHospitalStorage } from './hospital-storage-guard.mjs';
 
 export const DEPARTMENTS = Object.freeze({'01':'내과','02':'신경과','03':'정신건강의학과','04':'외과',
   '05':'정형외과','06':'신경외과','10':'산부인과','11':'소아청소년과','12':'안과','13':'이비인후과',
@@ -234,6 +235,7 @@ export async function applySnapshot(db,snapshot,{apply=false,now=new Date(),prog
     validateRegionalScopes(manifest,regions);
     for(const doc of documents.values())if(!selected.has(doc.apiFields?.sidoCd))throw new SyncError('invalid_hospital_region');
   }
+  await requireLegacyHospitalStorage(db);
   if(await db.listCollections({name:'hospitalBasicCatalog'},{nameOnly:true}).hasNext())throw new SyncError('hospital_collection_migration_required');
   const catalog=db.collection(COLLECTION),runs=db.collection('hospitalImportRuns');
   const runId=crypto.randomUUID(),owner=crypto.randomUUID(),lockId='hospital-basic-sync-lock';

@@ -1,5 +1,6 @@
 package kr.dmu.hospital.auth;
 
+import kr.dmu.hospital.integration.HospitalStorage;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.Date;
@@ -257,7 +258,7 @@ public class AuthService {
         String number = user.getString("businessNumber");
         return hospitalId != null && number != null && "LOCAL".equals(user.getString("authProvider"))
             && mongo.exists(Query.query(Criteria.where("_id").is(hospitalId).and("userId").is(user.getString("_id"))
-                .and("businessNumber").is(number).and("status").is("ACTIVE")), HospitalAccountService.REGISTRATIONS);
+                .and("businessNumber").is(number).and("status").is("ACTIVE")), HospitalStorage.collection(mongo));
     }
     private Map<String, Object> issue(Document user) { return issue(user, false); }
     private Map<String, Object> issue(Document user, boolean signupPending) {

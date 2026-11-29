@@ -1,5 +1,6 @@
 package kr.dmu.hospital.booking;
 
+import kr.dmu.hospital.integration.HospitalStorage;
 import kr.dmu.hospital.common.ApiException;
 import org.bson.Document;
 import org.springframework.data.mongodb.core.MongoTemplate;
@@ -180,8 +181,7 @@ final class VisitReviews {
             Document review = row.get("review", Document.class);
             hospitalIds.add(review.getString("hospitalId"));
         }
-        Map<String, Document> registrations = byId("hospitalRegistrations", hospitalIds, "status");
-        Map<String, Document> basics = byId("hospitals", hospitalIds, "active", "name");
+        Map<String, Document> basics = byId(HospitalStorage.collection(mongo), hospitalIds, "status", "active", "name");
         Set<String> missingBasics = new HashSet<>(hospitalIds);
         missingBasics.removeAll(basics.keySet());
         Map<String, Document> samples = missingBasics.isEmpty() ? Map.of() : byId("hospitalDetails", missingBasics, "source", "name");
@@ -191,7 +191,7 @@ final class VisitReviews {
             Document basic = basics.get(hospitalId);
             Document sample = samples.get(hospitalId);
             boolean inCatalog = basic != null ? !Boolean.FALSE.equals(basic.get("active")) : sample != null && "SAMPLE".equals(sample.get("source"));
-            row.put("hospitalAvailable", inCatalog && registrations.containsKey(hospitalId) && "ACTIVE".equals(registrations.get(hospitalId).get("status")));
+            row.put("hospitalAvailable", inCatalog && basic != null && "ACTIVE".equals(basic.get("status")));
             if (row.getString("hospitalName") == null) {
                 String name = review.getString("hospitalName");
                 Document visit = visits.get(reservationId(review));

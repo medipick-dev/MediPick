@@ -125,10 +125,8 @@ class HospitalRecommendationMongoTest {
             String type = code.equals("86") ? "한방병원" : "치과병원";
             Document hospital = hospital(code, "등록 " + type + code, "서울특별시 종로구 대학로 101", type, 37.58, 127.0)
                     .append("departmentCodes", List.of()).append("departments", List.of());
-            mongo.save(hospital, HospitalCatalog.COLLECTION);
-            mongo.save(new Document("_id", code).append("status", "ACTIVE")
-                    .append("departmentCodes", List.of(code))
-                    .append("departments", List.of(new Document("code", code).append("name", Departments.name(code)))), RegisteredHospitals.COLLECTION);
+            save(hospital.append("departmentCodes", List.of(code))
+                    .append("departments", List.of(new Document("code", code).append("name", Departments.name(code)))));
             List<?> items = (List<?>) service.recommend(code, Departments.name(code), "서울", "NEARBY", false, null, null).get("items");
             assertEquals(1, items.size(), code);
             assertEquals(code, ((Map<?, ?>) items.getFirst()).get("id"));
@@ -139,9 +137,8 @@ class HospitalRecommendationMongoTest {
     }
 
     private void save(Document hospital) {
-        mongo.save(hospital, HospitalCatalog.COLLECTION);
-        mongo.save(new Document("_id", hospital.getString("_id")).append("status", "ACTIVE")
-                .append("departmentCodes", hospital.get("departmentCodes")).append("departments", hospital.get("departments")), RegisteredHospitals.COLLECTION);
+        mongo.save(hospital.append("storageVersion", 2).append("status", "ACTIVE")
+                .append("userId", "owner-" + hospital.getString("_id")), "hospitals");
     }
     private Document hospital(String id, String name, String address, String type, double lat, double lon) {
         return new Document("_id", id).append("provider", "HIRA").append("active", true).append("externalId", "not-public-" + id)

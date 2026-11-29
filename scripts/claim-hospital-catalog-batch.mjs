@@ -3,6 +3,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import {pathToFileURL} from 'node:url';
 import {CATALOG_WEEKDAY_REGIONS,catalogWeekStartTimestamp,catalogWeekForTime,SyncError} from './sync-hospital-catalog.mjs';
+import {requireLegacyHospitalStorage} from './hospital-storage-guard.mjs';
 
 export function validateBatchSelection({weekStartKst,day,mode,githubRunId},now=new Date()) {
   catalogWeekStartTimestamp(weekStartKst);
@@ -17,6 +18,7 @@ export function validateBatchSelection({weekStartKst,day,mode,githubRunId},now=n
 
 export async function claimBatch(db,selection,{now=new Date()}={}) {
   const batch=validateBatchSelection(selection,now);
+  await requireLegacyHospitalStorage(db);
   try {
     await db.collection('hospitalImportRuns').insertOne({_id:batch.batchId,provider:'HIRA',kind:'BASIC_BATCH',status:'CLAIMED',
       weekStartKst:batch.weekStartKst,originalDay:batch.day,mode:batch.mode,claimedAt:now,

@@ -10,6 +10,7 @@ import com.mongodb.client.result.UpdateResult;
 import kr.dmu.hospital.auth.AuthService;
 import kr.dmu.hospital.auth.ComwelClient;
 import kr.dmu.hospital.auth.HospitalAccountService;
+import kr.dmu.hospital.auth.HospitalSignupCandidates;
 import kr.dmu.hospital.auth.UserIndexes;
 import kr.dmu.hospital.auth.UserPrincipal;
 import kr.dmu.hospital.booking.BookingIndexes;
@@ -101,8 +102,8 @@ class MemberMongoIntegrationTest {
                 .append("tokenVersion", 7).append("bookingVersion", 9)
                 .append("createdAt", Date.from(Instant.parse("2026-01-01T00:00:00Z"))), "users");
         mongo.insert(new Document("_id", "hospital").append("name", "시험 병원").append("address", "시험 주소")
-                .append("tel", "000-0000-0000").append("active", true).append("provider", "HIRA"), "hospitals");
-        mongo.insert(new Document("_id", "hospital").append("status", "ACTIVE").append("userId", "hospital-owner"), "hospitalRegistrations");
+                .append("tel", "000-0000-0000").append("active", true).append("provider", "HIRA")
+                .append("storageVersion", 2).append("status", "ACTIVE").append("userId", "hospital-owner"), "hospitals");
         mongo.insert(new Document("_id", "doctor").append("hospitalId", "hospital").append("departmentCode", "01")
                 .append("departmentName", "내과").append("name", "시험 의료진").append("isVirtual", false).append("active", true), "doctors");
         for (int i = 1; i <= 3; i++) {
@@ -490,7 +491,7 @@ class MemberMongoIntegrationTest {
         signIn(hospitalUser);
         mvc.perform(delete("/api/admin/members/" + hospitalUser)).andExpect(status().isForbidden());
         assertNotNull(mongo.findById(hospitalUser, Document.class, "users"));
-        assertNotNull(mongo.findById("hospital", Document.class, HospitalAccountService.REGISTRATIONS));
+        assertNotNull(mongo.findById("hospital", Document.class, "hospitals"));
     }
 
     @Test void hospitalWithdrawalRequiresItsCurrentPasswordWithoutChangingAnyData() throws Exception {
@@ -498,7 +499,7 @@ class MemberMongoIntegrationTest {
         String hospitalToken = (String) hospitalAccounts().login(Map.of("businessNumber", "6911702710", "password", PASSWORD)).get("token");
         String reservation = booking.create(userA, "hospital-password-check", "slot-1").getString("id");
         Document memberBefore = mongo.findById(hospitalUser, Document.class, "users");
-        Document registrationBefore = mongo.findById("hospital", Document.class, HospitalAccountService.REGISTRATIONS);
+        Document registrationBefore = mongo.findById("hospital", Document.class, "hospitals");
         signIn(hospitalUser);
         mvc.perform(delete("/api/members/me")).andExpect(status().isBadRequest());
         mvc.perform(delete("/api/members/me").contentType(MediaType.APPLICATION_JSON).content("{\"password\":123}"))
@@ -507,7 +508,7 @@ class MemberMongoIntegrationTest {
                 .andExpect(status().isForbidden()).andExpect(jsonPath("$.message").value("현재 비밀번호가 맞지 않습니다."));
         assertEquals(403, assertThrows(ApiException.class, () -> members.withdraw(hospitalUser, "x".repeat(73))).getStatus());
         assertEquals(memberBefore, mongo.findById(hospitalUser, Document.class, "users"));
-        assertEquals(registrationBefore, mongo.findById("hospital", Document.class, HospitalAccountService.REGISTRATIONS));
+        assertEquals(registrationBefore, mongo.findById("hospital", Document.class, "hospitals"));
         assertEquals("RESERVED", mongo.findById(reservation, Document.class, "reservations").getString("status"));
         assertEquals(1, count("slot-1"));
         assertTrue(mongo.findById("doctor", Document.class, "doctors").getBoolean("active"));
@@ -524,11 +525,11 @@ class MemberMongoIntegrationTest {
         mongo.updateFirst(Query.query(Criteria.where("_id").is(hospitalUser)), update, "users");
         assertEquals(403, assertThrows(ApiException.class, () -> members.withdraw(hospitalUser, PASSWORD)).getStatus());
         assertNotNull(mongo.findById(hospitalUser, Document.class, "users"));
-        assertNotNull(mongo.findById("hospital", Document.class, HospitalAccountService.REGISTRATIONS));
+        assertNotNull(mongo.findById("hospital", Document.class, "hospitals"));
     }
 
     @ParameterizedTest @ValueSource(booleans = {false, true})
-    void hospitalDeletionAndSelfWithdrawalCancelOnlyItsBookingsAndPreserveCatalogAndHistory(boolean withdrawal) throws Exception {
+    void hospitalDeletionAndSelfWithdrawalCancelOnlyItsBookingsAndPreserveHistory(boolean withdrawal) throws Exception {
         String hospitalUser = hospitalAccount();
         String hospitalToken = (String) hospitalAccounts().login(Map.of("businessNumber", "6911702710", "password", PASSWORD)).get("token");
         Document catalog = mongo.findById("hospital", Document.class, "hospitals");
@@ -537,8 +538,8 @@ class MemberMongoIntegrationTest {
         String canceled = booking.create(userA, "hospital-canceled", "slot-3").getString("id");
         booking.cancel(userA, canceled, "already-canceled");
         Document canceledBefore = mongo.findById(canceled, Document.class, "reservations");
-        mongo.insert(new Document("_id", "other-hospital").append("name", "다른 병원").append("active", true).append("provider", "HIRA"), "hospitals");
-        mongo.insert(new Document("_id", "other-hospital").append("status", "ACTIVE").append("userId", "other-owner"), HospitalAccountService.REGISTRATIONS);
+        mongo.insert(new Document("_id", "other-hospital").append("name", "다른 병원").append("active", true).append("provider", "HIRA")
+                .append("storageVersion", 2).append("status", "ACTIVE").append("userId", "other-owner"), "hospitals");
         mongo.insert(new Document("_id", "other-doctor").append("hospitalId", "other-hospital").append("departmentCode", "01")
                 .append("departmentName", "내과").append("name", "다른 의료진").append("isVirtual", false).append("active", true), "doctors");
         mongo.insert(new Document("_id", "other-slot").append("doctorId", "other-doctor")
@@ -554,8 +555,11 @@ class MemberMongoIntegrationTest {
                 .content(new Document("password", PASSWORD).append("userId", userB).toJson())).andExpect(status().isOk())
                 .andExpect(jsonPath("$.deletedUserId").value(hospitalUser)).andExpect(jsonPath("$.canceledReservations").value(2));
         assertNull(mongo.findById(hospitalUser, Document.class, "users"));
-        assertNull(mongo.findById("hospital", Document.class, HospitalAccountService.REGISTRATIONS));
-        assertEquals(catalog, mongo.findById("hospital", Document.class, "hospitals"));
+        assertNull(mongo.findById("hospital", Document.class, "hospitals"));
+        Document archived = mongo.findById("hospital", Document.class, "hospitalDetails");
+        assertEquals(catalog.getString("name"), archived.getString("name"));
+        assertEquals(catalog.getString("address"), archived.getString("address"));
+        assertNotNull(mongo.findById("other-hospital", Document.class, "hospitals"));
         assertFalse(mongo.findById("doctor", Document.class, "doctors").getBoolean("active"));
         for (int i = 1; i <= 3; i++) {
             assertEquals(0, count("slot-" + i));
@@ -592,7 +596,7 @@ class MemberMongoIntegrationTest {
         assertEquals(409, assertThrows(ApiException.class,
                 () -> deleteHospitalOrWithdraw(hospitalUser, withdrawal)).getStatus());
         assertNotNull(mongo.findById(hospitalUser, Document.class, "users"));
-        assertNotNull(mongo.findById("hospital", Document.class, HospitalAccountService.REGISTRATIONS));
+        assertNotNull(mongo.findById("hospital", Document.class, "hospitals"));
         assertTrue(mongo.findById("doctor", Document.class, "doctors").getBoolean("active"));
         assertFalse(mongo.findById("slot-1", Document.class, "timeSlots").getBoolean("closed"));
         assertEquals(1, count("slot-1"));
@@ -604,11 +608,11 @@ class MemberMongoIntegrationTest {
     @ParameterizedTest @ValueSource(booleans = {false, true})
     void hospitalRegistrationOwnershipMismatchPreventsDeletingAnyAccountOrSchedule(boolean withdrawal) {
         String hospitalUser = hospitalAccount();
-        mongo.updateFirst(Query.query(Criteria.where("_id").is("hospital")), new Update().set("userId", "other-owner"), HospitalAccountService.REGISTRATIONS);
+        mongo.updateFirst(Query.query(Criteria.where("_id").is("hospital")), new Update().set("userId", "other-owner"), "hospitals");
         assertEquals(409, assertThrows(ApiException.class,
                 () -> deleteHospitalOrWithdraw(hospitalUser, withdrawal)).getStatus());
         assertNotNull(mongo.findById(hospitalUser, Document.class, "users"));
-        assertEquals("other-owner", mongo.findById("hospital", Document.class, HospitalAccountService.REGISTRATIONS).getString("userId"));
+        assertEquals("other-owner", mongo.findById("hospital", Document.class, "hospitals").getString("userId"));
         assertTrue(mongo.findById("doctor", Document.class, "doctors").getBoolean("active"));
     }
 
@@ -848,7 +852,7 @@ class MemberMongoIntegrationTest {
                 try {
                     return super.updateFirst(query, update, collection);
                 } catch (RuntimeException error) {
-                    if (HospitalAccountService.REGISTRATIONS.equals(collection)) waitForClosure.accept(error);
+                    if ("hospitals".equals(collection)) waitForClosure.accept(error);
                     throw error;
                 }
             }
@@ -909,12 +913,12 @@ class MemberMongoIntegrationTest {
                 .append("name", "시험 병원").append("role", "HOSPITAL").append("authProvider", "LOCAL")
                 .append("hospitalId", "hospital").append("businessNumber", "6911702710").append("profileComplete", true)
                 .append("passwordHash", new BCryptPasswordEncoder().encode(PASSWORD)).append("createdAt", new Date()), "users");
-        mongo.updateFirst(Query.query(Criteria.where("_id").is("hospital")), new Update().set("businessNumber", "6911702710"), HospitalAccountService.REGISTRATIONS);
+        mongo.updateFirst(Query.query(Criteria.where("_id").is("hospital")), new Update().set("businessNumber", "6911702710"), "hospitals");
         return "hospital-owner";
     }
 
     private HospitalAccountService hospitalAccounts() {
-        return new HospitalAccountService(mongo, new BCryptPasswordEncoder(), auth, new ComwelClient(""), transactionManager);
+        return new HospitalAccountService(mongo, new BCryptPasswordEncoder(), auth, new ComwelClient(""), org.mockito.Mockito.mock(HospitalSignupCandidates.class), transactionManager);
     }
 
     private Document deleteHospitalOrWithdraw(String userId, boolean withdrawal) {

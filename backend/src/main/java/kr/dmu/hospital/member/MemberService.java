@@ -1,5 +1,8 @@
 package kr.dmu.hospital.member;
 
+import kr.dmu.hospital.integration.HospitalStorage;
+import kr.dmu.hospital.integration.HospitalCatalog;
+
 import com.mongodb.MongoException;
 import kr.dmu.hospital.booking.BookingService;
 import kr.dmu.hospital.auth.ContactVerificationService;
@@ -227,11 +230,13 @@ public class MemberService {
         if (businessNumber != null) {
             mongo.upsert(Query.query(Criteria.where("_id").is(businessNumber)), new Update().inc("revision", 1L), HospitalAccountService.BUSINESS_CLAIMS);
         }
-        if (hospitalId == null || businessNumber == null
-                || mongo.remove(Query.query(Criteria.where("_id").is(hospitalId).and("userId").is(user.getString("_id"))
-                        .and("businessNumber").is(businessNumber)), HospitalAccountService.REGISTRATIONS).getDeletedCount() != 1) {
+        Document removed = hospitalId == null || businessNumber == null ? null
+                : mongo.findAndRemove(Query.query(Criteria.where("_id").is(hospitalId).and("userId").is(user.getString("_id"))
+                        .and("businessNumber").is(businessNumber)), Document.class, HospitalStorage.collection(mongo));
+        if (removed == null) {
             throw new ApiException(409, "병원 가입 정보를 확인하지 못해 삭제를 취소했습니다. 다시 확인해 주세요.");
         }
+        HospitalCatalog.archiveForHistory(mongo, removed);
         int canceled = booking.closeHospitalBookings(hospitalId, adminId);
         mongo.remove(Query.query(new Criteria().orOperator(Criteria.where("hospitalId").is(hospitalId),
                 Criteria.where("candidates.id").is(hospitalId),
