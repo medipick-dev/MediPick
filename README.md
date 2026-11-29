@@ -104,14 +104,69 @@ CORS 필터를 가장 먼저 실행하여 허용한 화면 출처와 HTTP 메서
 
 **화면 주소와 API 요청은 서로 다른 단계입니다.** `/search`를 직접 열면 Vercel이 정적 SPA를 제공하고 React가 병원 찾기 화면을 구성합니다. 그 화면에서 검색할 때 보내는 `/api/hospitals` 요청이 WAS인 내장 Tomcat으로 전달되어 필터와 `DispatcherServlet`을 거칩니다. `DispatcherServlet`은 URL·HTTP 메서드에 맞는 컨트롤러를 찾고 `HandlerAdapter`가 호출을 진행합니다. 다음 표는 실제 화면 동작과 구현 코드의 연결입니다.
 
-| 화면·사용자 동작 | HTTP API 요청 | 컨트롤러 → 서비스 | JSON 응답을 표시하는 React 화면 |
-| --- | --- | --- | --- |
-| 병원 찾기에서 이름·지역·진료과 검색 | `GET /api/hospitals?query=...&region=...&department=...` | [HospitalController.search](backend/src/main/java/kr/dmu/hospital/integration/HospitalController.java) → [HospitalService.search](backend/src/main/java/kr/dmu/hospital/integration/HospitalService.java) | [App.tsx의 SearchPage](frontend/src/App.tsx): 병원 목록·평균 별점 표시 |
-| 개인 로그인에서 아이디·비밀번호 제출 | `POST /api/auth/login` | [AuthController.login](backend/src/main/java/kr/dmu/hospital/auth/AuthController.java) → [AuthService.login](backend/src/main/java/kr/dmu/hospital/auth/AuthService.java) | [App.tsx의 AuthDialog](frontend/src/App.tsx): 로그인 상태 반영 또는 오류 안내 |
-| 병원 로그인에서 사업자번호 조회 후 병원 선택·비밀번호 제출 | `POST /api/auth/hospital/login/hospitals` → `POST /api/auth/hospital/login` | [HospitalAccountController.loginHospitals / login](backend/src/main/java/kr/dmu/hospital/auth/HospitalAccountController.java) → [HospitalAccountService의 같은 이름 메서드](backend/src/main/java/kr/dmu/hospital/auth/HospitalAccountService.java) | [HospitalAuthForm.tsx](frontend/src/HospitalAuthForm.tsx): 가입 병원 선택·로그인 결과 표시 |
-| 병원 상세에서 의료진·시간을 선택하고 예약 확정 | `POST /api/reservations`, 본문 `slotId`와 헤더 `Idempotency-Key` 전달 | [BookingController.create](backend/src/main/java/kr/dmu/hospital/booking/BookingController.java) → [BookingService.create](backend/src/main/java/kr/dmu/hospital/booking/BookingService.java) | [App.tsx의 BookingPage](frontend/src/App.tsx): 예약 성공 후 내 예약으로 이동, 실패 시 시간 목록 갱신 |
-| 우리 병원 관리에서 진료 완료 확인 | `POST /api/hospital/manage/reservations/{id}/complete` | [HospitalManagementController.completeReservation](backend/src/main/java/kr/dmu/hospital/booking/HospitalManagementController.java) → [BookingService.completeManagedReservation](backend/src/main/java/kr/dmu/hospital/booking/BookingService.java) | [HospitalManagement.tsx](frontend/src/HospitalManagement.tsx): 예약 상태·목록 갱신 및 완료 안내 |
-| 개인 완료 내역에서 병원·의료진 리뷰 저장 | `POST /api/reservations/{id}/review`, 본문 `target`, `rating`, `comment` 전달 | [BookingController.submitReview](backend/src/main/java/kr/dmu/hospital/booking/BookingController.java) → [BookingService.submitReview](backend/src/main/java/kr/dmu/hospital/booking/BookingService.java) | [HospitalReviews.tsx의 ReviewEditor](frontend/src/HospitalReviews.tsx): 작성 완료 상태 반영·리뷰 조회 캐시 갱신 |
+#### 병원 검색
+
+| 단계 | 연결 코드·역할 |
+| --- | --- |
+| 화면 동작 | 병원 찾기에서 이름·지역·진료과 검색 |
+| API | `GET /api/hospitals` |
+| 검색 조건 | 쿼리 파라미터 `query`, `region`, `department` 전달 |
+| 컨트롤러 | [HospitalController](backend/src/main/java/kr/dmu/hospital/integration/HospitalController.java)<br>`search()` |
+| 서비스 | [HospitalService](backend/src/main/java/kr/dmu/hospital/integration/HospitalService.java)<br>`search()` |
+| React 화면 | [App.tsx의 SearchPage](frontend/src/App.tsx)<br>병원 목록·평균 별점 표시 |
+
+#### 개인 로그인
+
+| 단계 | 연결 코드·역할 |
+| --- | --- |
+| 화면 동작 | 개인 로그인에서 아이디·비밀번호 제출 |
+| API | `POST /api/auth/login` |
+| 컨트롤러 | [AuthController](backend/src/main/java/kr/dmu/hospital/auth/AuthController.java)<br>`login()` |
+| 서비스 | [AuthService](backend/src/main/java/kr/dmu/hospital/auth/AuthService.java)<br>`login()` |
+| React 화면 | [App.tsx의 AuthDialog](frontend/src/App.tsx)<br>로그인 상태 반영 또는 오류 안내 |
+
+#### 병원 로그인
+
+| 단계 | 연결 코드·역할 |
+| --- | --- |
+| 화면 동작 | 사업자번호 조회 후 병원 선택·비밀번호 제출 |
+| 조회 API | `POST /api/auth/hospital/login/hospitals` |
+| 로그인 API | `POST /api/auth/hospital/login` |
+| 컨트롤러 | [HospitalAccountController](backend/src/main/java/kr/dmu/hospital/auth/HospitalAccountController.java)<br>각 요청에 대응하는 `loginHospitals()`, `login()` |
+| 서비스 | [HospitalAccountService](backend/src/main/java/kr/dmu/hospital/auth/HospitalAccountService.java)<br>각 요청에 대응하는 `loginHospitals()`, `login()` |
+| React 화면 | [HospitalAuthForm.tsx](frontend/src/HospitalAuthForm.tsx)<br>가입 병원 선택·로그인 결과 표시 |
+
+#### 예약 확정
+
+| 단계 | 연결 코드·역할 |
+| --- | --- |
+| 화면 동작 | 병원 상세에서 의료진·시간을 선택하고 예약 확정 |
+| API | `POST /api/reservations` |
+| 요청 데이터 | 본문 `slotId`와 헤더 `Idempotency-Key` 전달 |
+| 컨트롤러 | [BookingController](backend/src/main/java/kr/dmu/hospital/booking/BookingController.java)<br>`create()` |
+| 서비스 | [BookingService](backend/src/main/java/kr/dmu/hospital/booking/BookingService.java)<br>`create()` |
+| React 화면 | [App.tsx의 BookingPage](frontend/src/App.tsx)<br>예약 성공 후 내 예약으로 이동, 실패 시 시간 목록 갱신 |
+
+#### 진료 완료
+
+| 단계 | 연결 코드·역할 |
+| --- | --- |
+| 화면 동작 | 우리 병원 관리에서 진료 완료 확인 |
+| API | `POST /api/hospital/manage/reservations/{id}/complete` |
+| 컨트롤러 | [HospitalManagementController](backend/src/main/java/kr/dmu/hospital/booking/HospitalManagementController.java)<br>`completeReservation()` |
+| 서비스 | [BookingService](backend/src/main/java/kr/dmu/hospital/booking/BookingService.java)<br>`completeManagedReservation()` |
+| React 화면 | [HospitalManagement.tsx](frontend/src/HospitalManagement.tsx)<br>예약 상태·목록 갱신 및 완료 안내 |
+
+#### 리뷰 작성
+
+| 단계 | 연결 코드·역할 |
+| --- | --- |
+| 화면 동작 | 개인 완료 내역에서 병원·의료진 리뷰 저장 |
+| API | `POST /api/reservations/{id}/review` |
+| 요청 데이터 | 본문 `target`, `rating`, `comment` 전달 |
+| 컨트롤러 | [BookingController](backend/src/main/java/kr/dmu/hospital/booking/BookingController.java)<br>`submitReview()` |
+| 서비스 | [BookingService](backend/src/main/java/kr/dmu/hospital/booking/BookingService.java)<br>`submitReview()` |
+| React 화면 | [HospitalReviews.tsx의 ReviewEditor](frontend/src/HospitalReviews.tsx)<br>작성 완료 상태 반영·리뷰 조회 캐시 갱신 |
 
 표의 API가 컨트롤러 메서드까지 도달하면 [ControllerLoggingAspect](backend/src/main/java/kr/dmu/hospital/common/ControllerLoggingAspect.java)가 공통으로 실행됩니다. 예를 들어 검색은 `HospitalController.search`, 예약은 `BookingController.create`의 실행 결과와 시간을 기록합니다. Tomcat·`DispatcherServlet`·`HandlerAdapter`는 Spring Boot가 제공하는 공통 처리 부분이고, 기능별 업무 규칙은 표에 연결한 컨트롤러와 서비스에 있습니다. AOP는 그 컨트롤러 메서드 호출을 감싸며 화면이나 별도 URL을 만드는 기능이 아닙니다.
 
