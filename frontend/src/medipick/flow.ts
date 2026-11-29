@@ -1,6 +1,10 @@
 import type {Hospital} from '../api';
 
-export const HOME_HOSPITAL_FILTERS = {query:'',region:'',department:''};
+export const HOME_HOSPITAL_FILTERS = {query:'서울대학교병원',region:'서울특별시',department:'05',exactName:'true'};
+
+export function homeHospitalCandidates(items:Hospital[]):Hospital[] {
+  return items.filter(hospital => hospital.name === HOME_HOSPITAL_FILTERS.query && hospital.source !== 'SAMPLE');
+}
 
 export type BookingDraft = {doctorId:string;date:string;slotId?:string};
 export type HomeRecommendation = {hospital:Hospital;department?:string};

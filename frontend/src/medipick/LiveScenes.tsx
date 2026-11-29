@@ -7,7 +7,7 @@ import type {Doctor, Hospital, HospitalResult, Slot} from '../api'
 import {CHAT_MESSAGE_LIMIT, safeRecommendationSources, straightLineDistance} from '../chatPresentation'
 import HospitalLocation from '../HospitalLocation'
 import {DoctorPortrait} from './FilmVisual'
-import {HOME_HOSPITAL_FILTERS, type HomeProps} from './flow'
+import {HOME_HOSPITAL_FILTERS, homeHospitalCandidates, type HomeProps} from './flow'
 import './live-scenes.css'
 
 type LiveProps = Pick<HomeProps,'onBooking'|'onAccount'|'recommendation'> & {phase:number;goToChapter:(phase:number)=>void}
@@ -114,7 +114,7 @@ export default function LiveScenes({phase,goToChapter,onBooking,onAccount,recomm
     staleTime:120_000
   })
   const results = list.data?.items||[]
-  const items = consultation ? [consultation.hospital] : browseFilters ? results : results.filter(h=>h.source!=='SAMPLE')
+  const items = consultation ? [consultation.hospital] : browseFilters ? results : homeHospitalCandidates(results)
   const hospital = items.find(h=>h.id===hospitalId)||items[0]
   const department = (consultation ? consultation.department : filters.department)||hospital?.departmentCode||hospital?.departments?.[0]?.code||''
   const departmentLabel = hospital?.departments?.find(d=>d.code===department)?.name || DEPARTMENTS.find(d=>d.code===department)?.name || hospital?.departmentName

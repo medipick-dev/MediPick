@@ -62,7 +62,7 @@
 | 가입할 병원 선택 | `{businessNumber,selectionToken,hospitalId}` | 서버가 보관한 후보와 원본에서 병원을 확인하고 중복 등록을 검사한 뒤 `{businessNumber,hospital,verificationToken}` 반환. 선택 토큰은 일회용이며 가입 확인의 만료 시각은 최초 조회로부터 15분 |
 | 병원 가입 | `{businessNumber,password,verificationToken}` | `{token,user}`. 조회 확인은 15분간 유효하고 한 번 사용. 서버가 보관한 원본을 사용하고 허용 병원 범위·중복 등록을 확인한 뒤 `users`와 `hospitals`에 함께 저장 |
 | 로그인할 등록 병원 조회 | `{businessNumber}` | `{businessNumber,candidates}`. 해당 사업자번호의 계정과 연결된 활성 등록 병원만 반환. 각 후보는 `id,name,address,postalCode,tel`. 없으면 404 |
-| 병원 로그인 | `{businessNumber,hospitalId,password}` | `{token,user}`. 선택한 병원 계정의 비밀번호와 활성 등록을 확인. User에 `role:HOSPITAL,hospitalId,businessNumber` 포함. 기존 요청의 `hospitalId` 생략은 활성 계정이 한 개일 때만 허용하며 여러 개면 400 |
+| 병원 로그인 | `{businessNumber,hospitalId,password}` | `{token,user}`. 선택한 병원 계정의 비밀번호와 활성 등록을 확인. 유효한 병원 계정에서 비밀번호만 틀린 경우 401과 `비밀번호가 일치하지 않아요.`를 반환. 계정이 없거나 활성 등록·소유 연결이 유효하지 않으면 기존 일반 로그인 오류를 유지. User에 `role:HOSPITAL,hospitalId,businessNumber` 포함. 기존 요청의 `hospitalId` 생략은 활성 계정이 한 개일 때만 허용하며 여러 개면 400 |
 | 의료진 등록 | `{name,departmentCode,specialty?}` | Doctor 응답. 신규 `active:true,isVirtual:false` |
 | 의료진 수정 | `{name,departmentCode,specialty?,active}` | 자기 병원 의료진만 수정. 예정된 예약이 있으면 진료과 변경 거절 |
 | 의료진 삭제 | DELETE `/api/hospital/manage/doctors/{id}`, 본문 없음 | `{id,deleted:true}`. 자기 병원만 가능. 예정된 `RESERVED` 예약이 있으면 409. 반복 삭제는 같은 성공 응답 |

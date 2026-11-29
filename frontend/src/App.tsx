@@ -7,7 +7,7 @@ import { api, ApiError, clearToken, dateLabel, DEPARTMENTS, departmentName, fetc
 import MedipickHome from './medipick/MedipickHome';
 import {DoctorPortrait} from './medipick/FilmVisual';
 import type {BookingDraft, HomeRecommendation} from './medipick/flow';
-import {HOME_HOSPITAL_FILTERS} from './medipick/flow';
+import {HOME_HOSPITAL_FILTERS, homeHospitalCandidates} from './medipick/flow';
 import HospitalDetailLayout from './HospitalDetailLayout';
 import MyReviewsPage, {MyReviewLinks} from './MyReviewsPage';
 import ReviewRatingSummary from './ReviewRatingSummary';
@@ -31,6 +31,7 @@ import {formatPhone} from './phoneFormatting';
 import { loginMethod, SocialLoginButtons, SocialLoginCallback, socialErrorMessage } from './SocialLogin';
 import SocialProfile, { needsSocialProfile } from './SocialProfile';
 import type { AuthProvider, AuthResult, ChatLocation, ChatRequest, ChatResult, DeleteMemberResult, Doctor, Hospital, HospitalResult, Member, MemberPage, Message, Meta, Reservation, Slot, User } from './api';
+import {hospitalDetailRoute, isAuthReturnRoute, isHospitalDetailPath, isSearchRoute, parseHospitalDetailRoute, readLastSearchRoute, readSearchFilters, readSearchScroll, rememberSearchRoute, saveSearchScroll, searchRoute} from './hospitalNavigation';
 
 function clearMemberQueries(client: QueryClient) {
   for (const key of ['reservations', 'admin-members', 'hospital-manage', 'my-reviews', 'hospital-reviews']) {
@@ -45,28 +46,59 @@ function currentRoute(){
   if(window.location.pathname==='/login')return '/login';
   return '/';
 }
-function go(path:string){
+function go(path:string,state?:{medipickSearchReturn:string}){
   if(currentRoute()===path&&window.location.pathname==='/'&&!window.location.search){window.scrollTo({top:0,behavior:'instant'});return;}
   if(window.location.pathname!=='/'||window.location.search){
-    window.history.replaceState(null,'',`/#${path}`);
+    window.history.replaceState(state??null,'',`/#${path}`);
+    window.dispatchEvent(new HashChangeEvent('hashchange'));
+  }else if(state){
+    window.history.pushState(state,'',`/#${path}`);
     window.dispatchEvent(new HashChangeEvent('hashchange'));
   }else window.location.hash=path;
 }
-function useRoute(){const [route,setRoute]=useState(currentRoute);useEffect(()=>{const changed=()=>setRoute(currentRoute());window.addEventListener('hashchange',changed);return()=>window.removeEventListener('hashchange',changed);},[]);return route;}
+function replaceRoute(path:string){
+  window.history.replaceState(window.history.state,'',`/#${path}`);
+  window.dispatchEvent(new HashChangeEvent('hashchange'));
+}
+function navigationStorage(){
+  try{return window.sessionStorage;}
+  catch{return {getItem:(_key:string)=>null,setItem:(_key:string,_value:string)=>{}};}
+}
+function searchReturnRoute(){
+  const route=window.history.state?.medipickSearchReturn;
+  return typeof route==='string'&&isSearchRoute(route)?route:readLastSearchRoute(navigationStorage());
+}
+function useRoute(){
+  const [route,setRoute]=useState(currentRoute);
+  useEffect(()=>{
+    const changed=()=>setRoute(currentRoute());
+    const previousRestoration=window.history.scrollRestoration;
+    window.history.scrollRestoration='manual';
+    window.addEventListener('hashchange',changed);
+    window.addEventListener('popstate',changed);
+    return()=>{
+      window.history.scrollRestoration=previousRestoration;
+      window.removeEventListener('hashchange',changed);
+      window.removeEventListener('popstate',changed);
+    };
+  },[]);
+  return route;
+}
 type BookingSelection={hospital:Hospital;department:string;reservation?:Reservation;draft?:BookingDraft};
 const SOCIAL_RETURN='hospital-social-return';
-const AUTH_RETURN_ROUTES=['/booking','/reservations','/admin','/admin/members','/mypage','/mypage/reviews','/mypage/likes','/hospital'];
-function readSocialReturn():{route:string;booking:BookingSelection|null}{
+function readSocialReturn():{route:string;booking:BookingSelection|null;searchReturn?:string}{
   try{
     const stored=JSON.parse(sessionStorage.getItem(SOCIAL_RETURN)||'null');
-    if(!stored||!AUTH_RETURN_ROUTES.includes(stored.route))return {route:'/mypage',booking:null};
+    if(!stored||typeof stored.route!=='string'||!isAuthReturnRoute(stored.route))return {route:'/mypage',booking:null};
     const selection=stored.booking;
     const booking=selection&&typeof selection.department==='string'&&typeof selection.hospital?.id==='string'&&typeof selection.hospital?.name==='string'?selection as BookingSelection:null;
-    return {route:stored.route==='/booking'&&!booking?'/mypage':stored.route,booking};
+    const searchReturn=typeof stored.searchReturn==='string'&&isSearchRoute(stored.searchReturn)?stored.searchReturn:undefined;
+    return {route:stored.route==='/booking'&&!booking?'/mypage':stored.route,booking,searchReturn};
   }catch{return {route:'/mypage',booking:null};}
 }
 export default function App(){
   const route = useRoute();
+  const hospitalDetail = isHospitalDetailPath(route);
   const personalReviewScope = route === '/mypage/reviews' ? 'WRITTEN' : route === '/mypage/likes' ? 'LIKED' : null;
   const isHome = route.split('?')[0]==='/';
   const homeScene = isHome ? new URLSearchParams(route.split('?')[1]).get('scene') || undefined : undefined;
@@ -88,8 +120,13 @@ export default function App(){
   const profilePending=needsSocialProfile(user);
   const homeVisible=isHome&&!profilePending;
   const chatRoute=route.startsWith('/chat')?route:(homeScene&&viewedRecommendation?viewedRecommendation.chatRoute:undefined);
+  const previousScrollRoute=useRef(route);
   useLayoutEffect(()=>{
-    if(homeScene)return;
+    const previous=previousScrollRoute.current;
+    previousScrollRoute.current=route;
+    if(homeScene||isSearchRoute(route))return;
+    const detail=parseHospitalDetailRoute(route);
+    if(detail&&detail.hospitalId===parseHospitalDetailRoute(previous)?.hospitalId&&previous!==route)return;
     const top=()=>window.scrollTo({top:0,behavior:'instant'});
     top();
     // Hash navigation and the outgoing scroll animation settle after React commits the new page.
@@ -137,8 +174,15 @@ export default function App(){
   },[authReady,profilePending,route,user]);
   function startBooking(hospital:Hospital, department?:string, reservation?:Reservation, draft?:BookingDraft){
     if(user?.role==='HOSPITAL'){go('/hospital');setToast('병원 계정에서는 우리 병원의 예약 관리 메뉴를 이용해 주세요.');return;}
-    setBooking({hospital,department:department || hospital.departmentCode || hospital.departments?.[0]?.code || '01',reservation,draft});
-    go('/booking');
+    if(isSearchRoute(route)){
+      rememberSearchRoute(navigationStorage(),route);
+      saveSearchScroll(navigationStorage(),route,window.scrollY);
+    }
+    const selectedDepartment=department || hospital.departmentCode || hospital.departments?.[0]?.code || '01';
+    setBooking({hospital,department:selectedDepartment,reservation,draft});
+    // Reservation changes retain their private flow; public hospital links never contain a reservation ID.
+    if(reservation)go('/booking');
+    else go(hospitalDetailRoute(hospital.id,selectedDepartment),{medipickSearchReturn:isSearchRoute(route)?route:readLastSearchRoute(navigationStorage())});
   }
   function showRecommendation(hospital:Hospital,department?:string){
     setViewedRecommendation({hospital,department,chatRoute:route});
@@ -146,26 +190,27 @@ export default function App(){
   }
   function beforeSocialLogin(){
     const previous=readSocialReturn();
-    const destination=AUTH_RETURN_ROUTES.includes(route)?route:(route==='/login'||route==='/auth/social/callback'?previous.route:'/mypage');
-    sessionStorage.setItem(SOCIAL_RETURN,JSON.stringify({route:destination,booking:booking||previous.booking}));
+    const destination=isAuthReturnRoute(route)?route:(route==='/login'||route==='/auth/social/callback'?previous.route:'/mypage');
+    const searchReturn=hospitalDetail?searchReturnRoute():previous.searchReturn;
+    sessionStorage.setItem(SOCIAL_RETURN,JSON.stringify({route:destination,booking:booking||previous.booking,searchReturn}));
     setSocialError('');
   }
-  function completeLogin(result:AuthResult,destination?:string){
+  function completeLogin(result:AuthResult,destination?:string,searchReturn?:string){
     setToken(result.token);setUser(result.user);setViewedRecommendation(undefined);setAuthReady(true);setAuthMode(null);setSocialError('');setPreferredLogin(undefined);setWithdrawalReturn('');
     clearMemberQueries(queryClient);
     if(needsSocialProfile(result.user)){setToast('');go('/complete-profile');return;}
-    let next=destination||(AUTH_RETURN_ROUTES.includes(route)?route:'/mypage');
+    let next=destination||(isAuthReturnRoute(route)?route:'/mypage');
     if(!destination&&(route==='/login'||route==='/auth/social/callback')){
-      const saved=readSocialReturn();setBooking(saved.booking);next=saved.route;
+      const saved=readSocialReturn();setBooking(saved.booking);next=saved.route;searchReturn=saved.searchReturn;
     }
     sessionStorage.removeItem(SOCIAL_RETURN);
     if(result.user.role!=='ADMIN'&&next.startsWith('/admin'))next='/mypage';
     if(result.user.role!=='HOSPITAL'&&next==='/hospital')next='/mypage';
     if(result.user.role==='HOSPITAL'){next='/hospital';setBooking(null);void queryClient.invalidateQueries({queryKey:['hospitals']});}
-    go(next);setToast(`${result.user.name}님, 반가워요.`);
+    go(next,parseHospitalDetailRoute(next)&&searchReturn&&isSearchRoute(searchReturn)?{medipickSearchReturn:searchReturn}:undefined);setToast(`${result.user.name}님, 반가워요.`);
   }
   function completeSocialLogin(result:AuthResult){
-    const saved=readSocialReturn();setBooking(saved.booking);completeLogin(result,saved.route);
+    const saved=readSocialReturn();setBooking(saved.booking);completeLogin(result,saved.route,saved.searchReturn);
   }
   function completePasswordChange(result:AuthResult,previousToken:string){
     if(getToken()!==previousToken)return;
@@ -190,7 +235,7 @@ export default function App(){
     : inMyPage ? 'mypage'
     : route === '/admin/members' ? 'members'
     : route === '/admin' ? 'admin'
-    : route.startsWith('/search') || route === '/booking' ? 'search'
+    : isSearchRoute(route) || hospitalDetail || route === '/booking' ? 'search'
     : 'home';
   return <><a className="skip-link" href="#main-content" onClick={e=>{e.preventDefault();document.getElementById('main-content')?.focus();}}>본문으로 이동</a><header className={homeVisible?'site-header home-header':'site-header'} inert={homeVisible&&headerHidden} aria-hidden={homeVisible&&headerHidden||undefined}><div className="header-inner">
     <a href="#/" className="brand" aria-label="메디픽 홈"><span className="brand-mark" aria-hidden="true"><Plus size={26} strokeWidth={4}/></span><span>메디픽</span></a>
@@ -206,9 +251,13 @@ export default function App(){
     <main id="main-content" tabIndex={-1}>
       {!authReady&&!isHome&&route!=='/auth/social/callback'?<div className="page-wrap"><Loading text="로그인 정보를 확인하고 있어요"/></div>:profilePending&&user?<SocialProfile key={user.id} user={user} onSuccess={completeSocialLogin} onCancel={logout} onExistingLogin={existingAccountLogin}/>:<>
       {isHome&&<><MedipickHome recommendation={homeScene?viewedRecommendation:undefined} initialScene={homeScene} onBooking={(h,d,draft)=>startBooking(h,d,undefined,draft)} onAccount={()=>go(user?.role==='HOSPITAL'?'/hospital':'/mypage')}/><FeaturedHospitals onBooking={startBooking}/></>}
-      {route.startsWith('/search')&&<SearchPage key={route} route={route} onBooking={startBooking}/>}
+      {isSearchRoute(route)&&<SearchPage key={route} route={route} onBooking={startBooking}/>}
       {chatRoute&&<div hidden={!route.startsWith('/chat')}><ChatPage key={chatRoute} route={chatRoute} onBooking={startBooking} onExplore={showRecommendation}/></div>}
       {route==='/booking'&&(user?.role==='HOSPITAL'?<EmptyPage icon={<Building2/>} title="병원 예약 관리 메뉴를 이용해 주세요" body="병원 계정에서는 소속 병원으로 들어온 예약을 확인하고 관리할 수 있어요." action="우리 병원 관리" onAction={()=>go('/hospital')}/>:booking?<BookingPage selection={booking} onDraft={(department,draft)=>setBooking(previous=>previous && {...previous,department,draft})} user={user} login={()=>setAuthMode('login')} onDone={()=>{setToast(booking.reservation?'예약 일정을 변경했어요.':'예약이 완료되었어요.');queryClient.invalidateQueries({queryKey:['reservations']});go('/reservations');}}/>:<EmptyPage icon={<CalendarDays/>} title="예약할 병원을 먼저 선택해 주세요" body="병원을 검색하거나 AI 상담에서 안내받은 병원의 예약을 시작할 수 있어요." action="병원 찾기" onAction={()=>go('/search')}/>)}
+      {hospitalDetail&&(user?.role==='HOSPITAL'?<EmptyPage icon={<Building2/>} title="병원 예약 관리 메뉴를 이용해 주세요" body="병원 계정에서는 소속 병원으로 들어온 예약을 확인하고 관리할 수 있어요." action="우리 병원 관리" onAction={()=>go('/hospital')}/>:
+        <HospitalBookingRoute key={parseHospitalDetailRoute(route)?.hospitalId || route} route={route} selection={booking}
+          onSelection={selection=>{setBooking(selection);const next=hospitalDetailRoute(selection.hospital.id,selection.department);if(next!==route)replaceRoute(next);}}
+          user={user} login={()=>setAuthMode('login')} onDone={()=>{setToast('예약이 완료되었어요.');void queryClient.invalidateQueries({queryKey:['reservations']});go('/reservations');}}/>)}
       {route==='/reservations'&&user?.role!=='HOSPITAL'&&<ReservationsPage user={user} ready={authReady} login={()=>setAuthMode('login')} onBooking={startBooking} notify={setToast}/>}
       {route==='/mypage'&&user?.role!=='HOSPITAL'&&<MyPage user={user} ready={authReady} login={()=>setAuthMode('login')} withdrawalReturn={withdrawalReturn} onWithdrawalReturnHandled={()=>setWithdrawalReturn('')} onWithdrawn={completeWithdrawal} onPasswordChanged={completePasswordChange}/>}
       {personalReviewScope && (user?.role === 'HOSPITAL' ?
@@ -221,7 +270,7 @@ export default function App(){
       {route==='/auth/social/callback'&&<SocialLoginCallback onSuccess={completeSocialLogin} onRetry={()=>{go('/login');setAuthMode('login');}}/>}
       {route==='/login'&&<EmptyPage icon={<UserRound/>} title="로그인하고 시작하세요" body="개인은 아이디·소셜 계정으로, 병원은 사업자등록번호로 로그인해 주세요." action="로그인하기" onAction={()=>setAuthMode('login')}/>}
       {route==='/complete-profile'&&!user&&<EmptyPage icon={<UserRound/>} title="로그인 후 가입을 이어서 진행해 주세요" body="소셜 계정으로 인증한 뒤 이름, 이메일, 전화번호를 입력할 수 있어요." action="로그인하기" onAction={()=>setAuthMode('login')}/>}
-      {!isHome&&!personalReviewScope&&!['/hospital','/booking','/reservations','/mypage','/admin','/admin/members','/login','/auth/social/callback','/complete-profile'].includes(route)&&!route.startsWith('/search')&&!route.startsWith('/chat')&&<EmptyPage icon={<Search/>} title="페이지를 찾을 수 없어요" body="홈에서 다시 시작해 주세요." action="홈으로" onAction={()=>go('/')}/>}
+      {!isHome&&!personalReviewScope&&!hospitalDetail&&!['/hospital','/booking','/reservations','/mypage','/admin','/admin/members','/login','/auth/social/callback','/complete-profile'].includes(route)&&!isSearchRoute(route)&&!route.startsWith('/chat')&&<EmptyPage icon={<Search/>} title="페이지를 찾을 수 없어요" body="홈에서 다시 시작해 주세요." action="홈으로" onAction={()=>go('/')}/>}
       </>}
     </main>
     <footer className="site-footer"><div className="footer-inner"><div><strong><Plus size={19}/> 메디픽</strong><p>내 증상과 진료 목적에 맞는 병원 찾기</p></div><div className="footer-note"><span>백엔드 실무 프로젝트 · 김도형 · 박다윗</span><p>등록한 병원의 의료진과 진료 일정으로 예약을 관리합니다.</p></div></div></footer>
@@ -268,7 +317,7 @@ function FeaturedHospitals({onBooking}:{onBooking:(hospital:Hospital,department?
   },[]);
   const hospitals=useQuery({queryKey:['hospitals','home','registered'],queryFn:()=>api<HospitalResult>('/hospitals'),enabled:visible,staleTime:120_000});
   const defaultHospital=useQuery({queryKey:['hospitals','search',HOME_HOSPITAL_FILTERS],queryFn:()=>api<HospitalResult>('/hospitals?'+queryString(HOME_HOSPITAL_FILTERS)),enabled:visible,staleTime:120_000});
-  const firstHospital=defaultHospital.data?.items[0];
+  const firstHospital=homeHospitalCandidates(defaultHospital.data?.items||[])[0];
   const featuredItems=[...(firstHospital?[firstHospital]:[]),...(hospitals.data?.items||[]).filter(h=>h.id!==firstHospital?.id)].slice(0,3);
   return <section ref={section} className="featured-hospitals">
     <div className="section-heading"><div><h2>메디픽에 등록한 병원</h2><p>병원이 직접 등록한 의료진과 진료 일정을 확인해 보세요.</p></div><a className="text-button" href="#/search">전체 병원 찾기</a></div>
@@ -280,12 +329,65 @@ function FeaturedHospitals({onBooking}:{onBooking:(hospital:Hospital,department?
   </section>;
 }
 function SearchPage({route,onBooking}:{route:string;onBooking:(hospital:Hospital,department?:string)=>void}){
-  const params = new URLSearchParams(route.split('?')[1]);
-  const initialRegion=params.get('region')||'';
-  const [query,setQuery]=useState(params.get('query')||''); const [region,setRegion]=useState(initialRegion); const [department,setDepartment]=useState(params.get('department')||'');
-  const [filters,setFilters]=useState({query:params.get('query')||'',region:initialRegion,department:params.get('department')||''});
-  const hospitals=useQuery({queryKey:['hospitals','search',filters],queryFn:()=>api<HospitalResult>(`/hospitals?${queryString(filters)}`)});
-  return <div className="page-wrap"><div className="page-heading"><h1>나에게 맞는 병원 찾기</h1><p>메디픽에 등록한 병원을 이름, 지역, 진료과로 찾아보세요.</p></div><form className="search-filters panel" onSubmit={e=>{e.preventDefault();setFilters({query,region,department});}}><label className="field search-query">병원명<div className="input-icon"><Search size={19}/><input placeholder="병원 이름을 입력해 주세요" value={query} onChange={e=>setQuery(e.target.value)}/></div></label><label className="field">희망 지역<div className="input-icon"><MapPin size={18}/><input placeholder="예) 서울, 종로구" value={region} onChange={e=>setRegion(e.target.value)}/></div></label><label className="field">진료과<select value={department} onChange={e=>setDepartment(e.target.value)}><option value="">전체 진료과</option>{DEPARTMENTS.map(d=><option key={d.code} value={d.code}>{d.name}</option>)}</select></label><button className="button primary" type="submit"><Search size={18}/>검색</button></form><div className="search-results-heading"><h2>검색 결과 <span>{hospitals.data?.items.length ?? 0}</span></h2>{hospitals.data&&<SourceBadge source={hospitals.data.source}/>}</div>{hospitals.isLoading?<Loading text="조건에 맞는 병원을 찾고 있어요"/>:hospitals.isError?<ErrorState error={hospitals.error} retry={()=>hospitals.refetch()}/>:<>{hospitals.data?.message&&<Notice tone={hospitals.data.source==='SAMPLE'?'warning':'info'}>{hospitals.data.message}</Notice>}{hospitals.data?.items.length?<div className="hospital-grid">{hospitals.data.items.map(h=><HospitalCard key={h.id} hospital={h} onBooking={onBooking} department={filters.department}/>)}</div>:<div className="empty-inline"><Search size={32}/><h3>조건에 맞는 병원을 찾지 못했어요</h3><p>병원명 일부를 입력하거나 지역·진료과 조건을 줄여 보세요.</p></div>}</>}<p className="source-footnote">병원 정보는 건강보험심사평가원 제공 자료를 사용합니다. 실제 방문 전 진료 여부를 병원에 확인해 주세요.</p></div>;
+  const filters=readSearchFilters(route);
+  const [query,setQuery]=useState(filters.query);
+  const [region,setRegion]=useState(filters.region);
+  const [department,setDepartment]=useState(filters.department);
+  const hospitals=useQuery({queryKey:['hospitals','search',filters],queryFn:({signal})=>api<HospitalResult>(`/hospitals?${queryString(filters)}`,{signal})});
+  const savedTop=useRef(readSearchScroll(navigationStorage(),route));
+  const restored=useRef(false);
+  useLayoutEffect(()=>{
+    restored.current=false;
+    rememberSearchRoute(navigationStorage(),route);
+    window.scrollTo({top:0,behavior:'instant'});
+  },[route]);
+  useEffect(()=>{
+    if(!hospitals.isSuccess)return;
+    // Wait for the result cards to create enough page height before restoring a cold reload.
+    let secondFrame=0;
+    const firstFrame=requestAnimationFrame(()=>{
+      secondFrame=requestAnimationFrame(()=>{
+        window.scrollTo({top:savedTop.current,behavior:'instant'});
+        restored.current=true;
+      });
+    });
+    return()=>{cancelAnimationFrame(firstFrame);cancelAnimationFrame(secondFrame);};
+  },[route,hospitals.isSuccess]);
+  useEffect(()=>{
+    const remember=()=>{
+      if(restored.current&&currentRoute()===route)saveSearchScroll(navigationStorage(),route,window.scrollY);
+    };
+    window.addEventListener('scroll',remember,{passive:true});
+    window.addEventListener('pagehide',remember);
+    return()=>{
+      window.removeEventListener('scroll',remember);
+      window.removeEventListener('pagehide',remember);
+    };
+  },[route]);
+  function search(event:FormEvent){
+    event.preventDefault();
+    const next=searchRoute({query,region,department});
+    saveSearchScroll(navigationStorage(),next,0);
+    rememberSearchRoute(navigationStorage(),next);
+    if(next===route){savedTop.current=0;void hospitals.refetch();}
+    go(next);
+  }
+  return <div className="page-wrap">
+    <div className="page-heading"><h1>나에게 맞는 병원 찾기</h1><p>메디픽에 등록한 병원을 이름, 지역, 진료과로 찾아보세요.</p></div>
+    <form className="search-filters panel" onSubmit={search}>
+      <label className="field search-query">병원명<div className="input-icon"><Search size={19}/><input placeholder="병원 이름을 입력해 주세요" value={query} onChange={e=>setQuery(e.target.value)}/></div></label>
+      <label className="field">희망 지역<div className="input-icon"><MapPin size={18}/><input placeholder="예) 서울, 종로구" value={region} onChange={e=>setRegion(e.target.value)}/></div></label>
+      <label className="field">진료과<select value={department} onChange={e=>setDepartment(e.target.value)}><option value="">전체 진료과</option>{DEPARTMENTS.map(d=><option key={d.code} value={d.code}>{d.name}</option>)}</select></label>
+      <button className="button primary" type="submit"><Search size={18}/>검색</button>
+    </form>
+    <div className="search-results-heading"><h2>검색 결과 <span>{hospitals.data?.items.length ?? 0}</span></h2>{hospitals.data&&<SourceBadge source={hospitals.data.source}/>}</div>
+    {hospitals.isLoading?<Loading text="조건에 맞는 병원을 찾고 있어요"/>:hospitals.isError?<ErrorState error={hospitals.error} retry={()=>hospitals.refetch()}/>:<>
+      {hospitals.data?.message&&<Notice tone={hospitals.data.source==='SAMPLE'?'warning':'info'}>{hospitals.data.message}</Notice>}
+      {hospitals.data?.items.length?<div className="hospital-grid">{hospitals.data.items.map(h=><HospitalCard key={h.id} hospital={h} onBooking={onBooking} department={filters.department}/>)}</div>:
+        <div className="empty-inline"><Search size={32}/><h3>조건에 맞는 병원을 찾지 못했어요</h3><p>병원명 일부를 입력하거나 지역·진료과 조건을 줄여 보세요.</p></div>}
+    </>}
+    <p className="source-footnote">병원 정보는 건강보험심사평가원 제공 자료를 사용합니다. 실제 방문 전 진료 여부를 병원에 확인해 주세요.</p>
+  </div>;
 }
 
 function ChatPage({route,onBooking,onExplore}:{route:string;onExplore:(hospital:Hospital,department?:string)=>void;onBooking:(hospital:Hospital,department?:string)=>void}){
@@ -383,6 +485,35 @@ function ChatPage({route,onBooking,onExplore}:{route:string;onExplore:(hospital:
   </div>;
 }
 
+function HospitalBookingRoute({route,selection,onSelection,user,login,onDone}:{
+  route:string;selection:BookingSelection|null;onSelection:(selection:BookingSelection)=>void;
+  user:User|null;login:()=>void;onDone:()=>void;
+}){
+  const detail=parseHospitalDetailRoute(route);
+  const selected=detail&&selection&&!selection.reservation&&selection.hospital.id===detail.hospitalId
+    &&(!detail.department||selection.department===detail.department)?selection:null;
+  const hospital=useQuery({
+    queryKey:['hospital',detail?.hospitalId],
+    queryFn:({signal})=>api<Hospital>(`/hospitals/${encodeURIComponent(detail!.hospitalId)}`,{signal}),
+    enabled:!!detail&&!selected,
+    retry:(attempt,error)=>!(error instanceof ApiError&&error.status===404)&&attempt<1,
+  });
+  const back=()=>go(searchReturnRoute());
+  if(!detail)return <EmptyPage icon={<Search/>} title="병원 주소를 확인해 주세요" body="올바르지 않은 병원 주소예요. 병원 목록에서 다시 선택해 주세요." action="병원 목록" onAction={back}/>;
+  if(!selected&&hospital.isPending)return <div className="page-wrap"><Loading text="병원 정보를 확인하고 있어요"/></div>;
+  if(!selected&&(hospital.isError||!hospital.data))return <div className="page-wrap">
+    <button className="text-button" onClick={back}><ChevronLeft size={16}/>병원 목록</button>
+    <ErrorState error={hospital.error || new Error('병원 정보를 찾을 수 없어요.')} retry={()=>void hospital.refetch()}/>
+  </div>;
+  const currentHospital=selected?.hospital || hospital.data!;
+  const requestedDepartment=detail.department;
+  const initialDepartment=requestedDepartment&&currentHospital.departments?.some(item=>item.code===requestedDepartment)
+    ?requestedDepartment:currentHospital.departmentCode || currentHospital.departments?.[0]?.code || '01';
+  const currentSelection=selected || {hospital:currentHospital,department:initialDepartment};
+  return <BookingPage selection={currentSelection} onDraft={(department,draft)=>onSelection({...currentSelection,department,draft})}
+    user={user} login={login} onDone={onDone}/>;
+}
+
 function BookingPage({selection,onDraft,user,login,onDone}:{selection:BookingSelection;onDraft:(department:string,draft:BookingDraft)=>void;user:User|null;login:()=>void;onDone:()=>void}){
   const queryClient=useQueryClient();
   const department=selection.department;
@@ -404,7 +535,7 @@ function BookingPage({selection,onDraft,user,login,onDone}:{selection:BookingSel
   }
   const departmentOptions=hospital.departments?.length?hospital.departments:DEPARTMENTS;
   return (
-    <HospitalDetailLayout key={hospital.id} hospital={hospital} onBack={()=>go('/search')}
+    <HospitalDetailLayout key={hospital.id} hospital={hospital} onBack={()=>go(searchReturnRoute())}
       user={user} onLogin={login} detailFailed={hospitalQuery.isError} rescheduling={!!selection.reservation}>
       {openDoctorReviews => <div className="detail-booking-grid">
         <div className="detail-booking-main">

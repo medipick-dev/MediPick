@@ -205,8 +205,10 @@ public class HospitalAccountService {
             if (accounts.size() > 1) throw new ApiException(400, "로그인할 병원을 선택해 주세요.");
             user = accounts.isEmpty() ? null : accounts.getFirst();
         }
-        if (user == null || user.getString("passwordHash") == null || !passwords.matches(password, user.getString("passwordHash"))) throw invalidLogin();
+        if (user == null || user.getString("passwordHash") == null) throw invalidLogin();
+        boolean passwordMatches = passwords.matches(password, user.getString("passwordHash"));
         if (!AuthService.hasHospitalRegistration(mongo, user)) throw invalidLogin();
+        if (!passwordMatches) throw new ApiException(401, "비밀번호가 일치하지 않아요.");
         mongo.updateFirst(Query.query(Criteria.where("_id").is(user.getString("_id"))), new Update().set("lastLoginAt", new Date()), "users");
         return auth.issueHospitalSession(user);
     }

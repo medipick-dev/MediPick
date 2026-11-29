@@ -132,6 +132,43 @@ class HospitalAccountMongoIntegrationTest {
         assertThrows(ApiException.class, () -> auth.login(Map.of("loginId", principal.getLoginId(), "password", PASSWORD)));
     }
 
+    @Test void selectedHospitalPasswordMismatchUsesPasswordOnlyMessage() {
+        var session = accounts.register(registration(accounts.lookup(Map.of("businessNumber", NUMBER))));
+        UserPrincipal principal = auth.authenticate((String) session.get("token"));
+        assertEquals(List.of("test-hospital"), loginCandidateIds(accounts.loginHospitals(Map.of("businessNumber", NUMBER))));
+
+        var error = assertThrows(ApiException.class, () -> accounts.login(Map.of("businessNumber", NUMBER,
+                "hospitalId", "test-hospital", "password", "WrongHospitalPassword!")));
+
+        assertEquals(401, error.getStatus());
+        assertEquals("비밀번호가 일치하지 않아요.", error.getMessage());
+        assertFalse(mongo.findById(principal.getId(), Document.class, "users").containsKey("lastLoginAt"));
+        var login = accounts.login(Map.of("businessNumber", NUMBER, "hospitalId", "test-hospital", "password", PASSWORD));
+        assertEquals(principal.getId(), auth.authenticate((String) login.get("token")).getId());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"missing", "inactive", "withdrawn", "unlinked"})
+    void unavailableHospitalSelectionKeepsGenericLoginMessage(String state) {
+        accounts.register(registration(accounts.lookup(Map.of("businessNumber", NUMBER))));
+        String hospitalId = "test-hospital";
+        Query hospital = Query.query(Criteria.where("_id").is(hospitalId));
+        switch (state) {
+            case "missing" -> hospitalId = "missing-hospital";
+            case "inactive" -> mongo.updateFirst(hospital, new Update().set("status", "INACTIVE"), "hospitals");
+            case "withdrawn" -> mongo.remove(hospital, "hospitals");
+            case "unlinked" -> mongo.updateFirst(hospital, new Update().set("userId", "different-owner"), "hospitals");
+            default -> fail("Unknown hospital state");
+        }
+        String selectedHospitalId = hospitalId;
+
+        var error = assertThrows(ApiException.class, () -> accounts.login(Map.of("businessNumber", NUMBER,
+                "hospitalId", selectedHospitalId, "password", "WrongHospitalPassword!")));
+
+        assertEquals(401, error.getStatus());
+        assertEquals("사업자등록번호 또는 비밀번호가 맞지 않습니다.", error.getMessage());
+    }
+
     @Test void duplicateHospitalCannotBeClaimedWithSecondPreviouslyIssuedProof() {
         var first = accounts.lookup(Map.of("businessNumber", NUMBER));
         var second = accounts.lookup(Map.of("businessNumber", NUMBER));
