@@ -22,6 +22,7 @@ import org.springframework.data.mongodb.core.query.Update;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
 import java.time.DayOfWeek;
 import java.time.LocalDate;
@@ -32,6 +33,9 @@ import java.util.concurrent.*;
 import static org.junit.jupiter.api.Assertions.*;
 import static kr.dmu.hospital.booking.VisitReviewInput.Target.DOCTOR;
 import static kr.dmu.hospital.booking.VisitReviewInput.Target.HOSPITAL;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /** Runs against an actual MongoDB replica set; uses a new isolated database for every test. */
 @EnabledIfEnvironmentVariable(named = "MONGODB_TEST_URI", matches = ".+")
@@ -943,6 +947,47 @@ class BookingMongoIntegrationTest {
         assertFalse(stored.containsKey("hospitalLikeCount"));
         assertEquals(1L, stored.getLong("doctorLikeCount"));
         assertEquals(2L, mongo.getCollection("reviews").countDocuments());
+    }
+
+    @Test
+    void reviewHttpListsDefaultToLikesAndKeepExplicitLatestOrder() throws Exception {
+        authenticate("hospital-owner");
+        Map<VisitReviewInput.Target, String> older = new EnumMap<>(VisitReviewInput.Target.class);
+        Map<VisitReviewInput.Target, String> newer = new EnumMap<>(VisitReviewInput.Target.class);
+        for (int i = 0; i < 2; i++) {
+            String visit = booking.create("user-a", "review-order-" + i, slot(0, i)).getString("id");
+            booking.completeManagedReservation(visit, "complete-order-" + i);
+            for (VisitReviewInput.Target target : List.of(HOSPITAL, DOCTOR)) {
+                String review = booking.submitReview("user-a", visit, new VisitReviewInput(target, 5, "정렬 확인")).getString("id");
+                (i == 0 ? older : newer).put(target, review);
+                mongo.updateFirst(Query.query(Criteria.where("publicId").is(review)),
+                        Update.update("createdAt", new Date((i + 1) * 1000)), "reviews");
+                booking.likeReview("user-b", review, target, true);
+                if (i == 0) booking.likeReview("user-a", review, target, true);
+                if (i == 0 && target == DOCTOR) booking.likeReview("concurrent-0", review, target, true);
+                mongo.updateMulti(Query.query(Criteria.where("reviewId").is(visit + ":" + target)),
+                        Update.update("createdAt", new Date((i + 1) * 1000)), "reviewLikes");
+            }
+        }
+        var mvc = MockMvcBuilders.standaloneSetup(new BookingController(booking)).build();
+        SecurityContextHolder.clearContext();
+        for (VisitReviewInput.Target target : List.of(HOSPITAL, DOCTOR)) {
+            mvc.perform(get("/api/hospitals/test-hospital/reviews").param("target", target.name()).param("size", "1"))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.items[0].id").value(older.get(target)))
+                    .andExpect(jsonPath("$.hasNext").value(true));
+            mvc.perform(get("/api/hospitals/test-hospital/reviews").param("target", target.name()).param("size", "1").param("sort", "LATEST"))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.items[0].id").value(newer.get(target)));
+            assertEquals(older.get(target), booking.hospitalReviews("test-hospital", target, null, 0, 1)
+                    .getList("items", Document.class).getFirst().getString("id"));
+        }
+        for (String scope : List.of("WRITTEN", "LIKED")) {
+            authenticate(scope.equals("WRITTEN") ? "user-a" : "user-b");
+            mvc.perform(get("/api/members/me/reviews").param("scope", scope).param("size", "1"))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.items[0].id").value(older.get(DOCTOR)))
+                    .andExpect(jsonPath("$.items[0].likeCount").value(3)).andExpect(jsonPath("$.hasNext").value(true));
+            mvc.perform(get("/api/members/me/reviews").param("scope", scope).param("size", "1").param("sort", "LATEST"))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.items[0].createdAt").value(new Date(2000).toInstant().toString()));
+        }
     }
 
     @Test

@@ -19,7 +19,7 @@ export function MyReviewLinks() {
 
 export default function MyReviewsPage({scope, user}: {scope: PersonalReviewScope; user: User}) {
   const [page, setPage] = useState(0);
-  const [sort, setSort] = useState<ReviewSort>('LATEST');
+  const [sort, setSort] = useState<ReviewSort>('LIKES');
   const written = scope === 'WRITTEN';
   const title = written ? '내가 작성한 리뷰' : '좋아요한 리뷰';
   const reviews = useQuery({

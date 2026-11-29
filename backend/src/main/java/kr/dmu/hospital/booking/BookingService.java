@@ -146,7 +146,7 @@ public class BookingService {
     }
 
     public Document hospitalReviews(String hospitalId, VisitReviewInput.Target target, String doctorId, int page, int size) {
-        return hospitalReviews(hospitalId, target, doctorId, "LATEST", page, size, null);
+        return hospitalReviews(hospitalId, target, doctorId, "LIKES", page, size, null);
     }
 
     public Document hospitalReviews(String hospitalId, VisitReviewInput.Target target, String doctorId,

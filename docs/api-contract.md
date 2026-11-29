@@ -34,7 +34,7 @@
 | 방문 리뷰 작성 | POST `/api/reservations/{id}/review` | 완료된 예약의 개인 소유자 |
 | 병원·의료진별 방문 리뷰 | GET `/api/hospitals/{id}/reviews?target=HOSPITAL&page=0&size=10` | 전체, 등록 병원 |
 | 리뷰 좋아요 추가·해제 | PUT 또는 DELETE `/api/reviews/{publicId}/like?target=HOSPITAL` | 가입을 완료한 개인 계정 |
-| 내 작성·좋아요 리뷰 | GET `/api/members/me/reviews?scope=WRITTEN&sort=LATEST&page=0&size=10` | 가입을 완료한 개인 계정 |
+| 내 작성·좋아요 리뷰 | GET `/api/members/me/reviews?scope=WRITTEN&sort=LIKES&page=0&size=10` | 가입을 완료한 개인 계정 |
 | 관리자 일정 | GET·POST `/api/admin/slots`, PATCH `/api/admin/slots/{id}` | ADMIN |
 | 회원 목록·삭제 | GET `/api/admin/members`, DELETE `/api/admin/members/{id}` | ADMIN |
 | 병원 정보·의료진 관리 | GET `/api/hospital/manage/hospital`, GET·POST `/api/hospital/manage/doctors`, PATCH·DELETE `/api/hospital/manage/doctors/{id}` | HOSPITAL, 자기 병원 |
@@ -170,13 +170,13 @@ PATCH `/api/auth/email`은 `{email,emailVerificationToken}`을 받고 새 주소
 
 리뷰 작성 본문은 `{target, rating, comment?}`입니다. 완료 시각부터 정확히 7일이 되기 전까지 병원(`HOSPITAL`)과 담당 의료진(`DOCTOR`)을 각각 한 번씩 평가할 수 있습니다. 대상마다 별점은 정수 1~5이며 글은 선택 사항으로 최대 50 유니코드 코드 포인트까지 입력할 수 있습니다. 같은 대상에 다시 쓰거나 작성 기한이 지나면 409, 타인의 예약이면 404입니다. 개인 예약의 `hospitalReviewSubmitted`, `doctorReviewSubmitted`가 대상별 작성 여부를 나타내며, 두 대상에 모두 작성하면 `reviewSubmitted`도 참입니다. 한 번도 작성하지 않은 예약은 세 필드를 생략할 수 있습니다.
 
-병원의 공개 리뷰 목록은 `target=HOSPITAL`(기본값) 또는 `target=DOCTOR`로 나누어 최신순으로 `{items, page, hasNext}`를 반환합니다. `target=DOCTOR&doctorId={id}`는 해당 병원과 의료진 ID가 모두 일치하는 리뷰만 조회합니다. `doctorId`를 생략하면 해당 병원 의료진 전체를 조회하고, 일치하는 리뷰가 없으면 빈 목록을 반환합니다. 빈 `doctorId`를 보내거나 병원 리뷰에 이 필터를 지정하면 400입니다.
+병원의 공개 리뷰 목록은 `target=HOSPITAL`(기본값) 또는 `target=DOCTOR`로 나누어 기본으로 좋아요순의 `{items, page, hasNext}`를 반환합니다. `target=DOCTOR&doctorId={id}`는 해당 병원과 의료진 ID가 모두 일치하는 리뷰만 조회합니다. `doctorId`를 생략하면 해당 병원 의료진 전체를 조회하고, 일치하는 리뷰가 없으면 빈 목록을 반환합니다. 빈 `doctorId`를 보내거나 병원 리뷰에 이 필터를 지정하면 400입니다.
 
 각 항목에는 공개 리뷰 ID인 `id`, 조회 대상 `target`, 예약 당시 의료진 이름 `doctorName`, 해당 대상의 `rating`, `comment`, 작성 시각 `createdAt`이 있습니다. 의료진 리뷰 항목은 의료진 목록과 같은 공개 ID `doctorId`를 함께 제공합니다. 이전 통합 리뷰에는 두 목록에서 각 대상의 별점과 원문이 표시되며 `isCombinedReview: true`가 추가됩니다. 병원 검색과 상세의 `averageRating`은 병원 별점 평균, 의료진 목록의 `averageRating`은 해당 병원의 해당 의료진 별점 평균입니다. 평균은 소수점 한 자리로 반올림하고 `reviewCount`는 각각의 평가 수입니다. 평가가 없으면 각각 `null`, `0`입니다.
 
 작성 응답과 공개·개인 리뷰 목록의 `authorNameMasked`는 작성자의 현재 이름을 가린 표시명입니다. 한 글자 이름은 `*`, 두 글자 이름은 `이*`, 세 글자 이상은 첫 글자와 마지막 글자 사이를 글자 수만큼 가려 `김*형`처럼 표시합니다. 조합형 문자와 이모지는 화면에 보이는 한 글자 단위로 셉니다. 기존 리뷰도 예약과 현재 회원을 연결해 같은 방식으로 처리하며, 탈퇴·이름 누락·예약 정보 누락 시에는 `익명`입니다.
 
-리뷰 항목의 `likeCount`는 대상별 좋아요 수이며 `likedByMe`는 요청한 회원의 하트 상태입니다. 비로그인 조회는 `likedByMe: false`입니다. 공개 목록과 개인 목록 모두 `sort=LATEST`(기본) 또는 `sort=LIKES`를 지원하며, 좋아요 수가 같으면 최신순입니다. 정렬을 적용한 뒤 페이지를 나누고 `page`는 0부터, `size`는 1~50입니다. 회원별 응답은 `Cache-Control: no-store, private`로 제공합니다.
+리뷰 항목의 `likeCount`는 대상별 좋아요 수이며 `likedByMe`는 요청한 회원의 하트 상태입니다. 비로그인 조회는 `likedByMe: false`입니다. 공개 목록과 개인 목록 모두 `sort=LIKES`(기본) 또는 `sort=LATEST`를 지원하며, `sort`를 생략하면 좋아요순으로 반환합니다. 좋아요 수가 같으면 최신순입니다. 정렬을 적용한 뒤 페이지를 나누고 `page`는 0부터, `size`는 1~50입니다. 회원별 응답은 `Cache-Control: no-store, private`로 제공합니다.
 
 가입을 마친 USER 및 ADMIN은 공개 ID와 대상(`HOSPITAL` 또는 `DOCTOR`)으로 하트를 추가하거나 해제할 수 있습니다. 요청 본문 없이 PUT으로 추가하고 DELETE로 해제합니다. 성공 응답은 `{id, target, likedByMe, likeCount}`입니다. 같은 요청을 반복해도 수가 중복 반영되지 않습니다. 기존 통합 리뷰의 병원·의료진 하트는 같은 공개 ID에서도 독립적입니다. 병원 계정은 403, 없는 리뷰·대상 조합은 404입니다.
 

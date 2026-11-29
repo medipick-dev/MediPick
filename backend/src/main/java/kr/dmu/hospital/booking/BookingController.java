@@ -45,7 +45,7 @@ public class BookingController {
     public ResponseEntity<Document> hospitalReviews(@PathVariable String hospitalId,
                                    @RequestParam(defaultValue = "HOSPITAL") String target,
                                    @RequestParam(required = false) String doctorId,
-                                   @RequestParam(defaultValue = "LATEST") String sort,
+                                   @RequestParam(defaultValue = "LIKES") String sort,
                                    @RequestParam(defaultValue = "0") int page,
                                    @RequestParam(defaultValue = "10") int size) {
         UserPrincipal viewer = CurrentUser.optional();
@@ -55,7 +55,7 @@ public class BookingController {
 
     @GetMapping("/members/me/reviews")
     public ResponseEntity<Document> personalReviews(@RequestParam(defaultValue = "WRITTEN") String scope,
-                                                    @RequestParam(defaultValue = "LATEST") String sort,
+                                                    @RequestParam(defaultValue = "LIKES") String sort,
                                                     @RequestParam(defaultValue = "0") int page,
                                                     @RequestParam(defaultValue = "10") int size) {
         return privateResponse(booking.personalReviews(CurrentUser.require().getId(), scope, sort, page, size));

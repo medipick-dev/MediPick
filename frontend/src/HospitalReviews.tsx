@@ -182,8 +182,8 @@ function PublishedScore({label, score}: {label: string; score: number}) {
 export function ReviewSortControl({value, onChange}: {value: ReviewSort; onChange: (sort: ReviewSort) => void}) {
   return (
     <div className="review-sort" role="group" aria-label="리뷰 정렬">
-      <button type="button" aria-pressed={value === 'LATEST'} onClick={() => onChange('LATEST')}>최신순</button>
       <button type="button" aria-pressed={value === 'LIKES'} onClick={() => onChange('LIKES')}>좋아요순</button>
+      <button type="button" aria-pressed={value === 'LATEST'} onClick={() => onChange('LATEST')}>최신순</button>
     </div>
   );
 }
@@ -305,7 +305,7 @@ export function HospitalReviews({hospitalId, initialDoctor, user, onLogin}: Hosp
   const [target, setTarget] = useState<ReviewTarget>(initialDoctor ? 'DOCTOR' : 'HOSPITAL');
   const [doctor, setDoctor] = useState(initialDoctor);
   const [page, setPage] = useState(0);
-  const [sort, setSort] = useState<ReviewSort>('LATEST');
+  const [sort, setSort] = useState<ReviewSort>('LIKES');
   const tabId = useId();
   const filteredDoctor = target === 'DOCTOR' ? doctor : undefined;
   const reviews = useQuery({
