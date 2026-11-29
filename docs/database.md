@@ -2,7 +2,7 @@
 
 메디픽의 DB 이름은 **`MediPick`**이다. 이 문서는 현재 MongoDB에 어떤 정보가 들어가고, 각 필드가 무슨 뜻이며, 서로 어떻게 연결되는지를 처음 읽는 사람도 따라갈 수 있게 설명한다.
 
-현재 구현은 서비스용 **23개 컬렉션**과 선택적으로 실행하는 임시 병원 생성 기록 `hospitalSeedReceipts`로 나뉜다. 먼저 회원·병원·의료진·시간표·예약 **핵심 5개**를 이해하면 된다. 병원 회원은 `hospitalRegistrations`(등록 병원), `hospitalSignupVerifications`(가입 전 조회 확인), `hospitalBusinessClaims`(동시 가입 제어)를 함께 사용한다. 나머지는 인증, 중복 요청 방지, API 결과 재사용, 수집 작업 기록을 위한 보조 저장소다. 컬렉션 구조는 코드 기준이며 실제 배포 상태는 해당 PR·Actions 결과로 확인한다.
+현재 구현은 서비스용 **24개 컬렉션**과 선택적으로 실행하는 임시 병원 생성 기록 `hospitalSeedReceipts`로 나뉜다. 먼저 회원·병원·의료진·시간표·예약 **핵심 5개**를 이해하면 된다. 병원 회원은 `hospitalRegistrations`(등록 병원), `hospitalSignupVerifications`(가입 전 조회 확인), `hospitalBusinessClaims`(동시 가입 제어)를 함께 사용한다. 방문 후기는 `reviews`에 저장한다. 그 밖의 컬렉션은 인증, 중복 요청 방지, API 결과 재사용, 수집 작업 기록을 위한 보조 저장소다. 컬렉션 구조는 코드 기준이며 실제 배포 상태는 해당 PR·Actions 결과로 확인한다.
 
 > 표의 이름·연락처·ID·건수는 설명용 가상 예시다. 실제 회원 정보, 비밀번호, API 키, DB 접속 정보는 포함하지 않는다. 필드는 현재 코드와 DB 메타데이터를 기준으로 설명하며, 같은 컬렉션 안에서도 가입 방식·문서 종류에 따라 선택 필드가 없을 수 있다.
 
@@ -10,10 +10,10 @@
 
 1. [사용자 동작으로 이해하기](#overview)
 2. [타입·PK·UK·REF 등 용어](#terms)
-3. [전체 23개 컬렉션 목록](#collections)
+3. [전체 24개 컬렉션 목록](#collections)
 4. [핵심 5개 데이터](#core)
 5. [병원 상세·추천·수집 보조 데이터](#hospital-support)
-6. [예약 요청과 변경 이력](#booking-support)
+6. [예약 요청·변경 이력·방문 리뷰](#booking-support)
 7. [소셜·연락처 인증 임시 데이터](#social-support)
 8. [데이터가 생기고 사라지는 흐름](#lifecycle)
 9. [운영 규칙과 코드 위치](#operations)
@@ -32,6 +32,8 @@
 | 의료진과 시간을 고른다 | 등록 병원이 직접 설정한 활성 의료진과 예약 가능한 시간표를 읽는다. |
 | 예약을 접수한다 | `reservations`에 예약을 저장하고 시간표의 예약 인원을 늘린다. `requests`는 중복 처리를 막고 `reservationEvents`는 이력을 남긴다. |
 | 병원이 진료 완료를 확인한다 | 예약을 `COMPLETED`로 바꾸고 완료 시각·처리자와 이력을 저장한다. 이미 소비한 시간표의 예약 인원은 줄이지 않는다. |
+| 개인이 진료 후 평가를 남긴다 | `reviews`에 병원 또는 담당 의료진에 대한 리뷰 한 건을 저장하고 해당 예약에 작성 여부를 표시한다. |
+| 병원이나 특정 의료진의 평점을 확인한다 | 병원은 `hospitalRating`, 의료진은 `doctorRating`을 집계한다. 개별 의료진의 리뷰는 병원 ID와 의료진 ID로 조회한다. |
 | 카카오·구글로 처음 로그인한다 | 소셜 인증에 성공해도 추가 정보 입력 전에는 `social_signups`에 가입 대기 정보만 둔다. 가입 완료 시 `users`로 정식 회원을 만든다. |
 
 핵심 관계는 **회원이 특정 병원·의료진의 시간표를 골라 예약한다**는 것이다.
@@ -51,6 +53,9 @@ flowchart LR
     D[doctors: 병원이 등록한 의료진] -->|hospitalId| H
     S[timeSlots: 병원이 설정한 일정] -->|doctorId| D
     B[reservations: 개인 회원 예약] -->|slotId| S
+    B -->|예약별 병원·의료진 각 1건| W[reviews: 방문 리뷰]
+    W -->|hospitalId| H
+    W -->|doctorId| D
 ```
 
 <a id="terms"></a>
@@ -110,7 +115,7 @@ TTL 정리는 정확히 만료 시각에 즉시 끝난다고 가정하지 않는
 
 <a id="collections"></a>
 
-## 3. 전체 23개 컬렉션 목록
+## 3. 전체 24개 컬렉션 목록
 
 | 구분 | 컬렉션 | 한 문장 설명 |
 | --- | --- | --- |
@@ -129,7 +134,7 @@ TTL 정리는 정확히 만료 시각에 즉시 끝난다고 가정하지 않는
 | 병원·AI 보조 | [`chat_usage`](#chat_usage) | 하루 상담 횟수 카운터 |
 | 예약 보조 | [`requests`](#requests) | 같은 예약 요청이 두 번 처리되는 것을 방지 |
 | 예약 보조 | [`reservationEvents`](#reservationEvents) | 예약 생성·변경·취소·진료 완료 이력 |
-| 예약 보조 | `reviews` | 완료 예약의 대상별 리뷰, 별점, 선택 작성글, 공개용 리뷰 ID |
+| 방문 리뷰 | [`reviews`](#reviews) | 완료 예약의 병원 평가와 담당 의료진 평가 |
 | 소셜 인증 보조 | [`social_signups`](#social_signups) | 추가 정보 입력 전의 소셜 가입 대기 |
 | 소셜 인증 보조 | [`oauth_authorization_requests`](#oauth_authorization_requests) | 외부 인증 페이지로 갔다 돌아오는 요청 검증 |
 | 소셜 인증 보조 | [`social_login_tickets`](#social_login_tickets) | 인증 결과를 앱 로그인으로 넘기는 일회용 티켓 |
@@ -400,9 +405,7 @@ TTL 정리는 정확히 만료 시각에 즉시 끝난다고 가정하지 않는
 | `doctorReviewSubmitted` | bool, 선택 | 이 예약에서 담당 의료진을 평가했는지 | 의료진 리뷰 등록 시 `true` |
 | `reviewSubmitted` | bool, 선택 | 이전 통합 리뷰 작성 여부 | 기존 값이 `true`이면 두 대상을 모두 작성한 것으로 읽음 |
 
-리뷰 등록은 같은 트랜잭션에서 예약의 대상별 작성 여부를 설정하고 `reviews`에 한 건을 저장한다. 신규 리뷰의 내부 기본 키는 예약 ID와 대상(`HOSPITAL` 또는 `DOCTOR`)을 결합해 대상별 중복을 막는다. 공개 목록에는 별도 `publicId`를 사용한다. `hospitalId`, `doctorId`, `doctorName`은 예약에서 가져오고, 리뷰마다 `target`, 해당 대상의 `hospitalRating` 또는 `doctorRating`, `comment`, `createdAt`을 저장한다. 병원 평균은 병원 별점이 있는 평가에서, 의료진 평균은 같은 병원·의료진의 의료진 별점이 있는 평가에서 계산한다. 두 별점이 함께 있는 기존 통합 리뷰는 각 대상에 한 번씩 반영한다. 7일 기한이 지나도 이미 등록된 리뷰는 목록과 평균에 포함된다.
-
-병원별 리뷰 목록은 `hospital_reviews_recent_v1` 인덱스를 사용한다. 개별 의료진 목록용 `doctor_reviews_recent_v1`은 의료진 별점이 있는 리뷰만 포함하며 병원·의료진 ID, 작성 시각 역순, 내부 ID 역순으로 구성한다. 이름이 같거나 바뀌어도 의료진 ID로 해당 후기를 찾을 수 있다.
+신규 예약에서는 두 작성 필드를 생략할 수 있다. 리뷰를 등록하면 해당 필드만 `true`로 저장한다. 개인 예약 API는 두 대상이 모두 작성됐을 때 응답의 `reviewSubmitted`를 `true`로 계산한다. [방문 리뷰 필드와 인덱스](#reviews)
 
 `snapshot`은 **그 시점의 정보를 복사해 둔 것**이다. 나중에 병원 기본 정보가 바뀌더라도 당시 예약에 사용한 정보를 확인할 수 있다. 예약을 다른 일정으로 변경하면 새 일정의 정보로 갱신한다.
 
@@ -600,7 +603,7 @@ TTL 정리는 정확히 만료 시각에 즉시 끝난다고 가정하지 않는
 
 <a id="booking-support"></a>
 
-## 6. 예약 요청과 변경 이력
+## 6. 예약 요청·변경 이력·방문 리뷰
 
 <a id="requests"></a>
 
@@ -638,6 +641,34 @@ TTL 정리는 정확히 만료 시각에 즉시 끝난다고 가정하지 않는
 | `createdAt` | date | 작업한 시각 | 이력 발생 시각 |
 
 `(reservationId, createdAt)`는 예약별 이력을 찾기 위한 **조회 인덱스**다. 중복 금지키가 아니므로 같은 시각에 이력이 여러 개 생길 수 있다. 회원이 탈퇴해도 이력은 남으며, `actorId`가 가리키는 현재 회원은 없을 수 있다.
+
+<a id="reviews"></a>
+
+### `reviews` 방문 리뷰
+
+완료된 예약 한 건에는 병원 리뷰 한 건과 담당 의료진 리뷰 한 건을 쓸 수 있다. 작성 기한은 서버의 진료 완료 시각부터 정확히 7일이 되기 전까지다. 먼저 작성한 리뷰만 저장되며, 기한이 지나도 등록된 리뷰와 별점은 유지된다.
+
+| 필드 | 타입 | 저장하는 값 |
+| --- | --- | --- |
+| `_id` | string / PK | 신규 리뷰는 `예약ID:HOSPITAL` 또는 `예약ID:DOCTOR`. 같은 예약·대상에 두 번째 리뷰를 저장하지 않도록 한다. |
+| `publicId` | string | 공개 목록에서 `id`로 반환하는 UUID. 내부 예약 번호는 공개하지 않는다. |
+| `target` | string | 신규 리뷰의 평가 대상인 `HOSPITAL` 또는 `DOCTOR`. 기존 통합 리뷰에는 없을 수 있다. |
+| `hospitalId` | string / REF | 진료받은 병원의 `hospitals._id` |
+| `doctorId` | string / REF | 담당 의료진의 `doctors._id`. 동명이인도 구분한다. |
+| `doctorName` | string | 예약에 기록된 당시 의료진 이름 |
+| `hospitalRating` | int, 선택 | 병원에 준 별점 1~5점 |
+| `doctorRating` | int, 선택 | 의료진에게 준 별점 1~5점 |
+| `comment` | string | 선택 입력한 글. 최대 50 유니코드 코드 포인트이며 글을 생략하면 빈 문자열이다. |
+| `createdAt` | date | 리뷰를 저장한 서버 시각 |
+
+신규 리뷰는 대상에 해당하는 별점 필드 하나를 저장한다. 두 별점이 모두 있는 기존 통합 리뷰는 병원과 의료진 목록에 각각 표시하고 각각의 평균에 한 번씩 반영한다. `averageRating`과 `reviewCount`는 조회 시 계산한다. 병원·의료진 문서에 집계 필드를 추가하는 작업은 필요 없다.
+
+| 조회 인덱스 | 필드와 순서 | 사용처 |
+| --- | --- | --- |
+| `hospital_reviews_recent_v1` | `hospitalId` 오름차순, `createdAt`, `_id` 내림차순 | 병원별 최신 리뷰 목록 |
+| `doctor_reviews_recent_v1` | `hospitalId`, `doctorId` 오름차순, `createdAt`, `_id` 내림차순 | 특정 병원·의료진의 최신 리뷰 목록. `doctorRating` 필드가 있는 문서만 포함한다. |
+
+앱은 시작할 때 `reviews` 컬렉션과 인덱스를 준비한다. 기존 예약의 일괄 변환은 필요 없다.
 
 <a id="social-support"></a>
 
@@ -792,6 +823,7 @@ TTL 정리는 정확히 만료 시각에 즉시 끝난다고 가정하지 않는
 | 예약 변경 | 새 시간 자리 확보 → 기존 시간 자리 반환 → 예약 갱신 → 요청 결과·변경 이력 저장 |
 | 예약 취소 | 예약을 `CANCELED`로 변경 → 자리 반환 → 요청 결과·취소 이력 저장 |
 | 병원 진료 완료 | 자기 병원 소속 확인 → 예약을 `COMPLETED`로 변경·완료 시각·처리자 기록 → 요청 결과·완료 이력 저장. 자리 수는 유지 |
+| 방문 리뷰 등록 | 예약 소유자·완료 상태·7일 기한·대상별 작성 여부 확인 → `reviews` 문서 생성과 `reservations`의 해당 작성 표시를 함께 저장 |
 | 회원 삭제 | `RESERVED` 예약 취소·자리 반환 → 회원과 관련 임시 기록 삭제 → 완료 상태·과거 예약·이력 보존 |
 | 관리자 병원 회원 삭제 | 계정·등록 일치 확인 → 병원의 `RESERVED` 예약 취소·자리 반환·의료진 비활성·일정 폐쇄 → 계정·등록·관련 인증 자료 삭제 → 완료 상태·기본 카탈로그·예약·의료진·일정·이력 보존 |
 | 병원 가입 | `hospitalBusinessClaims` 공통 문서 갱신·중복 검사 → `users` 병원 계정 + `hospitalRegistrations` 생성 → `hospitalSignupVerifications` 소모 |
@@ -827,7 +859,7 @@ TTL은 만료 문서를 MongoDB가 백그라운드에서 정리하는 기능이�
 | 병원 자료와 수집 기록 | 병원 내용이 그대로면 문서를 다시 쓰지 않고도 오늘 전체 작업의 성공 여부를 확인한다. |
 | 전체 병원 기본 자료와 등록 명단 | 전국 자료를 보존한 채 실제로 서비스에 가입한 병원만 공개하고, 병원 소속·운영 진료과를 공공 원본과 구분한다. |
 
-따라서 23개 모두가 사용자가 입력하는 화면 하나씩을 뜻하지 않는다. 핵심 5개와 병원 등록 명단을 중심으로 동작하고 보조 컬렉션이 인증·재시도·API 재사용을 지원한다.
+따라서 24개 모두가 사용자가 입력하는 화면 하나씩을 뜻하지 않는다. 핵심 5개와 병원 등록 명단을 중심으로 동작하고 보조 컬렉션이 인증·재시도·API 재사용을 지원한다.
 
 ### 수집과 보관 원칙
 
@@ -884,5 +916,6 @@ TTL은 만료 문서를 MongoDB가 백그라운드에서 정리하는 기능이�
 | 병원 의료진·일정 관리, 개인·병원 예약 권한·이력 | [BookingService.java](../backend/src/main/java/kr/dmu/hospital/booking/BookingService.java), [HospitalManagementController.java](../backend/src/main/java/kr/dmu/hospital/booking/HospitalManagementController.java), [BookingIndexes.java](../backend/src/main/java/kr/dmu/hospital/booking/BookingIndexes.java) |
 | 기본 정보 지역별 수집·변경 비교·잠금 | [sync-hospital-catalog.mjs](../scripts/sync-hospital-catalog.mjs) |
 | 진료과 코드표 | [Departments.java](../backend/src/main/java/kr/dmu/hospital/integration/Departments.java) |
+| 방문 리뷰 입력, 대상별 평균과 개수 | [VisitReviewInput.java](../backend/src/main/java/kr/dmu/hospital/booking/VisitReviewInput.java), [ReviewRatings.java](../backend/src/main/java/kr/dmu/hospital/booking/ReviewRatings.java) |
 
-확인 기준: 기존 2026-11-22 구조에 2026-11-25 병원 가입·관리 코드를 반영했다. 필드와 처리 방식을 바꿀 때 이 문서와 [API 계약](api-contract.md), [아키텍처](architecture.md)도 함께 갱신한다.
+2026-11-29 진료 완료와 병원·의료진 방문 리뷰 구현을 기준으로 갱신했다. API 응답과 서비스 구성은 [API 계약](api-contract.md)과 [아키텍처](architecture.md)에서 확인할 수 있다.
