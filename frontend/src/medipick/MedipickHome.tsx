@@ -1,7 +1,7 @@
 import { memo, useCallback, useEffect, useRef, useState } from 'react'
 import type { CSSProperties, FormEvent } from 'react'
 import { ArrowDown, ArrowRight, ArrowUp, Search, Sparkles } from 'lucide-react'
-import { DEPARTMENTS } from '../api'
+import { departmentName } from '../api'
 import type { HomeProps } from './flow'
 import './film.css'
 import ScenePanes from './LiveScenes'
@@ -10,6 +10,7 @@ import { advanceFilmPosition } from './filmMotion'
 
 type FrameStyle = CSSProperties & Record<string, string | number>
 const Scenes = memo(ScenePanes)
+const homeDepartments = ['01', '05', '13', '14', '11', '23'].map(code => ({ code, name: departmentName(code) }))
 const chapters = [
   { id: 'top', pane: '', name: '시작', short: '시작', title: ['내게 맞는 병원,', '여기서 찾아요.'], detail: '' },
   { id: 'consult', pane: 'chat', name: 'AI 상담', short: '상담', title: ['어디가', '불편하세요?'], detail: '불편한 점과 진료 목적을 이야기해 주세요. 가까운 의원과 전문 진료기관 중 원하는 방향을 함께 찾아요.' },
@@ -76,7 +77,7 @@ function HomeSearch() {
       <input id="film-search-query" type="search" placeholder={field === 'region' ? '예) 서울, 종로구' : '병원 이름 입력'} value={query} onChange={event => setQuery(event.target.value)}/>
       <button type="submit">검색</button>
     </form>
-    <nav aria-label="진료과별 병원 찾기">{DEPARTMENTS.map(department =>
+    <nav aria-label="진료과별 병원 찾기">{homeDepartments.map(department =>
       <a key={department.code} href={'#/search?department=' + department.code}>{department.name}</a>)}</nav>
   </section>
 }

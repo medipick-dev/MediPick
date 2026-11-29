@@ -120,6 +120,24 @@ class HospitalRecommendationMongoTest {
         assertEquals(2, mongo.getCollection(HospitalCatalog.COLLECTION).countDocuments());
     }
 
+    @Test void dentalAndKoreanMedicineSpecialtiesUseManagedDepartmentsAndCorrectHospitalTypes() {
+        for (String code : List.of("55", "61", "86")) {
+            String type = code.equals("86") ? "한방병원" : "치과병원";
+            Document hospital = hospital(code, "등록 " + type + code, "서울특별시 종로구 대학로 101", type, 37.58, 127.0)
+                    .append("departmentCodes", List.of()).append("departments", List.of());
+            mongo.save(hospital, HospitalCatalog.COLLECTION);
+            mongo.save(new Document("_id", code).append("status", "ACTIVE")
+                    .append("departmentCodes", List.of(code))
+                    .append("departments", List.of(new Document("code", code).append("name", Departments.name(code)))), RegisteredHospitals.COLLECTION);
+            List<?> items = (List<?>) service.recommend(code, Departments.name(code), "서울", "NEARBY", false, null, null).get("items");
+            assertEquals(1, items.size(), code);
+            assertEquals(code, ((Map<?, ?>) items.getFirst()).get("id"));
+            assertEquals(code, ((Map<?, ?>) items.getFirst()).get("departmentCode"));
+        }
+        assertTrue(((List<?>) service.recommend("01", "내과", "서울", "NEARBY", false, null, null).get("items")).isEmpty());
+        verifyNoInteractions(web);
+    }
+
     private void save(Document hospital) {
         mongo.save(hospital, HospitalCatalog.COLLECTION);
         mongo.save(new Document("_id", hospital.getString("_id")).append("status", "ACTIVE")

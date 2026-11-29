@@ -18,14 +18,35 @@ export type HospitalLookup = VerifiedHospitalLookup | {businessNumber:string;can
 export type HospitalLoginLookup = {businessNumber:string;candidates:HospitalAccountInfo[]};
 export type HospitalReservation = Reservation & {patientName:string;patientPhone:string};
 export type Slot = {id:string;doctorId:string;startAt:string;capacity:number;reservedCount:number;remaining:number;closed:boolean};
-export type Reservation = {id:string;status:'RESERVED'|'CANCELED';startAt:string;slotId:string;doctorId:string;hospitalId:string;hospitalName:string;departmentName:string;doctorName:string;createdAt:string};
+export type Reservation = {id:string;status:'RESERVED'|'CANCELED';startAt:string;slotId:string;doctorId:string;hospitalId:string;hospitalName:string;departmentCode?:string;departmentName:string;doctorName:string;createdAt:string};
 export type Message = {role:'user'|'assistant';content:string};
 export type ChatLocation = {latitude:number;longitude:number};
 export type ChatRequest = {messages:Message[];location?:ChatLocation};
 export type CarePreference = 'NEARBY'|'SPECIALIST'|'UNDECIDED';
 export type ChatResult = {reply:string;hospitals:Hospital[];departmentCode?:string;departmentName?:string;needsMoreInfo:boolean;emergency:boolean;mode:'AI'|'FALLBACK';source?:string;notice?:string;carePreference:CarePreference;careGuidance?:string;followUpOptions?:string[];specialty?:string;stage?:'CONTEXT'|'PREFERENCE'|'LOCATION'|'RESULTS'|'EMERGENCY';promptCare?:boolean};
 export type Meta = {serviceName:string;model:string;virtualReservation:boolean;departments:Department[];integrations:{openai:boolean;hira:boolean}};
-export const DEPARTMENTS:Department[] = [{code:'01',name:'내과'},{code:'05',name:'정형외과'},{code:'13',name:'이비인후과'},{code:'14',name:'피부과'},{code:'11',name:'소아청소년과'},{code:'23',name:'가정의학과'}];
+// HIRA hospital department codes: https://www.data.go.kr/data/15051059/fileData.do
+export const DEPARTMENTS:Department[] = [
+  {code:'01',name:'내과'}, {code:'02',name:'신경과'}, {code:'03',name:'정신건강의학과'},
+  {code:'04',name:'외과'}, {code:'05',name:'정형외과'}, {code:'06',name:'신경외과'},
+  {code:'07',name:'심장혈관흉부외과'}, {code:'08',name:'성형외과'}, {code:'09',name:'마취통증의학과'},
+  {code:'10',name:'산부인과'}, {code:'11',name:'소아청소년과'}, {code:'12',name:'안과'},
+  {code:'13',name:'이비인후과'}, {code:'14',name:'피부과'}, {code:'15',name:'비뇨의학과'},
+  {code:'16',name:'영상의학과'}, {code:'17',name:'방사선종양학과'}, {code:'18',name:'병리과'},
+  {code:'19',name:'진단검사의학과'}, {code:'20',name:'결핵과'}, {code:'21',name:'재활의학과'},
+  {code:'22',name:'핵의학과'}, {code:'23',name:'가정의학과'}, {code:'24',name:'응급의학과'},
+  {code:'25',name:'직업환경의학과'}, {code:'26',name:'예방의학과'}, {code:'49',name:'치과'},
+  {code:'50',name:'구강악안면외과'}, {code:'51',name:'치과보철과'}, {code:'52',name:'치과교정과'},
+  {code:'53',name:'소아치과'}, {code:'54',name:'치주과'}, {code:'55',name:'치과보존과'},
+  {code:'56',name:'구강내과'}, {code:'57',name:'영상치의학과'}, {code:'58',name:'구강병리과'},
+  {code:'59',name:'예방치과'}, {code:'61',name:'통합치의학과'}, {code:'80',name:'한방내과'},
+  {code:'81',name:'한방부인과'}, {code:'82',name:'한방소아과'}, {code:'83',name:'한방안·이비인후·피부과'},
+  {code:'84',name:'한방신경정신과'}, {code:'85',name:'침구과'}, {code:'86',name:'한방재활의학과'},
+  {code:'87',name:'사상체질과'}, {code:'88',name:'한방응급'},
+];
+export function reservationDepartmentCode(reservation:Pick<Reservation,'departmentCode'|'departmentName'>,departments:Department[]=[]){
+  return reservation.departmentCode||departments.find(d=>d.name===reservation.departmentName)?.code||DEPARTMENTS.find(d=>d.name===reservation.departmentName)?.code;
+}
 const TOKEN = 'hospital-session-token';
 const sessionRenewals=new Map<string,number>();
 export function getToken(){ return sessionStorage.getItem(TOKEN); }

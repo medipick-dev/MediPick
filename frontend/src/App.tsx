@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { FormEvent, ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { CalendarDays, Check, CheckCircle2, ChevronLeft, ChevronRight, ClipboardList, Clock3, Hospital as HospitalIcon, Info, LoaderCircle, LogOut, MapPin, Menu, Phone, Plus, Search, Send, Settings2, ShieldCheck, Sparkles, Stethoscope, UserRound, X, AlertCircle, RefreshCw, CalendarCheck2, ExternalLink, Building2 } from 'lucide-react';
-import { api, ApiError, clearToken, dateLabel, DEPARTMENTS, departmentName, fetchedLabel, getToken, normalizePhone, queryString, setToken, timeLabel, today } from './api';
+import { api, ApiError, clearToken, dateLabel, DEPARTMENTS, departmentName, fetchedLabel, getToken, normalizePhone, queryString, reservationDepartmentCode, setToken, timeLabel, today } from './api';
 import MedipickHome from './medipick/MedipickHome';
 import {DoctorPortrait} from './medipick/FilmVisual';
 import type {BookingDraft, HomeRecommendation} from './medipick/flow';
@@ -391,7 +391,7 @@ function ReservationsPage({user,ready,login,onBooking,notify}:{user:User|null;re
   const [changing,setChanging]=useState('');
   const reservations=useQuery({queryKey:['reservations',user?.id],queryFn:()=>api<{items:Reservation[]}>('/reservations'),enabled:!!user});
   const cancel=useMutation({mutationFn:(r:Reservation)=>api<Reservation>(`/reservations/${r.id}`,{method:'DELETE',headers:{'Idempotency-Key':`cancel-${r.id}`}}),onSuccess:()=>{setCancelTarget(null);queryClient.invalidateQueries({queryKey:['reservations']});queryClient.invalidateQueries({queryKey:['slots']});notify('예약을 취소했어요.');}});
-  async function change(r:Reservation){setChanging(r.id);setChangeError('');try{const hospital=await api<Hospital>(`/hospitals/${r.hospitalId}`);const dept=DEPARTMENTS.find(d=>d.name===r.departmentName)?.code||hospital.departmentCode||'01';onBooking(hospital,dept,r);}catch(e){setChangeError(e instanceof Error?e.message:'병원 정보를 불러오지 못했어요.');}finally{setChanging('');}}
+  async function change(r:Reservation){setChanging(r.id);setChangeError('');try{const hospital=await api<Hospital>(`/hospitals/${r.hospitalId}`);const dept=reservationDepartmentCode(r,hospital.departments);if(!dept)throw new Error('기존 예약의 진료과를 확인할 수 없어요. 병원에 문의해 주세요.');onBooking(hospital,dept,r);}catch(e){setChangeError(e instanceof Error?e.message:'병원 정보를 불러오지 못했어요.');}finally{setChanging('');}}
   if(!ready)return <div className="page-wrap"><Loading/></div>;
   if(!user)return <EmptyPage icon={<ClipboardList/>} title="내 예약을 한눈에 확인하세요" body="로그인하면 예약한 일정을 확인하고 변경하거나 취소할 수 있어요." action="로그인하기" onAction={login}/>;
   const items=reservations.data?.items.filter(r=>r.status===tab)||[];

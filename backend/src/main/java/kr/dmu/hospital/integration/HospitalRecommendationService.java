@@ -43,8 +43,8 @@ public class HospitalRecommendationService {
         List<Document> conditions = regionConditions(region);
         // Primary outpatient services. Unknown types, nursing facilities and tertiary hospitals are not called nearby first-care options.
         List<String> types = switch (department) {
-            case "49" -> List.of("치과의원", "치과병원");
-            case "80" -> List.of("한의원", "한방병원");
+            case "49", "50", "51", "52", "53", "54", "55", "56", "57", "58", "59", "61" -> List.of("치과의원", "치과병원");
+            case "80", "81", "82", "83", "84", "85", "86", "87", "88" -> List.of("한의원", "한방병원");
             case "03" -> List.of("의원", "병원", "정신병원", "종합병원");
             default -> List.of("의원", "병원", "종합병원");
         };

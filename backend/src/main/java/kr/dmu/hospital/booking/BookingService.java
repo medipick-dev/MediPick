@@ -67,12 +67,15 @@ public class BookingService {
         Date start = atSeoul(date, LocalTime.MIN);
         Date end = atSeoul(date.plusDays(1), LocalTime.MIN);
         Criteria criteria = Criteria.where("doctorId").is(doctorId).and("startAt").gte(start).lt(end);
-        if (!admin) criteria.and("isVirtual").is(false);
         List<Document> found = mongo.find(Query.query(criteria).with(Sort.by("startAt")), Document.class, "timeSlots");
+        Map<Date, Document> byTime = new TreeMap<>();
+        for (Document planned : PlannedSchedules.slots(doctor, date)) byTime.put(planned.getDate("startAt"), planned);
+        // Explicit rows, including closures and legacy virtual rows, always override the plan.
+        for (Document stored : found) byTime.put(stored.getDate("startAt"), stored);
         List<Document> result = new ArrayList<>();
         Date now = new Date();
-        for (Document slot : found) {
-            if (admin || slot.getDate("startAt").after(now)) {
+        for (Document slot : byTime.values()) {
+            if ((admin || Boolean.FALSE.equals(slot.getBoolean("isVirtual"))) && (admin || slot.getDate("startAt").after(now))) {
                 result.add(slotView(slot));
             }
         }
@@ -113,7 +116,7 @@ public class BookingService {
             if (!"RESERVED".equals(reservation.getString("status"))) {
                 throw new ApiException(409, "취소된 예약은 변경할 수 없습니다.");
             }
-            if (slotId.equals(reservation.getString("slotId"))) {
+            if (PlannedSchedules.canonicalId(slotId).equals(reservation.getString("slotId"))) {
                 return reservationView(reservation);
             }
             ensureFuture(reservation.getDate("startAt"));
@@ -245,6 +248,7 @@ public class BookingService {
         if (capacity < 0 || capacity > 100) {
             throw new ApiException(400, "정원은 0~100명 사이로 입력해 주세요.");
         }
+        slotId = materializePlannedSlot(slotId, false);
         Document existing = requireDocument("timeSlots", slotId, "시간표를 찾을 수 없습니다.");
         Document doctor = requireDocument("doctors", existing.getString("doctorId"), "의료진을 찾을 수 없습니다.");
         requireNotDeletedDoctor(doctor);
@@ -356,6 +360,11 @@ public class BookingService {
     public Document editManagedSlot(String slotId, int capacity, boolean closed) {
         return runWithRetry(() -> {
             String hospitalId = requireHospitalManager(true).getString("_id");
+            PlannedSchedules.Target target = PlannedSchedules.target(slotId);
+            if (target != null) {
+                ownedDoctor(target.doctorId(), hospitalId);
+                return editSlot(slotId, capacity, closed);
+            }
             Document slot = requireDocument("timeSlots", slotId, "시간표를 찾을 수 없습니다.");
             ownedDoctor(slot.getString("doctorId"), hospitalId);
             return editSlot(slotId, capacity, closed);
@@ -400,7 +409,7 @@ public class BookingService {
             Document reservation = hospitalReservation(reservationId, hospitalId);
             if (!"RESERVED".equals(reservation.getString("status"))) throw new ApiException(409, "취소된 예약은 변경할 수 없습니다.");
             ensureFuture(reservation.getDate("startAt"));
-            if (slotId.equals(reservation.getString("slotId"))) return reservationView(reservation);
+            if (PlannedSchedules.canonicalId(slotId).equals(reservation.getString("slotId"))) return reservationView(reservation);
             lockPatient(reservation.getString("userId"));
             Document nextSlot = acquireSlot(slotId);
             ownedDoctor(nextSlot.getString("doctorId"), hospitalId);
@@ -591,6 +600,7 @@ public class BookingService {
     }
 
     private Document acquireSlot(String slotId) {
+        slotId = materializePlannedSlot(slotId, true);
         Document filter = new Document("_id", slotId).append("closed", false).append("isVirtual", false)
                 .append("startAt", new Document("$gt", new Date()))
                 .append("$expr", new Document("$lt", List.of("$reservedCount", "$capacity")));
@@ -600,6 +610,29 @@ public class BookingService {
             throw new ApiException(409, "선택한 시간이 마감되었거나 예약할 수 없습니다. 다른 시간을 선택해 주세요.");
         }
         return slot;
+    }
+
+    /** Called only inside an existing booking/edit transaction; public reads never materialize a plan. */
+    private String materializePlannedSlot(String slotId, boolean booking) {
+        PlannedSchedules.Target target = PlannedSchedules.target(slotId);
+        if (target == null) return slotId;
+        if (!target.startAt().isAfter(Instant.now())) throw PlannedSchedules.unavailable();
+        Document doctor;
+        if (booking) doctor = bookingDoctor(target.doctorId());
+        else {
+            // Editing a plan's slot may be allowed for an inactive doctor, but never for a deleted/virtual doctor.
+            doctor = mongo.findAndModify(Query.query(Criteria.where("_id").is(target.doctorId())
+                            .and("isVirtual").is(false).and("deleted").ne(true)), new Update().inc("bookingVersion", 1),
+                    FindAndModifyOptions.options().returnNew(true), Document.class, "doctors");
+            if (doctor == null) throw PlannedSchedules.unavailable();
+        }
+        requireRegisteredHospital(doctor.getString("hospitalId"));
+        Document slot = PlannedSchedules.requireSlot(doctor, target);
+        Update defaults = slotInsert(target.doctorId(), slot.getDate("startAt"), slot.getInteger("capacity"))
+                .setOnInsert("schedulePlanVersion", target.version());
+        if (doctor.get("seedBatchId") instanceof String batch) defaults.setOnInsert("seedBatchId", batch);
+        mongo.upsert(Query.query(Criteria.where("_id").is(slot.getString("_id"))), defaults, "timeSlots");
+        return slot.getString("_id");
     }
 
     private void releaseSlot(String slotId) {

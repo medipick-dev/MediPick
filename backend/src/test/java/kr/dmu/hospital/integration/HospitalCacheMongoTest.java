@@ -316,6 +316,25 @@ class HospitalCacheMongoTest {
         assertEquals(List.of("01"), mongo.findById(id("managed"), Document.class, HospitalCatalog.COLLECTION).get("departmentCodes"));
     }
 
+    @Test
+    void managedDentalSpecialtyIsSearchableWhenBasicCatalogHasNoDepartment() {
+        insert(basic("dental", "등록 치과병원", "서울", "01")
+                .append("departmentCodes", List.of()).append("departments", List.of()));
+        mongo.updateFirst(Query.query(Criteria.where("_id").is(id("dental"))), new Update()
+                .set("departmentCodes", List.of("55", "61"))
+                .set("departments", List.of(new Document("code", "55").append("name", "치과보존과"),
+                        new Document("code", "61").append("name", "통합치의학과"))), RegisteredHospitals.COLLECTION);
+        List<?> items = (List<?>) service.search("", "서울", "55").get("items");
+        assertEquals(1, items.size());
+        Map<?, ?> hospital = (Map<?, ?>) items.getFirst();
+        assertEquals(id("dental"), hospital.get("id"));
+        assertEquals("55", hospital.get("departmentCode"));
+        assertEquals(2, ((List<?>) hospital.get("departments")).size());
+        assertTrue(((List<?>) service.search("", "서울", "49").get("items")).isEmpty());
+        assertEquals(List.of(), mongo.findById(id("dental"), Document.class, HospitalCatalog.COLLECTION).get("departmentCodes"));
+        verifyNoInteractions(hira);
+    }
+
     private void insert(Document row) {
         mongo.insert(row, HospitalCatalog.COLLECTION);
         mongo.insert(new Document("_id", row.getString("_id")).append("status", "ACTIVE")
