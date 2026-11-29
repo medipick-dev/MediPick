@@ -13,40 +13,52 @@ import java.util.Map;
 import javax.xml.XMLConstants;
 import javax.xml.parsers.DocumentBuilderFactory;
 import kr.dmu.hospital.common.ApiException;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 import org.springframework.web.reactive.function.client.WebClient;
 import org.w3c.dom.Element;
 import org.w3c.dom.NodeList;
 import org.xml.sax.InputSource;
+import reactor.core.publisher.Mono;
 
 @Component
 public class ComwelClient {
     private static final String ENDPOINT = "https://apis.data.go.kr/B490001/gySjbPstateInfoService/getGySjBoheomBsshItem";
     private final String key;
+    private final String endpoint;
     private final WebClient client;
 
+    @Autowired
     public ComwelClient(@Value("${app.comwel.api-key:}") String key) {
+        this(key, ENDPOINT);
+    }
+
+    ComwelClient(String key, String endpoint) {
         this.key = key == null ? "" : (key.contains("%") ? URLDecoder.decode(key.trim(), StandardCharsets.UTF_8) : key.trim());
+        this.endpoint = endpoint;
         client = WebClient.builder().codecs(config -> config.defaultCodecs().maxInMemorySize(512 * 1024)).build();
     }
 
     public List<Map<String, String>> lookup(String businessNumber) {
         if (key.isBlank()) throw new ApiException(503, "사업자번호 조회 설정을 확인해 주세요.");
-        List<Map<String, String>> result = new ArrayList<>();
-        for (String insurance : List.of("1", "2")) {
-            try {
-                String url = ENDPOINT + "?serviceKey=" + URLEncoder.encode(key, StandardCharsets.UTF_8)
-                        + "&v_saeopjaDrno=" + businessNumber + "&opaBoheomFg=" + insurance + "&pageNo=1&numOfRows=100";
-                String xml = client.get().uri(URI.create(url)).retrieve().bodyToMono(String.class)
-                        .timeout(Duration.ofSeconds(15)).block();
-                result.addAll(parseXml(xml));
-            } catch (Exception error) {
-                // Authenticated upstream URLs must never appear in logs or responses.
-                throw unavailable();
-            }
+        try {
+            return Mono.zip(insuranceRecords(businessNumber, "1"), insuranceRecords(businessNumber, "2"), (first, second) -> {
+                List<Map<String, String>> result = new ArrayList<>(first);
+                result.addAll(second);
+                return result;
+            }).block();
+        } catch (RuntimeException error) {
+            // Authenticated upstream URLs must never appear in logs or responses.
+            throw unavailable();
         }
-        return result;
+    }
+
+    private Mono<List<Map<String, String>>> insuranceRecords(String businessNumber, String insurance) {
+        String url = endpoint + "?serviceKey=" + URLEncoder.encode(key, StandardCharsets.UTF_8)
+                + "&v_saeopjaDrno=" + businessNumber + "&opaBoheomFg=" + insurance + "&pageNo=1&numOfRows=100";
+        return client.get().uri(URI.create(url)).retrieve().bodyToMono(String.class)
+                .timeout(Duration.ofSeconds(15)).defaultIfEmpty("").map(ComwelClient::parseXml);
     }
 
     static List<Map<String, String>> parseXml(String xml) {

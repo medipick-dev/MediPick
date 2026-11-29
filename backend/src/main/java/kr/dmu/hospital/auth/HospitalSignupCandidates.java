@@ -55,12 +55,17 @@ public class HospitalSignupCandidates {
                 SearchName name = searchName(business.get("saeopjangNm"));
                 byName.computeIfAbsent(name, unused -> new ArrayList<>()).add(business);
             }
+            if (byName.keySet().stream().anyMatch(name -> !name.coversFacility)) {
+                // An operator name already requires the complete area. Narrow queries cannot add coverage.
+                pagesLeft -= fetch(region, null, pagesLeft, deadline, fetchedAt, byPost.keySet(), candidates);
+                continue;
+            }
             for (var entry : byName.entrySet()) {
                 SearchName name = entry.getKey();
                 if (name.text != null) {
                     pagesLeft -= fetch(region, name.text, pagesLeft, deadline, fetchedAt, byPost.keySet(), candidates);
                 }
-                if (!name.coversFacility || entry.getValue().stream().anyMatch(business ->
+                if (entry.getValue().stream().anyMatch(business ->
                         candidates.values().stream().noneMatch(h -> HospitalBusinessMatch.matches(business, h, businessNumber)))) {
                     // This complete geographic query also covers all remaining workplaces in this area.
                     pagesLeft -= fetch(region, null, pagesLeft, deadline, fetchedAt, byPost.keySet(), candidates);

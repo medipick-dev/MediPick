@@ -47,7 +47,7 @@ class HiraSignupCandidatesHttpTest {
     }
 
     @Test
-    void searchesByNameFirstThenFindsBothUniversityFacilitiesOnALaterGeographicPage() {
+    void skipsOperatorNameAndFindsBothUniversityFacilitiesOnALaterGeographicPage() {
         String unrelated = IntStream.range(0, 100).mapToObj(i -> row("other-" + i, "다른의원", "12345", CAMPUS)).collect(Collectors.joining());
         String campusRows = row("medical", MEDICAL, POST, CAMPUS) + row("dental", DENTAL, POST, CAMPUS)
                 + row("wrong-post", DENTAL, "99999", CAMPUS) + row("wrong-address", DENTAL, POST, CAMPUS + "-9");
@@ -67,17 +67,54 @@ class HiraSignupCandidatesHttpTest {
         assertEquals("종합병원", basic.get("apiFields", Document.class).getString("clCdNm"));
         assertTrue(basic.getBoolean("active"));
         assertNotNull(basic.getDate("basicFetchedAt"));
-        assertEquals(List.of("1", "1", "2"), requests.stream().map(p -> p.get("pageNo")).toList());
-        assertEquals("연세대학교의료원", requests.getFirst().get("yadmNm"));
-        assertFalse(requests.getLast().containsKey("yadmNm"));
+        assertEquals(List.of("1", "2"), requests.stream().map(p -> p.get("pageNo")).toList());
         for (var p : requests) {
             assertEquals("110000", p.get("sidoCd"));
             assertEquals("110010", p.get("sgguCd"));
             assertEquals("100", p.get("numOfRows"));
             assertFalse(p.containsKey("zipCd"));
+            assertFalse(p.containsKey("yadmNm"));
         }
-        var direct = candidates.find(List.of(business, business(MEDICAL, POST, CAMPUS)), BUSINESS);
-        assertEquals(List.of(MEDICAL), direct.stream().map(d -> d.getString("name")).toList());
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void anOperatorInEitherRecordOrderUsesOneAreaQueryAndPreservesDirectMatchPriority(boolean operatorFirst) {
+        serve(p -> page(1, 2, row("medical", MEDICAL, POST, CAMPUS) + row("dental", DENTAL, POST, CAMPUS)));
+        var operator = business("연세대학교의료원", POST, CAMPUS);
+        var facility = business(MEDICAL, POST, CAMPUS);
+        var found = candidates.find(operatorFirst ? List.of(operator, facility) : List.of(facility, operator), BUSINESS);
+        assertEquals(List.of(MEDICAL), found.stream().map(d -> d.getString("name")).toList());
+        assertEquals(1, requests.size());
+        assertFalse(requests.getFirst().containsKey("yadmNm"));
+    }
+
+    @Test
+    void skippingOperatorNamesStillVisitsEveryWorkplaceRegion() {
+        String address = "경기도 수원시 영통구 대학로 10";
+        serve(p -> "110010".equals(p.get("sgguCd"))
+                ? page(1, 2, row("medical", MEDICAL, POST, CAMPUS) + row("dental", DENTAL, POST, CAMPUS))
+                : page(1, 1, row("clinic", "솔빛의원", "12345", address)));
+        var found = candidates.find(List.of(business("연세대학교의료원", POST, CAMPUS),
+                business("솔빛의원", "12345", address)), BUSINESS);
+        // As before, a direct match across any workplace takes priority over affiliation-only matches.
+        assertEquals(List.of("clinic"), found.stream().map(d -> d.getString("externalId")).toList());
+        assertEquals(List.of("110010", "310604"), requests.stream().map(p -> p.get("sgguCd")).toList());
+        assertFalse(requests.getFirst().containsKey("yadmNm"));
+        assertEquals("빛", requests.getLast().get("yadmNm"));
+    }
+
+    @Test
+    void anOperatorAreaFailureNeverReturnsOnlyTheFacilitiesSeenSoFar() {
+        String first = row("medical", MEDICAL, POST, CAMPUS) + IntStream.range(1, 100)
+                .mapToObj(i -> row("other-" + i, "다른의원", "12345", CAMPUS)).collect(Collectors.joining());
+        serve(p -> "1".equals(p.get("pageNo")) ? page(1, 101, first)
+                : "<response><header><resultCode>99</resultCode></header></response>");
+        var exception = assertThrows(ApiException.class,
+                () -> candidates.find(List.of(business("연세대학교의료원", POST, CAMPUS)), BUSINESS));
+        assertEquals(503, exception.getStatus());
+        assertEquals(List.of("1", "2"), requests.stream().map(p -> p.get("pageNo")).toList());
+        assertTrue(requests.stream().noneMatch(p -> p.containsKey("yadmNm")));
     }
 
     @Test
