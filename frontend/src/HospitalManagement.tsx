@@ -1,7 +1,7 @@
 import {useEffect,useId,useRef,useState} from 'react';
 import type {FormEvent,ReactNode} from 'react';
 import {useMutation,useQuery,useQueryClient} from '@tanstack/react-query';
-import {AlertCircle,Building2,CalendarDays,CalendarCheck2,CheckCircle2,Clock3,ClipboardList,LoaderCircle,MapPin,Plus,RefreshCw,Settings2,ShieldCheck,Stethoscope,X} from 'lucide-react';
+import {AlertCircle,Building2,CalendarDays,CalendarClock,CalendarCheck2,CheckCircle2,CircleX,Clock3,ClipboardList,LoaderCircle,MapPin,Plus,RefreshCw,Settings2,ShieldCheck,Stethoscope,X} from 'lucide-react';
 import {api,dateLabel,DEPARTMENTS,queryString,timeLabel,today} from './api';
 import type {AuthResult,DeleteMemberResult,Department,Doctor,HospitalAccountInfo,HospitalReservation,Slot,User} from './api';
 import {formatPhone} from './phoneFormatting';
@@ -148,7 +148,31 @@ function ReservationsPanel({userId,doctors,refresh,notify}:{userId:string;doctor
   return <section className="panel hospital-section"><div className="section-heading"><div><h2>병원 예약 관리</h2><p>우리 병원으로 들어온 예약만 표시돼요.</p></div><span className="count-pill">{items.length}건</span></div><div className="hospital-schedule-filters"><label className="field">예약 상태<select value={status} onChange={e=>setStatus(e.target.value)}><option value="RESERVED">예약 중</option><option value="COMPLETED">완료 내역</option><option value="CANCELED">취소 내역</option><option value="">전체</option></select></label><label className="field">예약 날짜<input type="date" value={date} onChange={e=>setDate(e.target.value)}/></label><button className="button secondary small" disabled={!date} onClick={()=>setDate('')}>전체 날짜</button></div>
     {reservations.isLoading?<Loading/>:reservations.isError?<ErrorNotice error={reservations.error} retry={()=>reservations.refetch()}/>:items.length?<div className="managed-reservations">{items.map(reservation=>{
       const editable=reservation.status==='RESERVED'&&Date.parse(reservation.startAt)>Date.now();
-      return <article className="managed-reservation" key={reservation.id}><div className="managed-reservation-time"><CalendarCheck2 size={22}/><strong>{dateLabel(reservation.startAt)}</strong><span>{timeLabel(reservation.startAt)}</span></div><div className="managed-reservation-detail"><span className={`status-badge ${reservation.status==='CANCELED'?'canceled':reservation.status==='COMPLETED'?'completed':''}`}>{statusLabels[reservation.status]}</span><h3>{reservation.patientName||'예약자'}</h3><p>{reservation.patientPhone?formatPhone(reservation.patientPhone):'연락처 미등록'}</p><p>{reservation.departmentName} · {reservation.doctorName}</p>{reservation.status==='COMPLETED'&&reservation.completedAt&&<p className="reservation-completed-time">완료 처리 · {dateLabel(reservation.completedAt)} {timeLabel(reservation.completedAt)}</p>}<small>예약 번호 {reservation.id.slice(0,8).toUpperCase()}</small></div>{reservation.status==='RESERVED'&&<div className="managed-reservation-actions">{editable&&<><button className="button outline small" onClick={()=>setChanging(reservation)}>일정 변경</button><button className="button quiet small" onClick={()=>{cancel.reset();setCancelKey(crypto.randomUUID());setCanceling(reservation);}}>예약 취소</button></>}<button className="button primary small" onClick={()=>{complete.reset();setCompleteKey(crypto.randomUUID());setCompleting(reservation);}}><CheckCircle2 size={16}/>진료 완료</button></div>}</article>;
+      return <article className="managed-reservation" key={reservation.id}><div className="managed-reservation-time"><CalendarCheck2 size={22}/><strong>{dateLabel(reservation.startAt)}</strong><span>{timeLabel(reservation.startAt)}</span></div><div className="managed-reservation-detail"><span className={`status-badge ${reservation.status==='CANCELED'?'canceled':reservation.status==='COMPLETED'?'completed':''}`}>{statusLabels[reservation.status]}</span><h3>{reservation.patientName||'예약자'}</h3><p>{reservation.patientPhone?formatPhone(reservation.patientPhone):'연락처 미등록'}</p><p>{reservation.departmentName} · {reservation.doctorName}</p>{reservation.status==='COMPLETED'&&reservation.completedAt&&<p className="reservation-completed-time">완료 처리 · {dateLabel(reservation.completedAt)} {timeLabel(reservation.completedAt)}</p>}<small>예약 번호 {reservation.id.slice(0,8).toUpperCase()}</small></div>
+        {reservation.status === 'RESERVED' && (
+          <div className="managed-reservation-actions">
+            <button className="button primary small" onClick={() => {
+              complete.reset();
+              setCompleteKey(crypto.randomUUID());
+              setCompleting(reservation);
+            }}>
+              <CheckCircle2 size={16} aria-hidden="true"/>진료 완료
+            </button>
+            {editable && <>
+              <button className="button outline small" onClick={() => setChanging(reservation)}>
+                <CalendarClock size={16} aria-hidden="true"/>일정 변경
+              </button>
+              <button className="button reservation-cancel small" onClick={() => {
+                cancel.reset();
+                setCancelKey(crypto.randomUUID());
+                setCanceling(reservation);
+              }}>
+                <CircleX size={16} aria-hidden="true"/>예약 취소
+              </button>
+            </>}
+          </div>
+        )}
+      </article>;
     })}</div>:<div className="empty-inline"><ClipboardList size={34}/><h3>조건에 맞는 예약이 없어요</h3><p>날짜와 예약 상태를 변경해 확인해 보세요.</p></div>}
     {changing&&<ReservationChanger reservation={changing} doctors={doctors} userId={userId} close={()=>setChanging(null)} saved={()=>{setChanging(null);refresh();notify('예약 일정을 변경했어요.');}}/>}
     {canceling&&<Modal title="예약을 취소할까요?" close={()=>setCanceling(null)} busy={cancel.isPending}><p className="dialog-copy">{canceling.patientName} · {canceling.doctorName}<br/>{dateLabel(canceling.startAt)} {timeLabel(canceling.startAt)}</p><p className="muted">취소하면 해당 시간의 예약 가능 인원이 복구돼요.</p>{cancel.isError&&<ErrorNotice error={cancel.error}/>}<div className="dialog-actions"><button className="button secondary" onClick={()=>setCanceling(null)} disabled={cancel.isPending}>유지하기</button><button className="button danger" onClick={()=>cancel.mutate()} disabled={cancel.isPending}>{cancel.isPending?'취소 중':'예약 취소'}</button></div></Modal>}
