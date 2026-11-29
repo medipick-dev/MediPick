@@ -100,6 +100,27 @@ CORS 필터를 가장 먼저 실행하여 허용한 화면 출처와 HTTP 메서
 
 컨트롤러 처리 중 발생한 업무 오류는 `ApiException`의 상태와 안내 문구를 사용하고, JSON·파라미터 형식 오류는 `400`, 예상하지 못한 오류는 내부 정보를 제외한 공통 `500` 응답으로 변환합니다. 이 처리는 `@RestControllerAdvice`가 담당합니다. 컨트롤러에 도달하기 전의 인증·권한 오류와 저장 구조 점검 응답은 각 필터에서 처리합니다. 프론트엔드는 상태와 안내 문구를 받아 재로그인·재시도 등 필요한 동작을 표시합니다. [ApiErrorHandler](backend/src/main/java/kr/dmu/hospital/common/ApiErrorHandler.java)
 
+### 화면별 요청 처리 예시
+
+**화면 주소와 API 요청은 서로 다른 단계입니다.** `/search`를 직접 열면 Vercel이 정적 SPA를 제공하고 React가 병원 찾기 화면을 구성합니다. 그 화면에서 검색할 때 보내는 `/api/hospitals` 요청이 WAS인 내장 Tomcat으로 전달되어 필터와 `DispatcherServlet`을 거칩니다. `DispatcherServlet`은 URL·HTTP 메서드에 맞는 컨트롤러를 찾고 `HandlerAdapter`가 호출을 진행합니다. 다음 표는 실제 화면 동작과 구현 코드의 연결입니다.
+
+| 화면·사용자 동작 | HTTP API 요청 | 컨트롤러 → 서비스 | JSON 응답을 표시하는 React 화면 |
+| --- | --- | --- | --- |
+| 병원 찾기에서 이름·지역·진료과 검색 | `GET /api/hospitals?query=...&region=...&department=...` | [HospitalController.search](backend/src/main/java/kr/dmu/hospital/integration/HospitalController.java) → [HospitalService.search](backend/src/main/java/kr/dmu/hospital/integration/HospitalService.java) | [App.tsx의 SearchPage](frontend/src/App.tsx): 병원 목록·평균 별점 표시 |
+| 개인 로그인에서 아이디·비밀번호 제출 | `POST /api/auth/login` | [AuthController.login](backend/src/main/java/kr/dmu/hospital/auth/AuthController.java) → [AuthService.login](backend/src/main/java/kr/dmu/hospital/auth/AuthService.java) | [App.tsx의 AuthDialog](frontend/src/App.tsx): 로그인 상태 반영 또는 오류 안내 |
+| 병원 로그인에서 사업자번호 조회 후 병원 선택·비밀번호 제출 | `POST /api/auth/hospital/login/hospitals` → `POST /api/auth/hospital/login` | [HospitalAccountController.loginHospitals / login](backend/src/main/java/kr/dmu/hospital/auth/HospitalAccountController.java) → [HospitalAccountService의 같은 이름 메서드](backend/src/main/java/kr/dmu/hospital/auth/HospitalAccountService.java) | [HospitalAuthForm.tsx](frontend/src/HospitalAuthForm.tsx): 가입 병원 선택·로그인 결과 표시 |
+| 병원 상세에서 의료진·시간을 선택하고 예약 확정 | `POST /api/reservations`, 본문 `slotId`와 헤더 `Idempotency-Key` 전달 | [BookingController.create](backend/src/main/java/kr/dmu/hospital/booking/BookingController.java) → [BookingService.create](backend/src/main/java/kr/dmu/hospital/booking/BookingService.java) | [App.tsx의 BookingPage](frontend/src/App.tsx): 예약 성공 후 내 예약으로 이동, 실패 시 시간 목록 갱신 |
+| 우리 병원 관리에서 진료 완료 확인 | `POST /api/hospital/manage/reservations/{id}/complete` | [HospitalManagementController.completeReservation](backend/src/main/java/kr/dmu/hospital/booking/HospitalManagementController.java) → [BookingService.completeManagedReservation](backend/src/main/java/kr/dmu/hospital/booking/BookingService.java) | [HospitalManagement.tsx](frontend/src/HospitalManagement.tsx): 예약 상태·목록 갱신 및 완료 안내 |
+| 개인 완료 내역에서 병원·의료진 리뷰 저장 | `POST /api/reservations/{id}/review`, 본문 `target`, `rating`, `comment` 전달 | [BookingController.submitReview](backend/src/main/java/kr/dmu/hospital/booking/BookingController.java) → [BookingService.submitReview](backend/src/main/java/kr/dmu/hospital/booking/BookingService.java) | [HospitalReviews.tsx의 ReviewEditor](frontend/src/HospitalReviews.tsx): 작성 완료 상태 반영·리뷰 조회 캐시 갱신 |
+
+표의 API가 컨트롤러 메서드까지 도달하면 [ControllerLoggingAspect](backend/src/main/java/kr/dmu/hospital/common/ControllerLoggingAspect.java)가 공통으로 실행됩니다. 예를 들어 검색은 `HospitalController.search`, 예약은 `BookingController.create`의 실행 결과와 시간을 기록합니다. Tomcat·`DispatcherServlet`·`HandlerAdapter`는 Spring Boot가 제공하는 공통 처리 부분이고, 기능별 업무 규칙은 표에 연결한 컨트롤러와 서비스에 있습니다. AOP는 그 컨트롤러 메서드 호출을 감싸며 화면이나 별도 URL을 만드는 기능이 아닙니다.
+
+**CORS는 화면마다 따로 구현하지 않습니다.** 운영 화면은 같은 도메인의 `/api`를 호출하고 로컬 개발도 Vite의 `/api` 프록시를 사용하므로 기본 요청은 브라우저 기준 동일 출처입니다. 허용된 프론트엔드가 다른 출처의 API를 직접 호출할 때 [SecurityConfig의 CORS 정책](backend/src/main/java/kr/dmu/hospital/config/SecurityConfig.java)을 적용합니다. 그중 브라우저가 사전 확인을 요구하는 요청은 `OPTIONS`를 먼저 보내며, 이때 CORS 필터가 로그인·DB 점검 전에 응답합니다. 모든 버튼 클릭마다 preflight가 발생하는 것은 아닙니다.
+
+**화면에 보이는 오류도 발생 위치에 따라 처리합니다.** 유효한 병원 계정을 선택했지만 비밀번호가 틀리면 `HospitalAccountService.login`이 `ApiException(401)`을, 선택한 시간이 마감되면 `BookingService`가 `ApiException(409)`를 발생시킵니다. AOP는 예외를 그대로 전달하고 [ApiErrorHandler](backend/src/main/java/kr/dmu/hospital/common/ApiErrorHandler.java)가 안내 JSON으로 바꿔 로그인창·예약창에 표시합니다. 반면 인증·권한 필터에서 거절한 `401/403`과 저장 구조 점검 필터의 `503`은 컨트롤러·AOP·Advice에 도달하기 전에 끝납니다.
+
+각 API의 반환값은 `HttpMessageConverter`가 JSON HTTP 응답으로 변환하고, [공통 요청 함수 api.ts](frontend/src/api.ts)를 통해 React 상태와 위 화면 컴포넌트에 반영됩니다. 여기서 사용자가 보는 **View는 React 화면**이며 서버가 `ViewResolver`로 JSP를 골라 렌더링하는 단계는 없습니다.
+
 ## 4. 기술 스택과 구조
 
 | 분야 | 현재 구현 |
