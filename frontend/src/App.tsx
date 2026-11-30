@@ -30,7 +30,7 @@ import {validMobilePhone} from './contactVerification';
 import {CHAT_MESSAGE_LIMIT, chatConversationLimit, chatFollowUpOptions, chatLocation, chatLocationSelection, chatRecommendations, chatRequest, isEmergencyResult, safeRecommendationSources, straightLineDistance} from './chatPresentation';
 import './chatRecommendations.css';
 import {formatPhone} from './phoneFormatting';
-import { loginMethod, SocialLoginButtons, SocialLoginCallback, socialErrorMessage } from './SocialLogin';
+import { loginMethod, SocialLoginButtons, SocialLoginCallback, socialErrorMessage, useSocialLoginStarter } from './SocialLogin';
 import SocialProfile, { needsSocialProfile } from './SocialProfile';
 import type { AuthProvider, AuthResult, ChatLocation, ChatRequest, ChatResult, DeleteMemberResult, Doctor, Hospital, HospitalResult, Member, MemberPage, Message, Meta, Reservation, Slot, User } from './api';
 import {hospitalDetailRoute, isAuthReturnRoute, isHospitalDetailPath, isSearchRoute, parseHospitalDetailRoute, readLastSearchRoute, readSearchFilters, readSearchScroll, rememberSearchRoute, saveSearchScroll, searchRoute} from './hospitalNavigation';
@@ -100,6 +100,15 @@ export default function App(){
   const [toast,setToast]=useState('');
   const [withdrawalReturn,setWithdrawalReturn]=useState(()=>window.location.pathname==='/mypage'?new URLSearchParams(window.location.search).get('withdrawal')||'':'');
   const profilePending=needsSocialProfile(user);
+  const existingSocialLogin=useSocialLoginStarter({
+    context:profilePending?`${user?.id}|${route}`:'inactive',
+    prepare:async signal=>{try{await api('/auth/logout',{method:'POST',signal});}catch(reason){if(!(reason instanceof ApiError&&reason.status===401))throw reason;}},
+    beforeStart:()=>{
+      const saved=readSocialReturn();sessionStorage.setItem(SOCIAL_RETURN,JSON.stringify(saved));
+      clearToken();setUser(null);setBooking(null);setViewedRecommendation(undefined);setWithdrawalReturn('');
+      clearMemberQueries(queryClient);setPreferredLogin(undefined);setSocialError('');setToast('');setAuthMode(null);
+    }
+  });
   const homeVisible=isHome&&!profilePending;
   const chatRoute=(pagePath==='/chat')?route:(homeScene&&viewedRecommendation?viewedRecommendation.chatRoute:undefined);
   const previousScrollRoute=useRef(route);
@@ -205,8 +214,9 @@ export default function App(){
     setAuthMode(null);setPreferredLogin(undefined);setSocialError('');setWithdrawalReturn('');
     queryClient.clear();go('/');setToast(result.message);
   }
-  async function logout(){try{await api('/auth/logout',{method:'POST'});}catch{/* Local session still ends. */}clearToken();sessionStorage.removeItem(SOCIAL_RETURN);setUser(null);setBooking(null);setViewedRecommendation(undefined);setWithdrawalReturn('');clearMemberQueries(queryClient);go('/');setToast(profilePending?'가입을 중단했어요. 다시 진행하려면 소셜 로그인을 시작해 주세요.':'로그아웃했어요.');}
+  async function logout(){existingSocialLogin.cancel();try{await api('/auth/logout',{method:'POST'});}catch{/* Local session still ends. */}clearToken();sessionStorage.removeItem(SOCIAL_RETURN);setUser(null);setBooking(null);setViewedRecommendation(undefined);setWithdrawalReturn('');clearMemberQueries(queryClient);go('/');setToast(profilePending?'가입을 중단했어요. 다시 진행하려면 소셜 로그인을 시작해 주세요.':'로그아웃했어요.');}
   async function existingAccountLogin(provider:AuthProvider){
+    if(provider!=='LOCAL'){await existingSocialLogin.start(provider);return;}
     const saved=readSocialReturn();
     await logout();
     sessionStorage.setItem(SOCIAL_RETURN,JSON.stringify(saved));
@@ -233,7 +243,8 @@ export default function App(){
     </div>
   </div></header>
     <main id="main-content" tabIndex={-1}>
-      {!authReady&&!isHome&&pagePath!=='/auth/social/callback'?<div className="page-wrap"><Loading text="로그인 정보를 확인하고 있어요"/></div>:profilePending&&user?<SocialProfile key={user.id} user={user} onSuccess={completeSocialLogin} onCancel={logout} onExistingLogin={existingAccountLogin}/>:<>
+      {!authReady&&!isHome&&pagePath!=='/auth/social/callback'?<div className="page-wrap"><Loading text="로그인 정보를 확인하고 있어요"/></div>:profilePending&&user?<SocialProfile key={user.id} user={user} onSuccess={completeSocialLogin} onCancel={logout} onExistingLogin={existingAccountLogin}
+        existingLoginBusy={existingSocialLogin.busy} existingLoginError={existingSocialLogin.error} onCancelExistingLogin={existingSocialLogin.canCancel?existingSocialLogin.cancel:undefined}/>:<>
       {isHome&&<><MedipickHome user={user} onLogin={()=>setAuthMode('login')} recommendation={homeScene?viewedRecommendation:undefined} initialScene={homeScene} onBooking={(h,d,draft)=>startBooking(h,d,undefined,draft)} onAccount={()=>go(user?.role==='HOSPITAL'?'/hospital':'/mypage')}/><FeaturedHospitals onBooking={startBooking}/></>}
       {isSearchRoute(route)&&<SearchPage key={route} route={route} onBooking={startBooking}/>}
       {chatRoute&&<div hidden={!(pagePath==='/chat')}><ChatPage key={chatRoute} route={chatRoute} onBooking={startBooking} onExplore={showRecommendation}/></div>}
@@ -852,7 +863,8 @@ function AuthDialog({mode,setMode,close,onSuccess,beforeSocialLogin,socialError,
       : {loginId:loginId.trim(),password})}),
     onSuccess
   });
-  const busy=mutation.isPending||hospitalBusy||emailBusy||phoneBusy||recoveryBusy;
+  const directSocialLogin=useSocialLoginStarter({beforeStart:beforeSocialLogin,context:`${currentRoute()}|${mode}|${accountType}|${recovery||''}|${existingProvider||''}`});
+  const busy=mutation.isPending||hospitalBusy||emailBusy||phoneBusy||recoveryBusy||directSocialLogin.busy;
 
   function resetCredentials(){
     setSignupStep(1);
@@ -868,10 +880,12 @@ function AuthDialog({mode,setMode,close,onSuccess,beforeSocialLogin,socialError,
   }
   function existingLogin(){
     if(!existingProvider||busy)return;
+    if(existingProvider!=='LOCAL'){void directSocialLogin.start(existingProvider);return;}
     setPreferredProvider(existingProvider);setMode('login');resetCredentials();
   }
   function recoveredLogin(account:RecoveredAccount){
-    setPreferredProvider(account.authProvider);setLoginId(account.authProvider==='LOCAL'?account.loginId:'');
+    if(account.authProvider!=='LOCAL'){void directSocialLogin.start(account.authProvider);return;}
+    setPreferredProvider(account.authProvider);setLoginId(account.loginId);
     setRecovery(null);setMode('login');resetCredentials();
   }
   function submit(event:FormEvent){
@@ -913,7 +927,8 @@ function AuthDialog({mode,setMode,close,onSuccess,beforeSocialLogin,socialError,
         {type==='personal'?'개인':'병원'}
       </button>)}
     </div>}
-    {recovery==='loginId' ? <LoginIdRecovery onBack={()=>setRecovery(null)} onLogin={recoveredLogin} onBusy={setRecoveryBusy}/> :
+    {recovery==='loginId' ? <LoginIdRecovery onBack={()=>setRecovery(null)} onLogin={recoveredLogin} onBusy={setRecoveryBusy}
+      loginBusy={directSocialLogin.busy} loginError={directSocialLogin.error} onCancelLogin={directSocialLogin.canCancel?directSocialLogin.cancel:undefined}/> :
       recovery==='password' ? <PasswordRecovery onBack={()=>setRecovery(null)} onBusy={setRecoveryBusy}/> :
       <div id="auth-panel" role="tabpanel" aria-labelledby={'auth-tab-'+accountType}>
       {accountType==='hospital' ? <HospitalAuthForm key={mode} mode={mode} onSuccess={onSuccess} onBusy={setHospitalBusy}/> : <>
@@ -933,7 +948,8 @@ function AuthDialog({mode,setMode,close,onSuccess,beforeSocialLogin,socialError,
                   required placeholder="010-1234-5678" disabled={busy||!!phoneToken}/></label>
                 <PhoneVerification compact purpose="SIGNUP" phone={phone} onVerified={token=>{setPhoneToken(token);if(!token)setSignupStep(1);}} onBusy={setPhoneBusy}
                   onExistingAccount={setExistingProvider} disabled={mutation.isPending||emailBusy}/>
-                {existingProvider&&<MemberConflictNotice provider={existingProvider} onLogin={existingLogin} disabled={busy}/>}
+                {existingProvider&&<MemberConflictNotice provider={existingProvider} onLogin={existingLogin} disabled={busy} loading={directSocialLogin.busy}
+                  error={directSocialLogin.error} onCancelLogin={directSocialLogin.canCancel?directSocialLogin.cancel:undefined}/>}
               </div>
               <div className="auth-contact-block">
                 <label className="field">이메일<input className={emailToken?'contact-locked':undefined} name="email" type="email"
@@ -979,7 +995,8 @@ function AuthDialog({mode,setMode,close,onSuccess,beforeSocialLogin,socialError,
           <span aria-hidden="true">·</span>
           <button className="text-button" type="button" disabled={busy} onClick={()=>{setRecovery('password');resetCredentials();}}>비밀번호 찾기</button>
         </div>}
-        {(!registering||signupStep===1)&&(!preferredProvider||preferredProvider==='LOCAL')&&<SocialLoginButtons key={mode} beforeStart={beforeSocialLogin} disabled={busy}/>}
+        {(!registering||signupStep===1)&&(!preferredProvider||preferredProvider==='LOCAL')&&(!registering||!existingProvider||existingProvider==='LOCAL')&&
+          <SocialLoginButtons key={mode} beforeStart={beforeSocialLogin} disabled={busy}/>}
       </>}
       <div className="auth-switch">{registering?'이미 계정이 있으신가요?':'처음 방문하셨나요?'}
         <button type="button" className="text-button" disabled={busy} onClick={switchMode}>{registering?'로그인':'회원가입'}</button>

@@ -4,11 +4,11 @@ import {api} from './api';
 import PhoneInput from './PhoneInput';
 import PhoneVerification from './PhoneVerification';
 import {canonicalPhone} from './contactVerification';
-import {loginMethod} from './SocialLogin';
+import {loginMethod,SocialProviderButton} from './SocialLogin';
 
 export type RecoveredAccount={authProvider:'LOCAL';loginId:string}|{authProvider:'GOOGLE'|'KAKAO'};
 
-export default function LoginIdRecovery({onBack,onLogin,onBusy}:{onBack:()=>void;onLogin:(account:RecoveredAccount)=>void;onBusy:(busy:boolean)=>void}){
+export default function LoginIdRecovery({onBack,onLogin,onBusy,loginBusy=false,loginError='',onCancelLogin}:{onBack:()=>void;onLogin:(account:RecoveredAccount)=>void;onBusy:(busy:boolean)=>void;loginBusy?:boolean;loginError?:string;onCancelLogin?:()=>void}){
   const [name,setName]=useState('');
   const [phone,setPhone]=useState('');
   const [verifyBusy,setVerifyBusy]=useState(false);
@@ -51,9 +51,12 @@ export default function LoginIdRecovery({onBack,onLogin,onBusy}:{onBack:()=>void
     <div role="status">
       <p className="contact-verified"><CheckCircle2 size={19}/>가입 정보를 확인했어요.</p>
       {result.authProvider==='LOCAL'?<dl className="recovered-login-id"><dt>가입한 아이디</dt><dd>{result.loginId}</dd></dl>
-        :<p className="recovered-social-guide">{loginMethod(result.authProvider)}로 가입한 계정이에요.<br/>{loginMethod(result.authProvider)}로 로그인해 주세요.</p>}
+        :<p className="recovered-social-guide">{loginMethod(result.authProvider)}<span className="recovered-social-details">로 가입한</span> 계정이에요. {loginMethod(result.authProvider)}로 로그인해 주세요.</p>}
     </div>
-    <button className="button primary full" type="button" onClick={()=>onLogin(result)}>{result.authProvider==='LOCAL'?'로그인하기':`${loginMethod(result.authProvider)}로 로그인하기`}</button>
+    {result.authProvider==='LOCAL'?<button className="button primary full" type="button" onClick={()=>onLogin(result)}>로그인하기</button>
+      :<SocialProviderButton provider={result.authProvider==='KAKAO'?'kakao':'google'} onClick={()=>onLogin(result)} disabled={loginBusy} loading={loginBusy}>{loginBusy?'로그인 연결 중':`${loginMethod(result.authProvider)}로 로그인하기`}</SocialProviderButton>}
+    {loginError&&<p className="social-login-error" role="alert">{loginError}</p>}
+    {loginBusy&&onCancelLogin&&<button className="text-button" type="button" onClick={onCancelLogin}>로그인 요청 취소</button>}
   </div>;
   return <>
     <p className="dialog-copy">가입한 이름과 휴대전화번호로 문자 인증을 완료하면 아이디나 가입 방법을 확인할 수 있어요.</p>

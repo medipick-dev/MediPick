@@ -15,7 +15,7 @@ export function needsSocialProfile(user:User|null){
   return !!user&&(user.authProvider==='GOOGLE'||user.authProvider==='KAKAO')&&user.profileComplete!==true;
 }
 
-export default function SocialProfile({user,onSuccess,onCancel,onExistingLogin}:{user:User;onSuccess:(result:AuthResult)=>void;onCancel:()=>Promise<void>;onExistingLogin:(provider:AuthProvider)=>Promise<void>}){
+export default function SocialProfile({user,onSuccess,onCancel,onExistingLogin,existingLoginBusy=false,existingLoginError='',onCancelExistingLogin}:{user:User;onSuccess:(result:AuthResult)=>void;onCancel:()=>Promise<void>;onExistingLogin:(provider:AuthProvider)=>Promise<void>;existingLoginBusy?:boolean;existingLoginError?:string;onCancelExistingLogin?:()=>void}){
   const [name,setName]=useState('');
   const [email,setEmail]=useState('');
   const [phone,setPhone]=useState('');
@@ -26,7 +26,7 @@ export default function SocialProfile({user,onSuccess,onCancel,onExistingLogin}:
   const [canceling,setCanceling]=useState(false);
   const [switching,setSwitching]=useState(false);
   const mutation=useMutation({mutationFn:()=>api<AuthResult>('/auth/social/profile',{method:'POST',body:JSON.stringify({name:name.trim(),email:email.trim(),phone:normalizePhone(phone),emailVerificationToken:emailToken,phoneVerificationToken:phoneToken})}),onSuccess});
-  const busy=mutation.isPending||canceling||switching||emailBusy||phoneBusy;
+  const busy=mutation.isPending||canceling||switching||emailBusy||phoneBusy||existingLoginBusy;
   const sessionExpired=mutation.error instanceof ApiError&&mutation.error.status===401;
   function submit(event:FormEvent){
     event.preventDefault();
@@ -68,7 +68,8 @@ export default function SocialProfile({user,onSuccess,onCancel,onExistingLogin}:
         </label>
         <PhoneVerification compact purpose="SIGNUP" phone={phone} onVerified={setPhoneToken} onBusy={setPhoneBusy}
           onExistingAccount={setExistingProvider} disabled={mutation.isPending||canceling||switching||emailBusy||sessionExpired}/>
-        {existingProvider&&<MemberConflictNotice provider={existingProvider} onLogin={existingLogin} disabled={busy} loading={switching}/>}
+        {existingProvider&&<MemberConflictNotice provider={existingProvider} onLogin={existingLogin} disabled={busy} loading={switching||existingLoginBusy}
+          error={existingLoginError} onCancelLogin={onCancelExistingLogin}/>}
       </div>
       <div className="auth-contact-block">
         <label className="field" htmlFor="social-profile-email">이메일
@@ -82,7 +83,9 @@ export default function SocialProfile({user,onSuccess,onCancel,onExistingLogin}:
         <small id="social-email-help" className="verification-help social-contact-help">이미 가입한 이메일이나 전화번호는 다시 사용할 수 없어요.</small>
       </div>
       {(validationError||mutation.isError)&&<div className="notice error" role="alert"><AlertCircle size={19}/><div>{sessionExpired?'가입 인증 시간이 지났어요. 소셜 로그인을 다시 진행해 주세요.':validationError||mutation.error?.message}</div></div>}
-      {sessionExpired&&<button type="button" className="button secondary full" onClick={restartLogin} disabled={busy}>{switching?<><LoaderCircle size={18} className="spin"/>로그인 화면으로 이동 중</>:`${loginMethod(user.authProvider)}로 다시 인증하기`}</button>}
+      {!existingProvider&&existingLoginError&&<p className="social-login-error" role="alert">{existingLoginError}</p>}
+      {sessionExpired&&<button type="button" className="button secondary full" onClick={restartLogin} disabled={busy}>{switching?<><LoaderCircle size={18} className="spin"/>로그인 연결 중</>:`${loginMethod(user.authProvider)}로 다시 인증하기`}</button>}
+      {!existingProvider&&existingLoginBusy&&onCancelExistingLogin&&<button className="text-button" type="button" onClick={onCancelExistingLogin}>로그인 요청 취소</button>}
       <button type="submit" className="button primary full" disabled={busy||sessionExpired||!emailToken||!phoneToken||!!existingProvider}>{mutation.isPending?<><LoaderCircle size={18} className="spin"/>가입 정보 저장 중</>:'가입 완료'}</button>
     </form>
     <button type="button" className="button quiet full profile-signup-cancel" onClick={cancel} disabled={busy}>{canceling?<LoaderCircle size={17} className="spin"/>:<LogOut size={17}/>}나중에 하기 · 인증 종료</button>

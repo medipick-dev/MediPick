@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import type { ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { AlertCircle, LoaderCircle, RefreshCw } from 'lucide-react';
 import { api } from './api';
@@ -26,20 +27,72 @@ function ProviderIcon({provider}:{provider:SocialProvider['id']}){
 type ProviderId=SocialProvider['id'];
 const providerNames={kakao:'카카오',google:'Google'};
 
-function availableLoginUrls({providers}:{providers:SocialProvider[]}){
+type SocialProviderButtonProps={provider:ProviderId;onClick:()=>void;disabled?:boolean;loading?:boolean;children?:ReactNode;'aria-label'?:string};
+
+export function SocialProviderButton({provider,onClick,disabled=false,loading=false,children,'aria-label':ariaLabel}:SocialProviderButtonProps){
+  return <button type="button" className={`social-login-button ${provider}`} disabled={disabled} onClick={onClick} aria-label={ariaLabel}>
+    {loading?<LoaderCircle size={20} className="spin"/>:<ProviderIcon provider={provider}/>}<span>{children??`${providerNames[provider]}로 로그인`}</span>
+  </button>;
+}
+
+function availableLoginUrls(value:unknown){
   const urls:Partial<Record<ProviderId,string>>={};
+  const providers=value&&typeof value==='object'&&'providers' in value?value.providers:undefined;
+  if(!Array.isArray(providers))return urls;
   for(const provider of providers){
-    if(provider?.enabled!==true || (provider.id!=='kakao' && provider.id!=='google') || !provider.authorizationUrl)continue;
+    if(provider?.enabled!==true || (provider.id!=='kakao' && provider.id!=='google') || typeof provider.authorizationUrl!=='string'||!provider.authorizationUrl||/[\\\u0000-\u0020\u007f]/.test(provider.authorizationUrl))continue;
     try{
       const url=new URL(provider.authorizationUrl,window.location.origin);
-      if((url.protocol==='https:'||url.protocol==='http:') && url.pathname==='/oauth2/authorization/'+provider.id && !url.username && !url.password){
-        urls[provider.id]=url.href;
+      if((url.protocol==='https:'||url.protocol==='http:') && url.pathname==='/oauth2/authorization/'+provider.id && !url.username && !url.password && !url.hash){
+        const id:ProviderId=provider.id;urls[id]=url.href;
       }
     }catch{
       // An invalid URL only affects this provider.
     }
   }
   return urls;
+}
+
+export function useSocialLoginStarter({beforeStart,prepare,context=''}:{beforeStart:()=>void;prepare?:(signal:AbortSignal)=>Promise<void>;context?:string}){
+  const [stage,setStage]=useState<'idle'|'checking'|'preparing'|'navigating'>('idle');
+  const [error,setError]=useState('');
+  const operation=useRef(0);
+  const active=useRef(false);
+  const request=useRef<AbortController|null>(null);
+  const current=useRef(context);current.current=context;
+  const callbacks=useRef({beforeStart,prepare});callbacks.current={beforeStart,prepare};
+  useEffect(()=>{
+    current.current=context;active.current=false;setStage('idle');setError('');
+    return()=>{current.current='';operation.current++;active.current=false;request.current?.abort();request.current=null;};
+  },[context]);
+  function cancel(){
+    operation.current++;active.current=false;request.current?.abort();request.current=null;setStage('idle');setError('');
+  }
+  async function start(provider:Exclude<AuthProvider,'LOCAL'>){
+    if(active.current)return;
+    const requested=context;const requestId=++operation.current;const controller=new AbortController();
+    const actions=callbacks.current;
+    const isCurrent=()=>current.current===requested&&operation.current===requestId&&!controller.signal.aborted;
+    request.current=controller;active.current=true;setStage('checking');setError('');
+    try{
+      const config=await api<unknown>('/auth/social/providers',{signal:controller.signal});
+      if(!isCurrent())return;
+      const providerId=provider==='KAKAO'?'kakao':'google';
+      const url=availableLoginUrls(config)[providerId];
+      if(!url)throw new Error(`${providerNames[providerId]} 로그인을 현재 이용할 수 없어요. 잠시 후 다시 시도해 주세요.`);
+      if(actions.prepare){setStage('preparing');await actions.prepare(controller.signal);}
+      if(!isCurrent())return;
+      setStage('navigating');
+      // Pending signup cleanup may unmount its form. Keep this final commit and navigation synchronous.
+      actions.beforeStart();
+      window.location.assign(url);
+    }catch(reason){
+      if(!isCurrent())return;
+      active.current=false;request.current=null;setStage('idle');
+      setError(reason instanceof Error?reason.message:'로그인을 시작하지 못했어요. 다시 시도해 주세요.');
+    }
+  }
+  return {start,cancel,error,busy:stage!=='idle',canCancel:stage==='checking'||stage==='preparing'};
 }
 
 export function SocialLoginButtons({beforeStart,disabled=false,preferredProvider}:{beforeStart:()=>void;disabled?:boolean;preferredProvider?:AuthProvider}){
@@ -77,9 +130,8 @@ export function SocialLoginButtons({beforeStart,disabled=false,preferredProvider
     <div className="social-login-buttons">{orderedIds.map(id=>{
       const unavailable=providers.isError||(!!providers.data&&!providers.data[id]);
       const label=providerNames[id]+'로 로그인';
-      return <button key={id} type="button" className={`social-login-button ${id}`} disabled={disabled||!!selected||unavailable} onClick={()=>{setError('');setSelected(id);}} aria-label={label+(unavailable?' (현재 이용할 수 없음)':'')}>
-        {selected===id&&status?<LoaderCircle size={20} className="spin"/>:<ProviderIcon provider={id}/>}<span>{selected===id&&status?status:label}</span>
-      </button>;
+      return <SocialProviderButton key={id} provider={id} disabled={disabled||!!selected||unavailable} onClick={()=>{setError('');setSelected(id);}}
+        loading={selected===id&&!!status} aria-label={label+(unavailable?' (현재 이용할 수 없음)':'')}>{selected===id&&status?status:label}</SocialProviderButton>;
     })}</div>
     <span className="sr-only" role="status">{selected && status && `${providerNames[selected]} ${status}`}</span>
     {providers.isError&&<div className="social-login-error" role="alert"><p>소셜 로그인 정보를 불러오지 못했어요.</p><button type="button" className="text-button" onClick={()=>providers.refetch()}><RefreshCw size={15}/>다시 시도</button></div>}
