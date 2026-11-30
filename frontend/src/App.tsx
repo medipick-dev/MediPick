@@ -798,7 +798,7 @@ function AuthDialog({mode,setMode,close,onSuccess,beforeSocialLogin,socialError,
           <span aria-hidden="true">·</span>
           <button className="text-button" type="button" disabled={busy} onClick={()=>{setRecovery('password');resetCredentials();}}>비밀번호 찾기</button>
         </div>}
-        {(!registering||signupStep===1)&&(!preferredProvider||preferredProvider==='LOCAL')&&(!registering||!existingProvider||existingProvider==='LOCAL')&&
+        {(!registering||signupStep===1)&&(!preferredProvider||preferredProvider==='LOCAL')&&(!registering||!existingProvider)&&
           <SocialLoginButtons key={mode} beforeStart={beforeSocialLogin} disabled={busy}/>}
       </>}
       <div className="auth-switch">{registering?'이미 계정이 있으신가요?':'처음 방문하셨나요?'}
