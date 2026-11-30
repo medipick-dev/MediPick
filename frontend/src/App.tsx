@@ -60,6 +60,8 @@ function useRoute(){
     window.history.scrollRestoration='manual';
     window.addEventListener(NAVIGATION_EVENT,changed);
     window.addEventListener('popstate',changed);
+    // A child can canonicalize its address in a layout effect before this listener exists.
+    changed();
     return()=>{
       window.history.scrollRestoration=previousRestoration;
       window.removeEventListener(NAVIGATION_EVENT,changed);
