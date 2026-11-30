@@ -15,6 +15,7 @@
 | 개인 인증 설정·코드 확인 | GET `/api/auth/verification/config`, POST `/api/auth/verification/email/send`, `/email/confirm`, `/phone/confirm` | 목적별 비회원·가입 임시 권한·USER |
 | 비밀번호 변경 | PATCH `/api/auth/password` | 가입 완료 LOCAL 계정. USER는 현재 비밀번호와 문자 인증, ADMIN·HOSPITAL은 기존 비밀번호 확인 |
 | 이메일 변경 | PATCH `/api/auth/email` | 가입 완료 USER, 새 이메일 인증 |
+| 아이디·가입 방법 찾기 | POST `/api/auth/login-id/find` | 개인 회원의 이름과 등록 휴대전화 문자 인증, 로그인 불필요 |
 | 비밀번호 찾기·재설정 | POST `/api/auth/password/reset` | LOCAL USER의 아이디와 등록 휴대전화 문자 인증 |
 | 소셜 제공자 | GET `/api/auth/social/providers` | 전체 |
 | 소셜 로그인 시작 | GET `/oauth2/authorization/{google\|kakao}` | 전체 |
@@ -120,11 +121,13 @@ Google은 `openid`만 요청하고 Kakao는 별도 개인정보 scope를 요청�
 | GET `/api/auth/verification/config` | 없음 | `{emailEnabled,phoneEnabled,firebase:{apiKey,authDomain,projectId}}`. 브라우저용 공개 설정만 반환하며 SMTP 비밀값은 반환하지 않음 |
 | POST `/api/auth/verification/email/send` | `{purpose,email}` | `purpose`는 `SIGNUP` 또는 `EMAIL_CHANGE`. Gmail SMTP로 6자리 코드 전송. `{challengeId,expiresIn:300,retryAfter:60}` |
 | POST `/api/auth/verification/email/confirm` | `{challengeId,code}` | 성공 시 `{verificationToken,expiresIn:600,contact}`. 코드는 5분간 최대 5회 확인 가능 |
-| POST `/api/auth/verification/phone/confirm` | `{purpose,idToken,loginId?}` | `purpose`는 `SIGNUP`, `PASSWORD_CHANGE`, `WITHDRAWAL`, `PASSWORD_RESET`. 마지막 목적에는 `loginId` 필수. 성공 시 HTTP 200 `{verificationToken,expiresIn:600,contact,existingAuthProvider?}`. 마지막 필드는 `SIGNUP`에서 인증한 번호와 일치하는 가입 완료 개인 회원이 있을 때만 포함 |
+| POST `/api/auth/verification/phone/confirm` | `{purpose,idToken,loginId?}` | `purpose`는 `SIGNUP`, `PASSWORD_CHANGE`, `WITHDRAWAL`, `PASSWORD_RESET`, `LOGIN_ID_RECOVERY`. `PASSWORD_RESET`에는 `loginId` 필수. 성공 시 HTTP 200 `{verificationToken,expiresIn:600,contact,existingAuthProvider?}`. 마지막 필드는 `SIGNUP`에서 인증한 번호와 일치하는 가입 완료 개인 회원이 있을 때만 포함 |
 
 문자 발송·코드 입력은 브라우저의 Firebase Phone Auth와 reCAPTCHA로 진행합니다. 서버는 Firebase ID 토큰의 서명, 프로젝트·발급자·수신자, 만료, `phone` 로그인 방식과 최근 5분 안의 인증 시각을 검증하고 한국 휴대전화 번호를 국내 형식으로 정규화합니다. 다른 Firebase 프로젝트나 tenant 토큰은 허용하지 않습니다. Firebase 세션은 메디픽 로그인 세션을 대신하지 않습니다.
 
 `SIGNUP`은 비회원 또는 유효한 소셜 가입 임시 JWT에서 사용하고, `EMAIL_CHANGE`, `PASSWORD_CHANGE`, `WITHDRAWAL`은 가입 완료 USER의 현재 JWT가 필요합니다. `PASSWORD_RESET`은 로그인 없이 사용할 수 있지만 아이디·인증한 휴대전화와 저장된 계정이 일치해야 합니다. 소셜 가입 임시 JWT는 회원 기능 대신 가입 목적 인증만 수행할 수 있습니다.
+
+`LOGIN_ID_RECOVERY`는 로그인 없이 휴대전화에 묶인 익명 증명을 발급합니다. 이 단계에서는 가입 여부·아이디·가입 방법을 반환하지 않습니다. 증명 발급은 전화번호별 15분 구간에 최대 5회이며, 기존 Firebase 인증 토큰 재사용 방지도 적용합니다. 계정 정보는 아래 아이디 찾기 요청에서 이름까지 일치해야 반환합니다.
 
 인증 결과는 용도·채널·정규화 연락처·회원/임시 가입 ID·토큰 버전에 묶인 10분짜리 일회용 증명입니다. 일반 가입은 익명 범위(`userId:""`, 버전 0)이며 소셜 가입은 임시 가입 범위입니다. 최종 작업에 `emailVerificationToken` 또는 `phoneVerificationToken`으로 전달하고 서버가 회원 변경과 같은 트랜잭션에서 소모합니다. 실패하면 증명 소모도 롤백됩니다. 화면의 인증 완료 표시나 클라이언트가 보낸 `emailVerified`·`phoneVerified` 값으로 통과할 수 없습니다. 입력한 연락처를 바꾸면 다시 인증해야 합니다.
 
@@ -138,11 +141,15 @@ PATCH `/api/auth/password`의 개인 USER 요청은 `{currentPassword,newPasswor
 
 성공 응답은 로그인과 같은 `{token,user}`입니다. 변경 전 JWT는 모두 무효화되고 프런트는 응답의 새 JWT로 현재 로그인을 이어 갑니다. 새 로그인에는 변경된 비밀번호를 사용합니다. 로그아웃 상태의 비밀번호 찾기는 아래 재설정 API를 사용합니다. 소셜 제공자 계정의 비밀번호를 변경하지는 않습니다.
 
-## 이메일 변경·비밀번호 찾기
+## 이메일 변경·아이디 찾기·비밀번호 찾기
 
 PATCH `/api/auth/email`은 `{email,emailVerificationToken}`을 받고 새 주소의 `EMAIL_CHANGE` 증명을 요구합니다. 가입 완료 개인 USER는 LOCAL·GOOGLE·KAKAO 모두 사용할 수 있습니다. 현재 주소와 같으면 400, 이미 가입된 주소면 409입니다. 증명 소모, 이메일·정규화 값·인증 상태 갱신, `tokenVersion` 증가를 한 트랜잭션으로 처리하고 `{token,user}`를 반환합니다. 프런트는 새 세션으로 교체하며 이전 JWT는 무효화됩니다.
 
 로그인 화면의 비밀번호 찾기는 아이디 입력 → 등록 휴대전화 문자 인증 → 새 비밀번호 입력 순서입니다. POST `/api/auth/password/reset` 요청은 `{loginId,newPassword,phoneVerificationToken}`이며 `PASSWORD_RESET` 증명이 필요합니다. 일반 개인 계정만 허용하고 관리자·병원·소셜 계정은 대상이 아닙니다. 증명 소모·비밀번호 변경·토큰 버전 증가를 함께 처리하고 `{message}`를 반환합니다. 기존 세션은 모두 만료되며 자동 로그인하지 않고 새 비밀번호로 로그인합니다.
+
+아이디 찾기는 이름·휴대전화 입력 → `LOGIN_ID_RECOVERY` 문자 인증 → POST `/api/auth/login-id/find` 순서입니다. 요청은 `{name,phone,phoneVerificationToken}`입니다. 정규화한 이름과 인증한 휴대전화가 가입 완료 개인 회원 한 명과 일치하면 일반 가입은 `{authProvider:"LOCAL",loginId}`, 소셜 가입은 `{authProvider:"GOOGLE"}` 또는 `{authProvider:"KAKAO"}`를 반환합니다. 관리자·병원·임시 테스트 회원·가입 미완료 소셜 계정은 제외하며, 같은 전화번호의 대상 계정이 여러 개면 임의로 선택하지 않습니다.
+
+이 조회는 이름 대조 전에 익명 인증 증명을 한 번 소모합니다. 이름 불일치·대상 없음도 증명을 복구하지 않아 같은 문자 인증으로 이름을 바꿔 반복 조회할 수 없습니다. 조회 실패 시 새 문자 인증이 필요하며 로그인 토큰 발급이나 회원정보 변경은 수행하지 않습니다.
 
 ## 회원 탈퇴
 

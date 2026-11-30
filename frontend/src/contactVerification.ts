@@ -2,7 +2,7 @@ import {api} from './api';
 import type {AuthProvider} from './api';
 
 export type EmailPurpose = 'SIGNUP'|'EMAIL_CHANGE';
-export type PhonePurpose = 'SIGNUP'|'PASSWORD_CHANGE'|'WITHDRAWAL'|'PASSWORD_RESET';
+export type PhonePurpose = 'SIGNUP'|'PASSWORD_CHANGE'|'WITHDRAWAL'|'PASSWORD_RESET'|'LOGIN_ID_RECOVERY';
 export type VerificationProof = {verificationToken:string;expiresIn:number;contact:string;existingAuthProvider?:AuthProvider};
 export type VerificationConfig = {emailEnabled:boolean;phoneEnabled:boolean;firebase:{apiKey:string;authDomain:string;projectId:string}};
 

@@ -241,6 +241,14 @@
   color: #556578;
 }
 
+.auth-recovery-links { display: flex; align-items: center; justify-content: center; gap: 10px; margin-top: 13px; color: var(--auth-caption); }
+.auth-recovery-links .text-button { min-height: 28px; font-size: .8rem; color: var(--auth-caption); }
+.auth-recovery-links .text-button:disabled { opacity: .55; cursor: default; }
+.recovered-login-id { display: grid; gap: 9px; margin: 18px 0 0; padding: 18px; border: 1px solid #dbe5ef; border-radius: 12px; background: #f4f7fb; }
+.recovered-login-id dt { color: var(--auth-caption); font-size: .8rem; }
+.recovered-login-id dd { margin: 0; color: #20344c; font-size: 1.2rem; font-weight: 700; overflow-wrap: anywhere; }
+.login-id-recovery-result .recovered-social-guide { margin-top: 14px; }
+
 .auth-dialog .auth-divider { margin: 17px 0 12px; font-size: .75rem; }
 .auth-dialog .social-login-buttons { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; }
 .auth-dialog .social-login-button { min-height: 44px; border-radius: 10px; gap: 8px; padding: 9px; }
@@ -277,6 +285,12 @@
   .auth-dialog .dialog-heading { margin-bottom: 16px; }
   .auth-dialog .auth-account-tabs { margin-bottom: 19px; }
   .auth-dialog .field :is(input, textarea) { font-size: 1rem; }
+  .auth-dialog .social-login-button { gap: 6px; padding: 9px 6px; font-size: .8125rem; }
+  .auth-dialog .social-login-button:not(:has(.spin)) { white-space: nowrap; }
+}
+
+@media (max-width: 360px) {
+  .auth-dialog .social-login-buttons { grid-template-columns: 1fr; }
 }
 
 .auth-contact-block > .member-conflict-notice { grid-column: 1 / -1; }

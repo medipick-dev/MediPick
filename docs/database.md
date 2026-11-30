@@ -141,7 +141,7 @@ TTL 정리는 정확히 만료 시각에 즉시 끝난다고 가정하지 않는
 | 소셜 인증 보조 | [`social_withdrawal_proofs`](#social_withdrawal_proofs) | 같은 소셜 계정으로 재인증한 탈퇴 확인서 |
 | 연락처 인증 보조 | [`contactVerificationChallenges`](#contactVerificationChallenges) | 5분짜리 이메일 코드 확인 요청 |
 | 연락처 인증 보조 | [`contactVerificationProofs`](#contactVerificationProofs) | 최종 작업에 한 번 쓰는 10분짜리 인증 증명 |
-| 연락처 인증 보조 | [`contactVerificationLimits`](#contactVerificationLimits) | 이메일 재발송 간격과 횟수 제한 |
+| 연락처 인증 보조 | [`contactVerificationLimits`](#contactVerificationLimits) | 이메일 재발송·아이디 찾기 증명 발급 횟수 제한 |
 | 연락처 인증 보조 | [`phoneVerificationReceipts`](#phoneVerificationReceipts) | 같은 Firebase 문자 인증의 재교환 방지 |
 
 운영 진료과는 병원이 등록한 활성 의료진의 진료과를 모아 `hospitals.departmentCodes`와 `hospitals.departments`에 저장한다. 앱의 `Departments` 코드표를 사용한다.
@@ -738,7 +738,7 @@ TTL 정리는 정확히 만료 시각에 즉시 끝난다고 가정하지 않는
 | 필드 | 타입 | 설명 |
 | --- | --- | --- |
 | `_id` | string / PK | 무작위 `verificationToken`의 SHA-256 해시 |
-| `purpose` | string | `SIGNUP`, `EMAIL_CHANGE`, `PASSWORD_CHANGE`, `WITHDRAWAL`, `PASSWORD_RESET` |
+| `purpose` | string | `SIGNUP`, `EMAIL_CHANGE`, `PASSWORD_CHANGE`, `WITHDRAWAL`, `PASSWORD_RESET`, `LOGIN_ID_RECOVERY` |
 | `channel` | string | `EMAIL` 또는 `PHONE` |
 | `contact` | string | 정규화 이메일 또는 국내 형식 휴대전화 |
 | `userId`, `tokenVersion` | string, int | 증명을 사용할 회원·임시 가입·익명 범위 및 버전 |
@@ -746,11 +746,15 @@ TTL 정리는 정확히 만료 시각에 즉시 끝난다고 가정하지 않는
 
 모든 범위 필드와 만료를 일치 조건으로 조회하며 최종 가입·이메일 변경·비밀번호 변경/재설정·탈퇴 트랜잭션 안에서 삭제한다. 다른 목적, 연락처, 회원 또는 이전 버전의 증명은 사용할 수 없다. 작업이 실패하면 증명 삭제도 롤백되므로 유효 시간 안에 다시 시도할 수 있다. 회원 삭제 때 그 회원의 나머지 증명도 정리한다. 화면의 인증 완료 상태만으로는 서버 검증을 대신할 수 없다.
 
+아이디 찾기의 `LOGIN_ID_RECOVERY` 증명은 익명 범위(`userId:""`, `tokenVersion:0`)에 인증한 전화번호를 묶는다. 이름 대조 전에 한 번 소모하며 이름 불일치에도 복구하지 않는다. 회원정보를 변경하는 위 작업과 달리 조회 시도 자체가 증명 사용 단위다. 기존 컬렉션을 재사용하며 별도 계정 복구 컬렉션은 추가하지 않는다.
+
 <a id="contactVerificationLimits"></a>
 
-### `contactVerificationLimits` — 이메일 발송 제한
+### `contactVerificationLimits` — 이메일 발송·아이디 찾기 제한
 
 15분 구간 문서는 `_id=window:` 뒤에 범위(이메일 또는 요청 IP)·구간 번호의 SHA-256 해시를 붙이고 `count`, 구간 끝의 `expiresAt`을 저장한다. 이메일별 5회, IP별 20회까지 조건부 원자 증가한다. 원본 IP를 저장하지 않는다.
+
+아이디 찾기 증명 발급도 같은 구간 제한을 사용한다. `login-id-recovery:`와 전화번호로 구분한 범위를 해시해 전화번호별 15분 구간 최대 5회를 허용한다. Firebase 인증 토큰 재사용 방지 기록과 증명 발급이 성공할 때 제한 횟수도 함께 반영한다.
 
 재발송 간격 문서는 `_id=cooldown:` 뒤에 이메일 해시를 붙이고 `availableAt`(60초 뒤), `expiresAt`(15분 뒤)을 저장한다. 이 컬렉션은 인증 완료 증명이 아니며 제한 초과 시 429를 반환한다.
 

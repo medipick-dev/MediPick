@@ -123,11 +123,12 @@ public class ContactVerificationService {
 
     public Map<String, Object> confirmPhone(Map<String, Object> body) {
         String purpose = text(body, "purpose");
-        if (!List.of("SIGNUP", "PASSWORD_CHANGE", "WITHDRAWAL", "PASSWORD_RESET").contains(purpose)) throw invalidPurpose();
+        if (!List.of("SIGNUP", "PASSWORD_CHANGE", "WITHDRAWAL", "PASSWORD_RESET", "LOGIN_ID_RECOVERY").contains(purpose)) throw invalidPurpose();
         FirebasePhoneVerifier.PhoneIdentity identity = phones.verify(text(body, "idToken"));
         Actor actor = actor(purpose, identity.phone(), text(body, "loginId"), "PHONE");
         try {
             return inTransaction(() -> {
+                if ("LOGIN_ID_RECOVERY".equals(purpose)) reserveWindow("login-id-recovery:" + identity.phone(), 5, clock.instant());
                 String receipt = SocialLoginTickets.hash(identity.subject() + ":" + identity.authenticatedAt().getEpochSecond());
                 mongo.insert(new Document("_id", receipt).append("expiresAt", Date.from(clock.instant().plusSeconds(900))), PHONE_RECEIPTS);
                 Map<String, Object> result = new LinkedHashMap<>(proof(purpose, "PHONE", identity.phone(), actor));
@@ -151,7 +152,7 @@ public class ContactVerificationService {
         }
     }
 
-    /** Call inside the transaction that changes the member so failed changes retain their proofs. */
+    /** Member changes consume inside their transaction; ID recovery consumes before lookup so failed attempts spend the proof. */
     public void consume(String token, String purpose, String channel, String contact, String userId, int tokenVersion) {
         if (userId != null && !userId.isBlank()) requireRealMember(mongo.findById(userId, Document.class, "users"));
         if (!validToken(token)) throw verificationRequired();
@@ -162,6 +163,8 @@ public class ContactVerificationService {
     }
 
     private Actor actor(String purpose, String contact, String loginId, String channel) {
+        // Identity lookup happens only after this anonymous, phone-bound proof is consumed.
+        if (purpose.equals("LOGIN_ID_RECOVERY")) return new Actor("", 0);
         UserPrincipal current = CurrentUser.optional();
         if (purpose.equals("SIGNUP")) {
             if (current == null) return new Actor("", 0);

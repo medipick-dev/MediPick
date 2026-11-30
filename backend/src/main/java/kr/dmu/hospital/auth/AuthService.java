@@ -162,6 +162,40 @@ public class AuthService {
         }
     }
 
+    public Map<String, String> findLoginId(Map<String, Object> body) {
+        String name = text(body, "name");
+        if (name.isBlank() || name.length() > 40 || MemberIdentity.normalizedName(name).isBlank()) {
+            throw new ApiException(400, "이름은 1~40자로 입력해 주세요.");
+        }
+        String phone = phone(body);
+        // A mismatch also spends this proof: one SMS authentication permits one name lookup.
+        // Do not wrap consumption and lookup in a transaction that would restore failed attempts.
+        verification.consume(proof(body, "phoneVerificationToken"), "LOGIN_ID_RECOVERY", "PHONE", phone, "", 0);
+        Criteria completed = new Criteria().orOperator(Criteria.where("authProvider").is(null),
+                Criteria.where("authProvider").is("LOCAL"),
+                Criteria.where("authProvider").in("GOOGLE", "KAKAO").and("profileComplete").is(true));
+        Query query = Query.query(new Criteria().andOperator(Criteria.where("role").is("USER")
+                .and("testUser").ne(true).and("phone").is(phone), completed)).limit(2);
+        query.fields().include("name").include("authProvider").include("loginId");
+        List<Document> matches = mongo.find(query, Document.class, "users");
+        if (matches.size() != 1 || !(matches.getFirst().get("name") instanceof String registeredName)
+                || !MemberIdentity.normalizedName(name).equals(MemberIdentity.normalizedName(registeredName))) {
+            throw loginIdNotFound();
+        }
+        Document user = matches.getFirst();
+        String provider = user.getString("authProvider");
+        if (provider == null || "LOCAL".equals(provider)) {
+            String id = user.getString("loginId");
+            if (id == null || id.isBlank()) throw loginIdNotFound();
+            return Map.of("authProvider", "LOCAL", "loginId", id);
+        }
+        return Map.of("authProvider", provider);
+    }
+
+    private static ApiException loginIdNotFound() {
+        return new ApiException(400, "입력한 이름과 인증한 휴대전화로 가입된 개인 회원을 찾을 수 없어요. 정보를 확인하고 문자 인증을 다시 진행해 주세요.");
+    }
+
     public Map<String, String> resetPassword(Map<String, Object> body) {
         String id = loginId(body);
         String newPassword = proof(body, "newPassword");

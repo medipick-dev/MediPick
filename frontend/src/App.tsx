@@ -24,6 +24,8 @@ import HospitalManagement from './HospitalManagement';
 import EmailVerification from './EmailVerification';
 import MemberConflictNotice from './MemberConflictNotice';
 import PasswordRecovery from './PasswordRecovery';
+import LoginIdRecovery from './LoginIdRecovery';
+import type {RecoveredAccount} from './LoginIdRecovery';
 import {validMobilePhone} from './contactVerification';
 import {CHAT_MESSAGE_LIMIT, chatConversationLimit, chatFollowUpOptions, chatLocation, chatLocationSelection, chatRecommendations, chatRequest, isEmergencyResult, safeRecommendationSources, straightLineDistance} from './chatPresentation';
 import './chatRecommendations.css';
@@ -831,7 +833,7 @@ function AuthDialog({mode,setMode,close,onSuccess,beforeSocialLogin,socialError,
   const [preferredProvider,setPreferredProvider]=useState(initialPreferredProvider);
   const [emailBusy,setEmailBusy]=useState(false);
   const [phoneBusy,setPhoneBusy]=useState(false);
-  const [recovery,setRecovery]=useState(false);
+  const [recovery,setRecovery]=useState<'loginId'|'password'|null>(null);
   const [recoveryBusy,setRecoveryBusy]=useState(false);
   const [name,setName]=useState('');
   const [loginId,setLoginId]=useState('');
@@ -859,7 +861,7 @@ function AuthDialog({mode,setMode,close,onSuccess,beforeSocialLogin,socialError,
   }
   function selectAccount(type:'personal'|'hospital'){
     if(busy||type===accountType)return;
-    setAccountType(type);setRecovery(false);setPreferredProvider(undefined);resetCredentials();
+    setAccountType(type);setRecovery(null);setPreferredProvider(undefined);resetCredentials();
   }
   function switchMode(){
     setMode(registering?'login':'register');setPreferredProvider(undefined);resetCredentials();
@@ -867,6 +869,10 @@ function AuthDialog({mode,setMode,close,onSuccess,beforeSocialLogin,socialError,
   function existingLogin(){
     if(!existingProvider||busy)return;
     setPreferredProvider(existingProvider);setMode('login');resetCredentials();
+  }
+  function recoveredLogin(account:RecoveredAccount){
+    setPreferredProvider(account.authProvider);setLoginId(account.authProvider==='LOCAL'?account.loginId:'');
+    setRecovery(null);setMode('login');resetCredentials();
   }
   function submit(event:FormEvent){
     event.preventDefault();
@@ -887,7 +893,7 @@ function AuthDialog({mode,setMode,close,onSuccess,beforeSocialLogin,socialError,
       onChange={e=>setLoginId(e.target.value)} onBlur={()=>setLoginId(loginId.trim())} required minLength={4} maxLength={30}
       pattern={'[A-Za-z0-9_\\-]{4,30}'} disabled={busy} placeholder="아이디 입력"/>
   </label>;
-  const formTitle=recovery?'비밀번호 찾기':registering?'회원가입':'로그인';
+  const formTitle=recovery==='loginId'?'아이디 찾기':recovery==='password'?'비밀번호 찾기':registering?'회원가입':'로그인';
   const formClass=recovery?'recovery':registering?'register':'login';
 
   return <Dialog title={formTitle} className={'auth-dialog auth-dialog--'+formClass+(registering&&!recovery?' auth-dialog--stepped-signup':'')}
@@ -907,7 +913,8 @@ function AuthDialog({mode,setMode,close,onSuccess,beforeSocialLogin,socialError,
         {type==='personal'?'개인':'병원'}
       </button>)}
     </div>}
-    {recovery ? <PasswordRecovery onBack={()=>setRecovery(false)} onBusy={setRecoveryBusy}/> :
+    {recovery==='loginId' ? <LoginIdRecovery onBack={()=>setRecovery(null)} onLogin={recoveredLogin} onBusy={setRecoveryBusy}/> :
+      recovery==='password' ? <PasswordRecovery onBack={()=>setRecovery(null)} onBusy={setRecoveryBusy}/> :
       <div id="auth-panel" role="tabpanel" aria-labelledby={'auth-tab-'+accountType}>
       {accountType==='hospital' ? <HospitalAuthForm key={mode} mode={mode} onSuccess={onSuccess} onBusy={setHospitalBusy}/> : <>
         {socialError&&<Notice tone="error">{socialError}</Notice>}
@@ -952,9 +959,7 @@ function AuthDialog({mode,setMode,close,onSuccess,beforeSocialLogin,socialError,
           </> : <>
             {idField}
             <div className="field">
-              <div className="auth-label-row"><label htmlFor="personal-login-password">비밀번호</label>
-                <button className="text-button" type="button" disabled={busy} onClick={()=>{setRecovery(true);resetCredentials();}}>비밀번호 찾기</button>
-              </div>
+              <label htmlFor="personal-login-password">비밀번호</label>
               <input id="personal-login-password" type="password" name="password" autoComplete="current-password" value={password}
                 onChange={e=>setPassword(e.target.value)} minLength={8} maxLength={100} required disabled={busy} placeholder="비밀번호 입력"/>
             </div>
@@ -969,6 +974,11 @@ function AuthDialog({mode,setMode,close,onSuccess,beforeSocialLogin,socialError,
             {mutation.isPending?<><LoaderCircle className="spin" size={18}/>처리 중</>:'로그인'}
           </button>}
         </form>
+        {!registering&&<div className="auth-recovery-links" aria-label="계정 찾기">
+          <button className="text-button" type="button" disabled={busy} onClick={()=>{setRecovery('loginId');resetCredentials();}}>아이디 찾기</button>
+          <span aria-hidden="true">·</span>
+          <button className="text-button" type="button" disabled={busy} onClick={()=>{setRecovery('password');resetCredentials();}}>비밀번호 찾기</button>
+        </div>}
         {(!registering||signupStep===1)&&(!preferredProvider||preferredProvider==='LOCAL')&&<SocialLoginButtons key={mode} beforeStart={beforeSocialLogin} disabled={busy}/>}
       </>}
       <div className="auth-switch">{registering?'이미 계정이 있으신가요?':'처음 방문하셨나요?'}

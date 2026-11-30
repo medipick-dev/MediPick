@@ -10,13 +10,13 @@ import useVerificationCountdown from './useVerificationCountdown';
 import VerificationRequestButton from './VerificationRequestButton';
 import './contactVerification.css';
 
-type Props={purpose:PhonePurpose;phone:string;loginId?:string;onVerified:(token:string)=>void;disabled?:boolean;onBusy?:(busy:boolean)=>void;onExistingAccount?:(provider:AuthProvider|undefined)=>void;compact?:boolean};
+type Props={purpose:PhonePurpose;phone:string;loginId?:string;name?:string;onVerified:(token:string)=>void;disabled?:boolean;onBusy?:(busy:boolean)=>void;onExistingAccount?:(provider:AuthProvider|undefined)=>void;compact?:boolean};
 
-export default function PhoneVerification({purpose,phone,loginId='',onVerified,disabled=false,onBusy,onExistingAccount,compact=false}:Props){
+export default function PhoneVerification({purpose,phone,loginId='',name='',onVerified,disabled=false,onBusy,onExistingAccount,compact=false}:Props){
   const inputId=useId();
   const contact=canonicalPhone(phone);
   const account=loginId.trim().toLowerCase();
-  const context=purpose+'|'+phone+'|'+loginId;
+  const context=JSON.stringify([purpose,phone,loginId,name]);
   const current=useRef(context);current.current=context;
   const callbacks=useRef({onVerified,onBusy,onExistingAccount});callbacks.current={onVerified,onBusy,onExistingAccount};
   const recaptcha=useRef<HTMLDivElement>(null);
@@ -48,6 +48,7 @@ export default function PhoneVerification({purpose,phone,loginId='',onVerified,d
     if(active.current||disabled||retrySeconds||!recaptcha.current)return;
     if(!validMobilePhone(contact)){setError('문자를 받을 수 있는 휴대전화번호를 입력해 주세요.');return;}
     if(purpose==='PASSWORD_RESET'&&!/^[a-z0-9_-]{4,30}$/.test(account)){setError('가입한 아이디를 먼저 입력해 주세요.');return;}
+    if(purpose==='LOGIN_ID_RECOVERY'&&(!name.trim()||name.trim().length>40)){setError('가입한 이름을 40자 이내로 먼저 입력해 주세요.');return;}
     const requested=context;const requestId=++operation.current;active.current=true;setStage('sending');setError('');setCode('');setVerifiedUntil(0);callbacks.current.onVerified('');callbacks.current.onExistingAccount?.(undefined);
     challenge.current?.dispose();challenge.current=null;idToken.current='';
     try{
@@ -67,11 +68,12 @@ export default function PhoneVerification({purpose,phone,loginId='',onVerified,d
     if(!/^\d{6}$/.test(code)){setError('문자로 받은 인증번호 6자리를 입력해 주세요.');return;}
     const requested=context;const requestId=++operation.current;active.current=true;setStage('confirming');setError('');
     try{
-      if(!idToken.current)idToken.current=await challenge.current.confirm(code);
+      const confirmedToken=idToken.current||await challenge.current.confirm(code);
       if(current.current!==requested||operation.current!==requestId)return;
+      idToken.current=confirmedToken;
       const result=await api<VerificationProof>('/auth/verification/phone/confirm',{method:'POST',body:JSON.stringify({purpose,idToken:idToken.current,...(purpose==='PASSWORD_RESET'?{loginId:account}:{})})});
       if(current.current!==requested||operation.current!==requestId)return;
-      if(canonicalPhone(result.contact)!==contact)throw new Error('휴대전화번호가 변경됐어요. 다시 인증해 주세요.');
+      if(canonicalPhone(result.contact)!==contact)throw new ApiError(409,'휴대전화번호가 변경됐어요. 다시 인증해 주세요.');
       setVerifiedUntil(Date.now()+result.expiresIn*1000);callbacks.current.onVerified(result.verificationToken);
       const provider=result.existingAuthProvider;
       callbacks.current.onExistingAccount?.(purpose==='SIGNUP'&&(provider==='LOCAL'||provider==='GOOGLE'||provider==='KAKAO')?provider:undefined);
