@@ -51,6 +51,8 @@ PowerShell에서는 `$env:MONGODB_TEST_URI='mongodb://127.0.0.1:27118/?replicaSe
 
 ## AI 상담 구조
 
+기본 모델은 `gpt-6.1-sol`, 추론 강도는 `xhigh`입니다. `OPENAI_MODEL`과 `OPENAI_REASONING_EFFORT` 환경변수로 설정하며 상담·구조화 응답·전문 분야 검색에 같은 설정을 사용합니다.
+
 `POST /api/chat`은 가입을 완료한 `USER/ADMIN`의 JWT를 요구합니다. GPT가 질문·검색·설명을 결정하며 고정 단계 질문을 강제하지 않습니다. `ChatTools`의 `get_recent_visits`, `get_previous_hospital`, `search_hospitals`, `get_hospital`, `get_hospital_doctors`, `get_doctor_slots`만 호출할 수 있고 서버가 인수·소유권·병원/의료진 연결·시간을 검사합니다. 예약 생성·변경·취소 도구는 없으며 사용자의 최종 확인은 기존 예약 API로 처리합니다.
 
 이력은 본인의 최근 6개월 완료 예약 최대 20건입니다. 병원·진료과·시각만 저장되어 있어 당시 증상·진단·처방을 알고 있다고 처리하지 않습니다. 도구는 의료진 최대 30명, 시간 최대 100개를 반환하고 일정은 오늘부터 365일 범위입니다. 한 상담 요청은 최대 6모델 왕복·8도구 호출·90초 예산이며 OpenAI Responses는 `store:false`입니다. 원문·조회 이력은 새로 영구 저장하지 않고 개인 응답에 `private, no-store`를 적용합니다.

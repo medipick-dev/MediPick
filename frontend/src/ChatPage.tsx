@@ -137,7 +137,6 @@ export default function ChatPage({route,user,ready,login,initialMessage='',onIni
   if(user.role==='HOSPITAL')return <div className="page-wrap chat-page"><section className="empty-page"><h1>개인 회원을 위한 상담이에요</h1><p>병원 계정에서는 병원 관리 메뉴를 이용해 주세요.</p><button className="button primary" onClick={()=>go('/hospital')}>우리 병원 관리</button></section></div>;
   return <div className="page-wrap chat-page chat-page--inline">
     <div className="page-heading compact-heading"><div><h1>편하게 이야기해 주세요</h1><p>증상부터 병원 선택과 진료 예약까지 대화에서 이어가요.</p></div><button className="button secondary small" onClick={reset} disabled={busy}><RefreshCw size={16}/>새 상담</button></div>
-    <Notice>AI 안내는 진단이 아닌 진료과 안내입니다. 증상이 위급하거나 응급 상황이면 119 또는 응급실을 이용해 주세요.</Notice>
     <section className="chat-panel panel">
       <div className="chat-panel-heading"><span className="assistant-icon"><Sparkles size={22}/></span><div><strong>AI 진료과 안내</strong><small>현재 증상과 원하는 진료를 먼저 살펴봐요.</small></div></div>
       <div className="messages" aria-live="polite" aria-busy={mutation.isPending}>

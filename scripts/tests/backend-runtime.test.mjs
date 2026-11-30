@@ -36,6 +36,16 @@ test('local AI key source is explicit and preserves ordinary environment overrid
   assert.throws(()=>loadLocalEnv(readLocalConfig(config,parent)),/must contain the project OpenAI API key/);
 });
 
+test('model and reasoning settings use defaults, preserve overrides, and refresh runtime identity',()=>{
+  const defaults=loadLocalEnv({JWT_SECRET:'test-fixture'});
+  assert.equal(defaults.OPENAI_MODEL,'gpt-6.1-sol');
+  assert.equal(defaults.OPENAI_REASONING_EFFORT,'xhigh');
+  const override=loadLocalEnv({JWT_SECRET:'test-fixture',OPENAI_MODEL:'configured-model',OPENAI_REASONING_EFFORT:'medium'});
+  assert.equal(override.OPENAI_MODEL,'configured-model');
+  assert.equal(override.OPENAI_REASONING_EFFORT,'medium');
+  assert.notEqual(configurationFingerprint(defaults),configurationFingerprint({...defaults,OPENAI_REASONING_EFFORT:'medium'}));
+});
+
 test('a rebuilt source cannot replace the artifact read by an existing JVM',t=>{
   const files=fixture(t);
   const runtime=createBackendJarCopy({}, {source:files.source,directory:files.copies});

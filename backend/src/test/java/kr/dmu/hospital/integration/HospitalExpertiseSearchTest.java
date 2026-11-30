@@ -44,7 +44,7 @@ class HospitalExpertiseSearchTest {
     @BeforeEach void setUp() {
         ai = mock(OpenAiClient.class);
         when(ai.configured()).thenReturn(true);
-        when(ai.model()).thenReturn("gpt-6-astra");
+        when(ai.model()).thenReturn("gpt-6.1-sol");
         MongoTemplate mongo = mock(MongoTemplate.class);
         cache = mock(MongoCollection.class);
         found = mock(FindIterable.class);

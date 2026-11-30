@@ -15,13 +15,16 @@ import org.springframework.web.reactive.function.client.WebClient;
 public class OpenAiClient {
     private final String apiKey;
     private final String model;
+    private final String reasoningEffort;
     private final ObjectMapper mapper;
     private final WebClient client = WebClient.builder().build();
     public OpenAiClient(ObjectMapper mapper, @Value("${app.openai.api-key:}") String apiKey,
-                        @Value("${app.openai.model:gpt-6-astra}") String model) {
+                        @Value("${app.openai.model:gpt-6.1-sol}") String model,
+                        @Value("${app.openai.reasoning-effort:xhigh}") String reasoningEffort) {
         this.mapper = mapper;
         this.apiKey = apiKey;
         this.model = model;
+        this.reasoningEffort = reasoningEffort;
     }
     public boolean configured() { return apiKey != null && !apiKey.isBlank(); }
     public String model() { return model; }
@@ -34,7 +37,7 @@ public class OpenAiClient {
         body.put("store", false);
         body.put("instructions", instructions);
         body.put("input", input);
-        body.put("reasoning", Map.of("effort", "low"));
+        body.put("reasoning", Map.of("effort", reasoningEffort));
         // Stateless continuation must carry reasoning items as well as function-call outputs.
         body.put("include", List.of("reasoning.encrypted_content"));
         body.put("max_output_tokens", 2400);
@@ -58,7 +61,7 @@ public class OpenAiClient {
         try {
             Map<String, Object> request = Map.of("model", model, "store", false,
                     "instructions", instructions, "input", input,
-                    "reasoning", Map.of("effort", "low"), "max_output_tokens", outputTokens,
+                    "reasoning", Map.of("effort", reasoningEffort), "max_output_tokens", outputTokens,
                     "text", Map.of("format", Map.of("type", "json_schema", "name", name, "strict", true, "schema", schema)));
             JsonNode response = request(request, timeoutSeconds);
             StringBuilder output = new StringBuilder();
@@ -82,7 +85,7 @@ public class OpenAiClient {
         request.put("store", false);
         request.put("instructions", instructions);
         request.put("input", List.of(Map.of("role", "user", "content", query)));
-        request.put("reasoning", Map.of("effort", "low"));
+        request.put("reasoning", Map.of("effort", reasoningEffort));
         request.put("max_output_tokens", 2600);
         request.put("max_tool_calls", 2);
         request.put("tools", List.of(Map.of("type", "web_search", "search_context_size", "low", "external_web_access", true)));

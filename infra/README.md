@@ -84,7 +84,8 @@ GitHub Actions에서 검사한 커밋을 배포하는 [공식 외부 CI 방식](
 | `KAKAO_CLIENT_ID`, `KAKAO_CLIENT_SECRET` | 기존 Kakao REST API 키·Client Secret |
 | `VITE_KAKAO_MAP_JS_KEY` | 지도용 공개 JavaScript 키. frontend 빌드에 반영하며 서버 비밀값과 구분 |
 | `OPENAI_API_KEY` | 기존 OpenAI API 키 |
-| `OPENAI_MODEL` | `gpt-6-astra` — 상담 요청의 reasoning effort는 서버 코드에서 `low` |
+| `OPENAI_MODEL` | `gpt-6.1-sol` |
+| `OPENAI_REASONING_EFFORT` | `xhigh` — 상담·구조화 응답·전문 분야 검색의 추론 강도 |
 | `HIRA_HOSPITAL_KEY` | 병원정보서비스 인증키. 병원 가입 후보의 심평원 기본정보 조회에 사용 |
 | `HIRA_DETAIL_KEY` | 선택한 병원의 상세 3종 조회용 인증키 |
 | `COMWEL_API_KEY` | 병원 가입에 필수인 근로복지공단 고용/산재보험 현황정보 인증키. 사업자등록번호로 사업장을 조회하고 심평원 기본 API 후보와 대조 |
@@ -101,7 +102,7 @@ Production 비밀값을 Preview에 자동 복제하지 않습니다. Preview에�
 
 ### GPT 키 변경
 
-Vercel에서 `0381kdh-8885` → `medipick` 프로젝트 → **Settings → Environment Variables**를 열고 `OPENAI_API_KEY`의 **Production** 값을 수정합니다. 키는 서버용 비밀값으로 저장하고, 모델을 변경할 때는 `OPENAI_MODEL`도 함께 확인합니다. 프런트 공개 변수인 `VITE_` 접두사는 붙이지 않습니다.
+Vercel에서 `0381kdh-8885` → `medipick` 프로젝트 → **Settings → Environment Variables**를 열고 `OPENAI_API_KEY`의 **Production** 값을 수정합니다. 키는 서버용 비밀값으로 저장하고, 모델·추론 강도를 변경할 때는 `OPENAI_MODEL`과 `OPENAI_REASONING_EFFORT`도 함께 확인합니다. 프런트 공개 변수인 `VITE_` 접두사는 붙이지 않습니다.
 
 환경변수를 저장해도 기존 배포에는 적용되지 않습니다. 코드 변경과 함께 배포할 때는 해당 PR의 운영 배포를 기다리고, 환경변수만 변경한 경우 GitHub **Actions → Vercel production → Run workflow → main**으로 재배포합니다. 배포 후 `/api/health`에서 모델과 서버 상태를 확인할 수 있으며 키 값은 반환되지 않습니다. [Vercel 환경변수 관리](https://vercel.com/docs/environment-variables/managing-environment-variables)
 

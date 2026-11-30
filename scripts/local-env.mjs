@@ -34,7 +34,8 @@ export function loadLocalEnv(env = readLocalConfig()) {
     if (!fs.existsSync(secretFile)) fs.writeFileSync(secretFile, crypto.randomBytes(48).toString('base64'), { mode: 0o600 });
     env.JWT_SECRET = fs.readFileSync(secretFile, 'utf8').trim();
   }
-  env.OPENAI_MODEL ||= 'gpt-6-astra';
+  env.OPENAI_MODEL ||= 'gpt-6.1-sol';
+  env.OPENAI_REASONING_EFFORT ||= 'xhigh';
   env.MONGODB_URI ||= DEFAULT_MONGODB_URI;
   env.SERVER_PORT ||= '18081';
   env.SERVER_ADDRESS ||= '127.0.0.1';

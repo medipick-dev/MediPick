@@ -31,7 +31,8 @@ app:
   demo-enabled: ${DEMO_ENABLED:true}
   openai:
     api-key: ${OPENAI_API_KEY:}
-    model: ${OPENAI_MODEL:gpt-6-astra}
+    model: ${OPENAI_MODEL:gpt-6.1-sol}
+    reasoning-effort: ${OPENAI_REASONING_EFFORT:xhigh}
   hira:
     hospital-key: ${HIRA_HOSPITAL_KEY:}
     detail-key: ${HIRA_DETAIL_KEY:}
