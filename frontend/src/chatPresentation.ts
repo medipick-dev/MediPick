@@ -1,4 +1,5 @@
-import type {ChatLocation, ChatRequest, ChatResult, Message, RecommendationSource, RecommendationSourceKind} from './api';
+import type {ChatAction, ChatBookingSuggestion, ChatFollowUpAction, ChatLocation, ChatRequest, ChatResult, ChatVisitContext, Doctor, Message, RecommendationSource, RecommendationSourceKind, Slot} from './api';
+import type {BookingDraft} from './medipick/flow';
 
 export const CHAT_MESSAGE_LIMIT = 1500;
 export const CHAT_HISTORY_MESSAGE_LIMIT = 20;
@@ -18,21 +19,20 @@ export function chatLocation(latitude:unknown,longitude:unknown):ChatLocation|nu
   return {latitude,longitude};
 }
 
-export function chatRequest(messages:Message[],location:ChatLocation|null):ChatRequest {
+export function chatRequest(messages:Message[],location:ChatLocation|null,visitContext?:ChatVisitContext,action?:ChatAction,contextToken?:string):ChatRequest {
   const request:ChatRequest={messages:messages.map(message=>({...message}))};
   const validLocation=location&&chatLocation(location.latitude,location.longitude);
   if(validLocation)request.location=validLocation;
+  if(visitContext)request.visitContext={...visitContext,...(visitContext.recommendationIds?{recommendationIds:[...visitContext.recommendationIds]}:{})};
+  if(action)request.action={...action};
+  if(contextToken)request.contextToken=contextToken;
   return request;
 }
 
 export function chatLocationSelection(result:ChatResult|null):{message:string;reply:string|null} {
-  if(result?.stage==='LOCATION'&&result.carePreference==='SPECIALIST')return {
-    message:'현재 위치는 거리 표시 기준으로만 사용해요. 전문 진료기관을 찾을 지역명 또는 전국 범위를 채팅으로 알려주세요.',
-    reply:null
-  };
   return {
     message:'현재 위치를 이번 상담에만 사용해요. 위치는 저장하지 않아요.',
-    reply:result?.stage==='LOCATION'&&result.carePreference==='NEARBY'?'현재 위치를 기준으로 찾아주세요.':null
+    reply:result&&!isEmergencyResult(result)?'현재 위치를 기준으로 찾아주세요.':null
   };
 }
 
@@ -63,12 +63,44 @@ export function isEmergencyResult(result:ChatResult|null):boolean {
 }
 
 export function chatRecommendations(result:ChatResult|null) {
-  if(!result||isEmergencyResult(result)||result.needsMoreInfo||['CONTEXT','PREFERENCE','LOCATION'].includes(result.stage||''))return [];
+  if(!result||isEmergencyResult(result)||result.needsMoreInfo||result.stage!=='RESULTS')return [];
   return result.hospitals||[];
+}
+
+export function chatPreviousVisits(result:ChatResult|null) {
+  if(!result||isEmergencyResult(result)||result.stage!=='RETURN_VISIT')return [];
+  return result.previousVisits||[];
+}
+
+export function chatFollowUpActions(result:ChatResult|null):ChatFollowUpAction[] {
+  if(!result||isEmergencyResult(result)||!Array.isArray(result.followUpActions))return [];
+  const types=['FIRST_VISIT','FOLLOW_UP','SAME_HOSPITAL','OTHER_HOSPITAL','CLINIC','LARGE','ANY','KEEP_REGION','NATIONWIDE','CHOOSE_REGION'];
+  return result.followUpActions.filter(action=>action&&types.includes(action.type)&&typeof action.label==='string'&&action.label.trim()&&action.label.length<=CHAT_MESSAGE_LIMIT)
+    .map(action=>({type:action.type,label:action.label.trim(),...(typeof action.reservationId==='string'?{reservationId:action.reservationId}:{})})).slice(0,8);
 }
 
 export function chatFollowUpOptions(result:ChatResult|null):string[] {
   if(!result||isEmergencyResult(result))return [];
-  const options=result.followUpOptions?.length?result.followUpOptions:result.stage==='PREFERENCE'?['가까운 의원·병원으로 찾아주세요','전문 진료·대학병원 후보를 보고 싶어요','어느 쪽이 좋을지 아직 모르겠어요']:[];
+  const options=Array.isArray(result.followUpOptions)?result.followUpOptions:[];
   return [...new Set(options.filter(option=>typeof option==='string'&&option.trim()&&option.length<=CHAT_MESSAGE_LIMIT).map(option=>option.trim()))].slice(0,5);
+}
+
+export function chatSuggestedDate(value:unknown,fallback:string,min:string,max:string):string|null {
+  const date=value===undefined?fallback:value;
+  if(typeof date!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(date)||date<min||date>max)return null;
+  const parsed=new Date(date+'T00:00:00Z');
+  return Number.isFinite(parsed.getTime())&&parsed.toISOString().slice(0,10)===date?date:null;
+}
+
+export function chatBookingDraft(suggestion:ChatBookingSuggestion,data:{hospitalId:string;department:string;date:string;doctors:Doctor[];slots:Slot[]},now=Date.now()):BookingDraft|undefined {
+  if(suggestion.hospitalId!==data.hospitalId)return undefined;
+  if(!suggestion.doctorId)return suggestion.slotId?undefined:{doctorId:'',date:data.date};
+  const doctor=data.doctors.find(item=>item.id===suggestion.doctorId&&item.hospitalId===data.hospitalId&&item.departmentCode===data.department&&item.active!==false);
+  if(!doctor)return undefined;
+  const draft:BookingDraft={doctorId:doctor.id,date:data.date};
+  if(suggestion.slotId){
+    const slot=data.slots.find(item=>item.id===suggestion.slotId&&item.doctorId===doctor.id&&!item.closed&&item.remaining>0&&new Date(item.startAt).getTime()>now);
+    if(slot&&new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Seoul'}).format(new Date(slot.startAt))===data.date)draft.slotId=slot.id;
+  }
+  return draft;
 }

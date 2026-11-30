@@ -40,10 +40,10 @@ test('malformed and external detail addresses cannot become login return destina
 });
 
 test('existing account destinations stay allowed while arbitrary routes remain denied', () => {
-  for (const route of ['/booking', '/reservations', '/admin', '/admin/members', '/mypage', '/mypage/reviews', '/mypage/likes', '/hospital']) {
+  for (const route of ['/booking', '/reservations', '/admin', '/admin/members', '/mypage', '/mypage/reviews', '/mypage/likes', '/hospital', '/chat']) {
     assert.equal(isAuthReturnRoute(route), true, route);
   }
-  for (const route of ['/admin/anything', '/mypage?next=https://evil.test', '/login', '/search', 'javascript:alert(1)', '//evil.test']) {
+  for (const route of ['/admin/anything', '/mypage?next=https://evil.test', '/chat?message=private-symptom', '/login', '/search', 'javascript:alert(1)', '//evil.test']) {
     assert.equal(isAuthReturnRoute(route), false, route);
   }
 });

@@ -2,13 +2,13 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { FormEvent, ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type {QueryClient} from '@tanstack/react-query';
-import { CalendarDays, Check, CheckCircle2, ChevronLeft, ChevronRight, ClipboardList, Clock3, Hospital as HospitalIcon, Info, LoaderCircle, LogOut, MapPin, Menu, Phone, Plus, Search, Send, Settings2, ShieldCheck, Sparkles, UserRound, X, AlertCircle, RefreshCw, CalendarCheck2, ExternalLink, Building2 } from 'lucide-react';
-import { api, ApiError, clearToken, dateLabel, DEPARTMENTS, departmentName, fetchedLabel, getToken, normalizePhone, queryString, reservationDepartmentCode, setToken, timeLabel, today } from './api';
+import { CalendarDays, CheckCircle2, ChevronLeft, ChevronRight, ClipboardList, Clock3, Info, LoaderCircle, LogOut, MapPin, Menu, Phone, Plus, Search, Settings2, ShieldCheck, Sparkles, UserRound, X, AlertCircle, RefreshCw, CalendarCheck2, ExternalLink, Building2 } from 'lucide-react';
+import { api, ApiError, clearToken, dateLabel, DEPARTMENTS, fetchedLabel, getToken, normalizePhone, queryString, reservationDepartmentCode, setToken, timeLabel, today } from './api';
 import MedipickHome from './medipick/MedipickHome';
-import {DoctorPortrait} from './medipick/FilmVisual';
 import type {BookingDraft, HomeRecommendation} from './medipick/flow';
 import {HOME_HOSPITAL_FILTERS, homeHospitalCandidates} from './medipick/flow';
-import HospitalDetailLayout from './HospitalDetailLayout';
+import BookingForm from './BookingForm';
+import type {BookingSelection} from './BookingForm';
 import MyReviewsPage, {MyReviewLinks} from './MyReviewsPage';
 import ReviewRatingSummary from './ReviewRatingSummary';
 import Dialog from './Dialog';
@@ -27,12 +27,13 @@ import PasswordRecovery from './PasswordRecovery';
 import LoginIdRecovery from './LoginIdRecovery';
 import type {RecoveredAccount} from './LoginIdRecovery';
 import {validMobilePhone} from './contactVerification';
-import {CHAT_MESSAGE_LIMIT, chatConversationLimit, chatFollowUpOptions, chatLocation, chatLocationSelection, chatRecommendations, chatRequest, isEmergencyResult, safeRecommendationSources, straightLineDistance} from './chatPresentation';
+import {safeRecommendationSources,straightLineDistance} from './chatPresentation';
+import ChatPage from './ChatPage';
 import './chatRecommendations.css';
 import {formatPhone} from './phoneFormatting';
 import { loginMethod, SocialLoginButtons, SocialLoginCallback, socialErrorMessage, useSocialLoginStarter } from './SocialLogin';
 import SocialProfile, { needsSocialProfile } from './SocialProfile';
-import type { AuthProvider, AuthResult, ChatLocation, ChatRequest, ChatResult, DeleteMemberResult, Doctor, Hospital, HospitalResult, Member, MemberPage, Message, Meta, Reservation, Slot, User } from './api';
+import type { AuthProvider, AuthResult, DeleteMemberResult, Doctor, Hospital, HospitalResult, Member, MemberPage, Meta, Reservation, Slot, User } from './api';
 import {hospitalDetailRoute, isAuthReturnRoute, isHospitalDetailPath, isSearchRoute, parseHospitalDetailRoute, readLastSearchRoute, readSearchFilters, readSearchScroll, rememberSearchRoute, saveSearchScroll, searchRoute} from './hospitalNavigation';
 import {currentPath, currentRoute, go, NAVIGATION_EVENT, replaceRoute} from './navigation';
 
@@ -65,7 +66,6 @@ function useRoute(){
   },[]);
   return route;
 }
-type BookingSelection={hospital:Hospital;department:string;reservation?:Reservation;draft?:BookingDraft};
 const SOCIAL_RETURN='hospital-social-return';
 function readSocialReturn():{route:string;booking:BookingSelection|null;searchReturn?:string}{
   try{
@@ -97,6 +97,7 @@ export default function App(){
   const [socialError,setSocialError]=useState(()=>{const code=new URLSearchParams(window.location.search).get('socialError');return code?socialErrorMessage(code):'';});
   const [mobileMenu,setMobileMenu]=useState(false);
   const [booking,setBooking]=useState<BookingSelection|null>(null);
+  const [chatLoginMessage,setChatLoginMessage]=useState('');
   const [toast,setToast]=useState('');
   const [withdrawalReturn,setWithdrawalReturn]=useState(()=>window.location.pathname==='/mypage'?new URLSearchParams(window.location.search).get('withdrawal')||'':'');
   const profilePending=needsSocialProfile(user);
@@ -150,7 +151,7 @@ export default function App(){
     }).finally(()=>{if(active)setAuthReady(true);});
     return()=>{active=false;};
   },[]);
-  useEffect(()=>{const expired=()=>{setUser(null);setViewedRecommendation(undefined);setWithdrawalReturn('');setAuthMode('login');clearMemberQueries(queryClient);};window.addEventListener('auth-expired',expired);return()=>window.removeEventListener('auth-expired',expired);},[queryClient]);
+  useEffect(()=>{const expired=()=>{setUser(null);setBooking(null);setChatLoginMessage('');setViewedRecommendation(undefined);setWithdrawalReturn('');setAuthMode('login');if(currentPath()==='/chat')replaceRoute('/chat');clearMemberQueries(queryClient);};window.addEventListener('auth-expired',expired);return()=>window.removeEventListener('auth-expired',expired);},[queryClient]);
   useEffect(()=>{if(!toast)return;const timer=setTimeout(()=>setToast(''),5000);return()=>clearTimeout(timer);},[toast]);
   useEffect(()=>setMobileMenu(false),[route]);
   useEffect(()=>{
@@ -180,18 +181,20 @@ export default function App(){
   }
   function beforeSocialLogin(){
     const previous=readSocialReturn();
-    const destination=isAuthReturnRoute(route)?route:(pagePath==='/login'||pagePath==='/auth/social/callback'?previous.route:'/mypage');
+    const destination=pagePath==='/chat'?'/chat':isAuthReturnRoute(route)?route:(pagePath==='/login'||pagePath==='/auth/social/callback'?previous.route:'/mypage');
     const searchReturn=hospitalDetail?searchReturnRoute():previous.searchReturn;
-    sessionStorage.setItem(SOCIAL_RETURN,JSON.stringify({route:destination,booking:booking||previous.booking,searchReturn}));
+    const savedBooking=destination==='/chat'?null:booking||previous.booking;
+    sessionStorage.setItem(SOCIAL_RETURN,JSON.stringify({route:destination,booking:savedBooking,searchReturn}));
     setSocialError('');
   }
   function completeLogin(result:AuthResult,destination?:string,searchReturn?:string){
+    if(booking?.origin==='chat'&&user?.id!==result.user.id)setBooking(null);
     setToken(result.token);setUser(result.user);setViewedRecommendation(undefined);setAuthReady(true);setAuthMode(null);setSocialError('');setPreferredLogin(undefined);setWithdrawalReturn('');
     clearMemberQueries(queryClient);
     if(needsSocialProfile(result.user)){setToast('');replaceRoute('/complete-profile',null);return;}
-    let next=destination||(isAuthReturnRoute(route)?route:'/mypage');
+    let next=destination||(pagePath==='/chat'?'/chat':isAuthReturnRoute(route)?route:'/mypage');
     if(!destination&&(pagePath==='/login'||pagePath==='/auth/social/callback')){
-      const saved=readSocialReturn();setBooking(saved.booking);next=saved.route;searchReturn=saved.searchReturn;
+      const saved=readSocialReturn();setBooking(saved.route==='/chat'?null:saved.booking);next=saved.route;searchReturn=saved.searchReturn;
     }
     sessionStorage.removeItem(SOCIAL_RETURN);
     if(result.user.role!=='ADMIN'&&next.startsWith('/admin'))next='/mypage';
@@ -203,18 +206,18 @@ export default function App(){
     setToast(`${result.user.name}님, 반가워요.`);
   }
   function completeSocialLogin(result:AuthResult){
-    const saved=readSocialReturn();setBooking(saved.booking);completeLogin(result,saved.route,saved.searchReturn);
+    const saved=readSocialReturn();setBooking(saved.route==='/chat'?null:saved.booking);completeLogin(result,saved.route,saved.searchReturn);
   }
   function completePasswordChange(result:AuthResult,previousToken:string){
     if(getToken()!==previousToken)return;
     setToken(result.token);setUser(result.user);
   }
   function completeWithdrawal(result:DeleteMemberResult){
-    clearToken();sessionStorage.removeItem(SOCIAL_RETURN);setUser(null);setBooking(null);setViewedRecommendation(undefined);
+    clearToken();sessionStorage.removeItem(SOCIAL_RETURN);setUser(null);setBooking(null);setChatLoginMessage('');setViewedRecommendation(undefined);
     setAuthMode(null);setPreferredLogin(undefined);setSocialError('');setWithdrawalReturn('');
     queryClient.clear();go('/');setToast(result.message);
   }
-  async function logout(){existingSocialLogin.cancel();try{await api('/auth/logout',{method:'POST'});}catch{/* Local session still ends. */}clearToken();sessionStorage.removeItem(SOCIAL_RETURN);setUser(null);setBooking(null);setViewedRecommendation(undefined);setWithdrawalReturn('');clearMemberQueries(queryClient);go('/');setToast(profilePending?'가입을 중단했어요. 다시 진행하려면 소셜 로그인을 시작해 주세요.':'로그아웃했어요.');}
+  async function logout(){existingSocialLogin.cancel();try{await api('/auth/logout',{method:'POST'});}catch{/* Local session still ends. */}clearToken();sessionStorage.removeItem(SOCIAL_RETURN);setUser(null);setBooking(null);setChatLoginMessage('');setViewedRecommendation(undefined);setWithdrawalReturn('');clearMemberQueries(queryClient);go('/');setToast(profilePending?'가입을 중단했어요. 다시 진행하려면 소셜 로그인을 시작해 주세요.':'로그아웃했어요.');}
   async function existingAccountLogin(provider:AuthProvider){
     if(provider!=='LOCAL'){await existingSocialLogin.start(provider);return;}
     const saved=readSocialReturn();
@@ -247,7 +250,8 @@ export default function App(){
         existingLoginBusy={existingSocialLogin.busy} existingLoginError={existingSocialLogin.error} onCancelExistingLogin={existingSocialLogin.canCancel?existingSocialLogin.cancel:undefined}/>:<>
       {isHome&&<><MedipickHome user={user} onLogin={()=>setAuthMode('login')} recommendation={homeScene?viewedRecommendation:undefined} initialScene={homeScene} onBooking={(h,d,draft)=>startBooking(h,d,undefined,draft)} onAccount={()=>go(user?.role==='HOSPITAL'?'/hospital':'/mypage')}/><FeaturedHospitals onBooking={startBooking}/></>}
       {isSearchRoute(route)&&<SearchPage key={route} route={route} onBooking={startBooking}/>}
-      {chatRoute&&<div hidden={!(pagePath==='/chat')}><ChatPage key={chatRoute} route={chatRoute} onBooking={startBooking} onExplore={showRecommendation}/></div>}
+      {chatRoute&&<div hidden={!(pagePath==='/chat')}><ChatPage key={chatRoute+'|'+(user?.id||'guest')} route={chatRoute} user={user} ready={authReady} initialMessage={chatLoginMessage} onInitialMessageUsed={()=>setChatLoginMessage('')}
+        login={()=>{setChatLoginMessage((new URLSearchParams(chatRoute.split('?')[1]).get('message')||'').slice(0,1500));setAuthMode('login');}} selection={booking?.origin==='chat'?booking:null} onSelection={setBooking} onExplore={showRecommendation}/></div>}
       {pagePath==='/booking'&&(user?.role==='HOSPITAL'?<EmptyPage icon={<Building2/>} title="병원 예약 관리 메뉴를 이용해 주세요" body="병원 계정에서는 소속 병원으로 들어온 예약을 확인하고 관리할 수 있어요." action="우리 병원 관리" onAction={()=>go('/hospital')}/>:booking?<BookingPage selection={booking} onDraft={(department,draft)=>setBooking(previous=>previous && {...previous,department,draft})} user={user} login={()=>setAuthMode('login')} onDone={()=>{setToast(booking.reservation?'예약 일정을 변경했어요.':'예약이 완료되었어요.');queryClient.invalidateQueries({queryKey:['reservations']});go('/reservations');}}/>:<EmptyPage icon={<CalendarDays/>} title="예약할 병원을 먼저 선택해 주세요" body="병원을 검색하거나 AI 상담에서 안내받은 병원의 예약을 시작할 수 있어요." action="병원 찾기" onAction={()=>go('/search')}/>)}
       {hospitalDetail&&(user?.role==='HOSPITAL'?<EmptyPage icon={<Building2/>} title="병원 예약 관리 메뉴를 이용해 주세요" body="병원 계정에서는 소속 병원으로 들어온 예약을 확인하고 관리할 수 있어요." action="우리 병원 관리" onAction={()=>go('/hospital')}/>:
         <HospitalBookingRoute key={parseHospitalDetailRoute(route)?.hospitalId || route} route={route} selection={booking}
@@ -271,7 +275,7 @@ export default function App(){
     <footer className="site-footer"><div className="footer-inner"><div><strong><img src="/medipick-mark.svg" width="22" height="22" alt="" aria-hidden="true"/> 메디픽</strong><p>내 증상과 진료 목적에 맞는 병원 찾기</p></div><div className="footer-note"><span>백엔드 실무 프로젝트 · 김도형 · 박다윗</span><p>등록한 병원의 의료진과 진료 일정으로 예약을 관리합니다.</p></div></div></footer>
     {toast&&<div className="toast" role="status"><CheckCircle2 size={19}/>{toast}<button className="icon-button" onClick={()=>setToast('')} aria-label="알림 닫기"><X size={16}/></button></div>}
     {authMode&&authReady&&!profilePending&&<AuthDialog mode={authMode} setMode={setAuthMode} close={()=>{setAuthMode(null);setPreferredLogin(undefined);}} onSuccess={result=>completeLogin(result)} beforeSocialLogin={beforeSocialLogin} socialError={socialError} initialPreferredProvider={preferredLogin}/>}
-    <div className="sr-only">AI 모델: {meta.data?.model || 'gpt-6.2-sol'}</div>
+    <div className="sr-only">AI 모델: {meta.data?.model || 'gpt-6-astra'}</div>
   </>;
 }
 
@@ -385,100 +389,6 @@ function SearchPage({route,onBooking}:{route:string;onBooking:(hospital:Hospital
   </div>;
 }
 
-function ChatPage({route,onBooking,onExplore}:{route:string;onExplore:(hospital:Hospital,department?:string)=>void;onBooking:(hospital:Hospital,department?:string)=>void}){
-  const initial = (new URLSearchParams(route.split('?')[1]).get('message')||'').slice(0,CHAT_MESSAGE_LIMIT);
-  const [input,setInput]=useState(initial);
-  const [messages,setMessages]=useState<Message[]>([]);
-  const [result,setResult]=useState<ChatResult|null>(null);
-  const [location,setLocation]=useState<ChatLocation|null>(null);
-  const [locationPending,setLocationPending]=useState(false);
-  const [locationMessage,setLocationMessage]=useState('');
-  const [conversationNotice,setConversationNotice]=useState('');
-  const endRef = useRef<HTMLDivElement>(null);
-  const lastRequest=useRef<ChatRequest|null>(null);
-  const active=useRef(true);
-  const mutation=useMutation({
-    mutationFn:(request:ChatRequest)=>api<ChatResult>('/chat',{method:'POST',body:JSON.stringify(request)}),
-    onSuccess:(data,request)=>{
-      if(!active.current)return;
-      setResult(data);
-      setMessages([...request.messages,{role:'assistant',content:data.reply}]);
-    }
-  });
-  const emergency=isEmergencyResult(result);
-  const recommendations=chatRecommendations(result);
-  const options=mutation.isPending?[]:chatFollowUpOptions(result);
-  const busy=mutation.isPending||locationPending;
-  const capacityNotice=chatConversationLimit(messages,input)||conversationNotice;
-  useEffect(()=>{active.current=true;return()=>{active.current=false;};},[]);
-  useEffect(()=>{endRef.current?.scrollIntoView({behavior:'smooth',block:'nearest'});},[messages,mutation.isPending,result,capacityNotice]);
-  function sendText(text:string,nextLocation:ChatLocation|null=location){
-    const content=text.trim();
-    if(!content||content.length>CHAT_MESSAGE_LIMIT||busy)return;
-    const limit=chatConversationLimit(messages,content);
-    if(limit){setConversationNotice(limit);return;}
-    const request=chatRequest([...messages,{role:'user',content}],nextLocation);
-    setMessages(request.messages);setResult(null);setInput('');setConversationNotice('');
-    lastRequest.current=request;mutation.mutate(request);
-  }
-  function send(event:FormEvent){event.preventDefault();sendText(input);}
-  function retry(){
-    if(!lastRequest.current||busy)return;
-    setResult(null);mutation.mutate(lastRequest.current);
-  }
-  function reset(){
-    setMessages([]);setResult(null);setInput('');setLocation(null);setLocationMessage('');setConversationNotice('');
-    lastRequest.current=null;mutation.reset();
-  }
-  function useCurrentLocation(){
-    if(busy)return;
-    if(!navigator.geolocation){setLocationMessage('이 브라우저에서는 위치를 사용할 수 없어요. 원하는 시·구·동을 직접 입력해 주세요.');return;}
-    setLocationPending(true);setLocationMessage('브라우저에서 위치 사용을 허용하면 가까운 병원을 찾는 데 사용해요.');
-    navigator.geolocation.getCurrentPosition(position=>{
-      if(!active.current)return;
-      setLocationPending(false);
-      const nextLocation=chatLocation(position.coords.latitude,position.coords.longitude);
-      if(!nextLocation){setLocationMessage('국내 병원만 안내할 수 있어요. 원하는 국내 지역을 직접 입력해 주세요.');return;}
-      const selection=chatLocationSelection(result);
-      setLocation(nextLocation);setLocationMessage(selection.message);
-      if(selection.reply)sendText(selection.reply,nextLocation);
-    },error=>{
-      if(!active.current)return;
-      setLocationPending(false);
-      setLocationMessage(error.code===1?'위치 사용을 허용하지 않았어요. 원하는 시·구·동을 직접 입력해 주세요.':'위치를 가져오지 못했어요. 다시 시도하거나 원하는 지역을 직접 입력해 주세요.');
-    },{enableHighAccuracy:false,maximumAge:300000,timeout:10000});
-  }
-  function removeLocation(){
-    setLocation(null);setResult(null);setLocationMessage('현재 위치 사용을 해제했어요. 원하는 지역을 직접 입력해 주세요.');
-    if(lastRequest.current)lastRequest.current=chatRequest(lastRequest.current.messages,null);
-  }
-  return <div className="page-wrap chat-page">
-    <div className="page-heading compact-heading"><div><h1>편하게 이야기해 주세요</h1><p>증상과 진료 목적을 이야기하면, 필요한 진료 분야와 병원 후보를 함께 살펴봐요.</p></div><button className="button secondary small" onClick={reset} disabled={busy}><RefreshCw size={16}/>새 상담</button></div>
-    <Notice>AI 안내는 진단이 아닌 진료과 안내입니다. 증상이 위급하거나 응급 상황이면 119 또는 응급실을 이용해 주세요.</Notice>
-    <div className="chat-layout"><section className="chat-panel panel">
-      <div className="chat-panel-heading"><span className="assistant-icon"><Sparkles size={22}/></span><div><strong>AI 진료과 안내</strong><small>증상과 희망하는 진료에 맞춰 함께 찾아요</small></div><span className="model-label">6.2 Sol</span></div>
-      <div className="messages" aria-live="polite" aria-busy={mutation.isPending}>
-        <div className="message assistant"><span className="message-avatar"><Plus size={20}/></span><div className="message-bubble"><strong>안녕하세요. 메디픽이에요.</strong><p>어디가 불편하신가요? 증상이 언제 시작됐는지, 더 심해졌는지, 어떤 진료를 받고 싶은지 편하게 이야기해 주세요. 필요한 내용을 하나씩 여쭤볼게요.</p><p className="message-example">“사흘 전부터 속이 쓰려요. 어제보다 심해져서 처음 진료를 받아보려 해요.”</p></div></div>
-        {messages.map((message,i)=><div key={i} className={`message ${message.role}`}>{message.role==='assistant'&&<span className="message-avatar"><Plus size={20}/></span>}<div className="message-bubble">{message.content}</div></div>)}
-        {mutation.isPending&&<div className="message assistant"><span className="message-avatar"><Plus size={20}/></span><div className="message-bubble chat-working" role="status"><div className="thinking" aria-hidden="true"><span/><span/><span/></div><p>상담 내용을 살펴보고 있어요. 병원과 웹 출처를 찾는 경우에는 조금 더 걸릴 수 있어요.</p></div></div>}
-        {mutation.isError&&<div className="chat-error"><Notice tone="error">{mutation.error.message}</Notice><button className="text-button" onClick={retry} disabled={busy}>같은 내용으로 다시 시도</button></div>}
-        {options.length>0&&<div className="chat-follow-up"><span>선택하거나 아래에 자유롭게 답해 주세요.</span><div>{options.map(option=><button key={option} type="button" className="chat-choice" disabled={busy} onClick={()=>sendText(option)}>{option}<ChevronRight size={14}/></button>)}</div></div>}
-        {capacityNotice&&<div className="chat-conversation-limit"><Notice tone="warning">{capacityNotice} 현재 대화와 입력은 그대로 남아 있어요. 새 상담에서는 증상과 진료 목적을 다시 알려주세요.</Notice><button type="button" className="button secondary small" onClick={reset} disabled={busy}><RefreshCw size={14}/>새 상담 시작</button></div>}
-        <div ref={endRef}/>
-      </div>
-      {!emergency&&<div className="chat-location-control"><div><button type="button" className="text-button" disabled={busy} onClick={useCurrentLocation}>{locationPending?<LoaderCircle className="spin" size={14}/>:<MapPin size={14}/>} {location?'현재 위치 다시 확인':result?.carePreference==='SPECIALIST'?'내 위치를 거리 표시 기준으로 사용':'내 위치로 가까운 병원 찾기'}</button>{location&&<button type="button" className="text-button location-clear" onClick={removeLocation} disabled={busy}>위치 해제</button>}</div><p role="status">{locationMessage||'위치 사용은 선택이에요. 원하는 지역을 직접 입력해도 돼요.'}</p></div>}
-      <form className="chat-compose" onSubmit={send}><label htmlFor="chat-input" className="sr-only">상담 메시지</label><textarea id="chat-input" rows={2} maxLength={CHAT_MESSAGE_LIMIT} placeholder="증상, 달라진 점, 원하는 진료를 편하게 이야기해 주세요" value={input} onChange={e=>{setInput(e.target.value);setConversationNotice('');}} onKeyDown={e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.nativeEvent.isComposing){e.preventDefault();send(e);}}}/><button className="button primary send-button" disabled={!input.trim()||busy||!!capacityNotice} type="submit" aria-label="메시지 보내기">{mutation.isPending?<LoaderCircle className="spin" size={20}/>:<Send size={20}/>}</button></form>
-      <p className="chat-privacy"><ShieldCheck size={14}/>증상 원문과 현재 위치는 서버에 기본 저장하지 않아요.</p>
-    </section><aside className="chat-results">
-      <div className="chat-results-title"><HospitalIcon size={21}/><h2>함께 살펴볼 병원</h2>{recommendations.length>0&&<span className="count-pill">{recommendations.length}</span>}</div>
-      {result?.notice&&<Notice tone={result.mode==='FALLBACK'?'warning':'info'}>{result.notice}</Notice>}
-      {result?.mode==='FALLBACK'&&!result.notice&&<Notice tone="warning">AI 연결이 원활하지 않아 기본 안내를 표시하고 있어요. 직접 검색도 이용할 수 있어요.</Notice>}
-      {result?.careGuidance&&<Notice tone={result.promptCare?'warning':'info'}>{result.careGuidance}</Notice>}
-      {emergency?<Notice tone="error">응급 상황이 의심되면 병원을 비교하거나 예약하기보다 즉시 도움을 요청하는 것이 우선이에요.</Notice>:recommendations.length>0?<><div className="chat-results-context">{result?.specialty&&<strong>상담 분야 · {result.specialty}</strong>}<p>{result?.carePreference==='NEARBY'?(location?'현재 위치와의 직선거리를 참고한 후보예요. 실제 이동 시간과 진료 가능 여부는 별도로 확인해 주세요.':'희망 지역의 병원 후보예요. 현재 위치를 사용하지 않아 가까운 순서와는 다를 수 있어요.'):'추천 이유와 출처를 함께 살펴보세요. 병원 간 우열이나 치료 결과를 보장하지 않아요.'}</p></div><div className="chat-hospital-list">{recommendations.map(h=><HospitalCard key={h.id} hospital={h} compact onBooking={onBooking} onExplore={onExplore} department={h.departmentCode}/>)}</div><p className="chat-booking-note">메디픽에 등록한 병원의 의료진과 진료 일정으로 예약할 수 있어요.</p></>:<div className="recommendation-empty"><div className="recommendation-art"><HospitalIcon size={42}/><Search size={24}/></div><h3>{mutation.isPending?'상담에 맞는 안내를 준비하고 있어요':result?.needsMoreInfo?'조금만 더 알려주세요':result?'조건에 맞는 후보를 아직 찾지 못했어요':'이야기를 듣고 찾아드릴게요'}</h3><p>{mutation.isPending?'새로운 답변을 준비하는 동안 잠시 기다려 주세요.':result?.needsMoreInfo?'증상과 진료 선호를 확인한 뒤 병원 후보를 보여드려요.':'대화로 조건을 더 알려주시거나 직접 병원을 검색해 보세요.'}</p>{!mutation.isPending&&<button className="button outline small" onClick={()=>go('/search')}>직접 병원 찾기</button>}</div>}
-      {!emergency&&<div className="chat-tip"><ShieldCheck size={20}/><p>저장된 공공 병원 정보를 바탕으로 안내해요.<br/>전문 진료 후보에는 참고한 웹 출처와 조회 시각을 함께 표시해요.</p></div>}
-    </aside></div>
-  </div>;
-}
 
 function HospitalBookingRoute({route,selection,onSelection,user,login,onDone}:{
   route:string;selection:BookingSelection|null;onSelection:(selection:BookingSelection)=>void;
@@ -510,114 +420,7 @@ function HospitalBookingRoute({route,selection,onSelection,user,login,onDone}:{
 }
 
 function BookingPage({selection,onDraft,user,login,onDone}:{selection:BookingSelection;onDraft:(department:string,draft:BookingDraft)=>void;user:User|null;login:()=>void;onDone:()=>void}){
-  const queryClient=useQueryClient();
-  const department=selection.department;
-  const doctorId=selection.draft?.doctorId??selection.reservation?.doctorId??'';
-  const date=selection.draft?.date||today(1);
-  const slotId=selection.draft?.slotId||'';
-  const [confirmed,setConfirmed]=useState(false);
-  const [idempotency,setIdempotency]=useState(crypto.randomUUID());
-  const hospitalQuery=useQuery({queryKey:['hospital',selection.hospital.id],queryFn:()=>api<Hospital>(`/hospitals/${encodeURIComponent(selection.hospital.id)}`)});
-  const hospital=hospitalQuery.data || selection.hospital;
-  const doctors=useQuery({queryKey:['doctors',hospital.id,department],queryFn:()=>api<{items:Doctor[]}>(`/hospitals/${encodeURIComponent(hospital.id)}/doctors?department=${encodeURIComponent(department)}`)});
-  const slots=useQuery({queryKey:['slots',doctorId,date],queryFn:()=>api<{items:Slot[]}>(`/slots?${queryString({doctorId,date})}`),enabled:!!doctorId});
-  const doctor=doctors.data?.items.find(d=>d.id===doctorId);
-  const slot=slots.data?.items.find(s=>s.id===slotId&&!s.closed&&s.remaining>0&&new Date(s.startAt)>new Date());
-  const save=useMutation({mutationFn:()=>api<Reservation>(selection.reservation?`/reservations/${selection.reservation.id}`:'/reservations',{method:selection.reservation?'PATCH':'POST',headers:{'Idempotency-Key':idempotency},body:JSON.stringify({slotId})}),onSuccess:()=>{queryClient.invalidateQueries({queryKey:['slots']});onDone();},onError:()=>queryClient.invalidateQueries({queryKey:['slots',doctorId,date]})});
-  function changeDraft(nextDepartment:string,nextDoctorId:string,nextDate:string,nextSlotId?:string){
-    onDraft(nextDepartment,{doctorId:nextDoctorId,date:nextDate,slotId:nextSlotId});
-    setConfirmed(false);setIdempotency(crypto.randomUUID());save.reset();
-  }
-  const departmentOptions=hospital.departments?.length?hospital.departments:DEPARTMENTS;
-  return (
-    <HospitalDetailLayout key={hospital.id} hospital={hospital} onBack={()=>go(searchReturnRoute())}
-      user={user} onLogin={login} detailFailed={hospitalQuery.isError} rescheduling={!!selection.reservation}>
-      {openDoctorReviews => <div className="detail-booking-grid">
-        <div className="detail-booking-main">
-          <section className="detail-booking-section" aria-labelledby="detail-doctors-title">
-            <div className="detail-section-head">
-              <h2 id="detail-doctors-title">의료진 선택</h2>
-              <label className="detail-department"><span>진료과</span>
-                <select value={department} onChange={event=>changeDraft(event.target.value,'',date)}>
-                  {!departmentOptions.some(d=>d.code===department) && <option value={department}>{departmentName(department)}</option>}
-                  {departmentOptions.map(d=><option key={d.code} value={d.code}>{d.name}</option>)}
-                </select>
-              </label>
-            </div>
-            {doctors.isLoading ? <Loading/> : doctors.isError ? <ErrorState error={doctors.error} retry={()=>doctors.refetch()}/> :
-              doctors.data?.items.length ? <div className="detail-doctors">{doctors.data.items.map((d,index)=>(
-                <article className="detail-doctor-card" key={d.id}>
-                  <button type="button" className="detail-doctor" aria-pressed={doctorId===d.id}
-                    aria-label={d.name + ' 의료진 선택'} onClick={()=>changeDraft(department,d.id,date)}>
-                    <span className="detail-portrait" aria-hidden="true"><DoctorPortrait index={index}/></span>
-                    <span className="detail-doctor-info">
-                      <strong>{d.name}</strong>
-                      <span className="detail-specialty">{d.isVirtual && '가상 의료진 · '}{d.specialty||departmentName(d.departmentCode)}</span>
-                    </span>
-                    <span className="detail-choice" aria-hidden="true">{doctorId===d.id && <Check size={13}/>}</span>
-                  </button>
-                  <button type="button" className="detail-doctor-reviews" aria-label={d.name + ' 의료진 리뷰 보기'}
-                    onClick={()=>openDoctorReviews(d)}>
-                    <ReviewRatingSummary {...d} showViewLabel/>
-                    <ChevronRight size={16} aria-hidden="true"/>
-                  </button>
-                </article>
-              ))}</div> : <p className="empty-inline">선택 가능한 의료진이 없어요.</p>}
-          </section>
-          <section className="detail-booking-section" aria-labelledby="detail-schedule-title">
-            <div className="detail-section-head">
-              <h2 id="detail-schedule-title">진료 일정</h2>
-              <label className="detail-date"><span className="sr-only">진료 날짜</span>
-                <input type="date" min={today()} max={today(90)} value={date}
-                  onChange={event=>{if(event.target.value&&event.target.validity.valid)changeDraft(department,doctorId,event.target.value);}}/>
-              </label>
-            </div>
-            <div className="detail-dates">{Array.from({length:7},(_,i)=>today(i+1)).map(day=>(
-              <button type="button" key={day} aria-pressed={date===day} aria-label={dateLabel(day+'T12:00:00+09:00')}
-                onClick={()=>changeDraft(department,doctorId,day)}>
-                <span>{new Intl.DateTimeFormat('ko-KR',{weekday:'short',timeZone:'Asia/Seoul'}).format(new Date(day+'T12:00:00+09:00'))}</span>
-                <strong>{Number(day.slice(8))}</strong>
-              </button>
-            ))}</div>
-            {!doctorId ? <p className="detail-empty-slots"><Clock3 size={18}/>의료진을 선택하면 예약 가능한 시간이 보여요.</p> :
-              slots.isLoading ? <Loading text="시간대별 잔여 정원을 확인하고 있어요"/> :
-              slots.isError ? <ErrorState error={slots.error} retry={()=>slots.refetch()}/> :
-              slots.data?.items.length ? <div className="detail-slots">{slots.data.items.map(s=>{
-                const past=new Date(s.startAt)<=new Date();
-                const unavailable=s.closed||s.remaining<=0||past;
-                return <button key={s.id} className="slot-button" type="button" disabled={unavailable} aria-pressed={slotId===s.id}
-                  onClick={()=>changeDraft(department,doctorId,date,s.id)}>
-                  <strong>{timeLabel(s.startAt)}</strong>
-                  <span>{s.closed?'휴진':s.remaining<=0?'예약 마감':past?'지난 시간':`잔여 ${s.remaining}명`}</span>
-                </button>;
-              })}</div> : <p className="detail-empty-slots">이 날짜에 등록된 진료 일정이 없어요. 다른 날짜를 선택해 주세요.</p>}
-          </section>
-        </div>
-        <aside className="detail-summary" aria-labelledby="detail-summary-title">
-          <h2 id="detail-summary-title"><CalendarCheck2 size={21}/>{selection.reservation?'변경할 예약 정보':'예약 정보 확인'}</h2>
-          <div className="detail-summary-date">
-            <span>{date.slice(0,4)}년</span><strong>{dateLabel(date+'T12:00:00+09:00')}</strong>
-            <span>{slot?timeLabel(slot.startAt):'시간 선택 전'}</span>
-          </div>
-          <dl>
-            <div><dt>병원</dt><dd>{hospital.name}</dd></div>
-            <div><dt>진료과</dt><dd>{departmentOptions.find(d=>d.code===department)?.name||departmentName(department)}</dd></div>
-            <div><dt>의료진</dt><dd>{doctor?.name||'선택 전'}</dd></div>
-            <div><dt>예약자</dt><dd>{user?.name||'로그인 필요'}</dd></div>
-          </dl>
-          {selection.reservation && <p className="previous-booking">기존 일정　{dateLabel(selection.reservation.startAt)} {timeLabel(selection.reservation.startAt)}</p>}
-          <label className="check-label"><input type="checkbox" checked={confirmed} disabled={!slot} onChange={event=>setConfirmed(event.target.checked)}/>
-            <span>병원과 의료진, 예약 일정을 확인했어요.</span>
-          </label>
-          {slotId&&slots.isSuccess&&!slot && <Notice tone="warning">선택한 시간의 예약이 마감됐어요. 다른 일정을 골라 주세요.</Notice>}
-          {save.isError && <Notice tone="error">{save.error.message}</Notice>}
-          {user ? <button className="button primary full" disabled={!doctor||!slot||!confirmed||save.isPending} onClick={()=>save.mutate()}>
-            {save.isPending?<><LoaderCircle size={18} className="spin"/>예약 처리 중</>:selection.reservation?'일정 변경 확정':'예약 확정'}
-          </button> : <button className="button primary full" onClick={login}>로그인하고 예약하기</button>}
-        </aside>
-      </div>}
-    </HospitalDetailLayout>
-  );
+  return <BookingForm selection={selection} onDraft={onDraft} user={user} login={login} onDone={onDone} onBack={()=>go(searchReturnRoute())}/>;
 }
 
 function ReservationsPage({user,ready,login,onBooking,notify}:{user:User|null;ready:boolean;login:()=>void;onBooking:(hospital:Hospital,department?:string,reservation?:Reservation)=>void;notify:(message:string)=>void}){

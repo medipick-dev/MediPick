@@ -10,6 +10,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.TimeUnit;
 import java.util.regex.Pattern;
+import kr.dmu.hospital.booking.ReviewRatings;
 import kr.dmu.hospital.common.ApiException;
 import org.bson.Document;
 import org.springframework.data.mongodb.core.MongoTemplate;
@@ -18,6 +19,9 @@ import org.springframework.stereotype.Service;
 /** Public hospital facts only. Neither the conversation nor the user's coordinates are persisted. */
 @Service
 public class HospitalRecommendationService {
+    private static final List<String> LARGE_TYPES = List.of("종합병원", "상급종합", "상급종합병원");
+    private static final double REVIEW_PRIOR = 3.8;
+    private static final double REVIEW_PRIOR_COUNT = 20;
     private final MongoTemplate mongo;
     private final HospitalExpertiseSearchService expertise;
 
@@ -31,6 +35,109 @@ public class HospitalRecommendationService {
         validateLocation(latitude, longitude);
         if ("SPECIALIST".equals(preference)) return specialists(departmentCode, specialty, region, latitude, longitude);
         return nearby(departmentCode, region, promptCare, latitude, longitude);
+    }
+
+    /** Registered facts and aggregated public reviews only; this path never calls web or AI services. */
+    public Map<String, Object> recommendRegistered(String department, String region, String facilityPreference,
+            boolean promptCare, Double lat, Double lon) {
+        return recommendRegistered(department, region, facilityPreference, promptCare, lat, lon, Set.of());
+    }
+
+    /** Excludes server-verified previous hospital IDs before ranking; excluded hospitals never fill empty slots. */
+    public Map<String, Object> recommendRegistered(String department, String region, String facilityPreference,
+            boolean promptCare, Double lat, Double lon, Set<String> excludedHospitalIds) {
+        validateLocation(lat, lon);
+        String preference = facilityPreference == null || facilityPreference.isBlank() ? "UNDECIDED" : facilityPreference;
+        if (!List.of("UNDECIDED", "CLINIC", "LARGE", "ANY").contains(preference))
+            throw new ApiException(400, "원하는 병원 종류를 다시 선택해 주세요.");
+        if (!Departments.contains(department)) return result(List.of(), "CACHE", "검색할 진료과를 먼저 확인해 주세요.");
+        if ((region == null || region.isBlank()) && lat == null)
+            return result(List.of(), "CACHE", "병원을 찾을 지역이나 기준 위치가 필요해요.");
+        Map<String, Document> registrations = RegisteredHospitals.active(mongo, department);
+        if (registrations.isEmpty()) return result(List.of(), "CACHE", "해당 진료과로 등록된 병원이 아직 없어요.");
+        List<String> types = new ArrayList<>();
+        if (!"LARGE".equals(preference)) types.addAll(clinicTypes(department));
+        if (!"CLINIC".equals(preference)) types.addAll(LARGE_TYPES);
+        Document filter = new Document("provider", "HIRA").append("active", true)
+                .append("status", "ACTIVE").append("_id", new Document("$in", new ArrayList<>(registrations.keySet())))
+                .append("apiFields.clCdNm", new Document("$in", types));
+        if (excludedHospitalIds != null && !excludedHospitalIds.isEmpty())
+            filter.get("_id", Document.class).append("$nin", new ArrayList<>(excludedHospitalIds));
+        List<Document> conditions = regionConditions(region);
+        if (lat != null) {
+            conditions.add(new Document("latitude", new Document("$type", "number").append("$gte", lat - .3).append("$lte", lat + .3)));
+            conditions.add(new Document("longitude", new Document("$type", "number").append("$gte", lon - .4).append("$lte", lon + .4)));
+        }
+        if (!conditions.isEmpty()) filter.append("$and", conditions);
+        List<Document> rows = mongo.getCollection(HospitalStorage.collection(mongo)).find(filter)
+                .maxTime(8, TimeUnit.SECONDS).into(new ArrayList<>());
+        List<Map<String, Object>> candidates = new ArrayList<>();
+        for (Document row : rows) {
+            if (lat != null && distance(lat, lon, number(row.get("latitude")), number(row.get("longitude"))) > 30) continue;
+            Document managed = RegisteredHospitals.withManagedDepartments(row, registrations.get(row.getString("_id")));
+            if (!hasManagedDepartment(managed, department)) continue;
+            candidates.add(publicCard(managed, department, lat, lon));
+        }
+        // Aggregate every eligible candidate before taking three. Displayed ratings stay unadjusted.
+        ReviewRatings.addHospitalRatings(mongo, candidates);
+        candidates.sort(Comparator.<Map<String, Object>>comparingDouble(HospitalRecommendationService::adjustedRating).reversed()
+                .thenComparing(Comparator.comparingLong(HospitalRecommendationService::reviewCount).reversed())
+                .thenComparingDouble(item -> distance(lat, lon, number(item.get("latitude")), number(item.get("longitude"))))
+                .thenComparing(item -> text(item.get("name"), 200))
+                .thenComparing(item -> text(item.get("id"), 200)));
+        List<Map<String, Object>> items = new ArrayList<>(candidates.subList(0, Math.min(3, candidates.size())));
+        for (Map<String, Object> item : items) {
+            String reviews = reviewCount(item) == 0 ? "아직 등록된 이용후기가 없어요."
+                    : "이용후기 " + item.get("averageRating") + "점·" + reviewCount(item) + "개를 함께 참고했어요.";
+            item.put("recommendationReason", Departments.name(department) + " 진료과가 등록된 " + item.get("hospitalType") + "이며, " + reviews);
+        }
+        String notice = "등록된 병원 중 선택한 진료과·지역·병원 종류에 맞는 곳을 찾고, 이용후기 평점과 리뷰 수를 함께 반영해 정렬했어요. "
+                + "리뷰가 적을 때는 평점을 보정해 비교하며, 표시되는 별점은 기존 이용후기의 평균이에요. 이 순서는 진료의 질이나 치료 결과를 보장하지 않아요.";
+        if (lat != null) notice += " 제공한 위치에서 직선거리 30km 이내를 비교했으며 실제 이동 거리와는 달라요.";
+        if ("LARGE".equals(preference)) notice += " 종합병원·상급종합병원 유형을 기준으로 했으며 대학병원 여부를 뜻하지 않아요.";
+        if (promptCare) notice = "증상이 지속되거나 악화됐다면 진료를 미루지 말고 실제 진료 가능 여부를 확인해 주세요. " + notice;
+        if (items.isEmpty()) notice = "조건에 맞는 등록 병원을 찾지 못했어요. 지역이나 병원 종류를 바꿔 확인해 주세요. " + notice;
+        return result(items, "CACHE", notice);
+    }
+
+    /** A historic hospital is usable only while its registration and requested department remain active. */
+    public Map<String, Object> previousHospital(String hospitalId, String department, Double lat, Double lon) {
+        validateLocation(lat, lon);
+        if (hospitalId == null || hospitalId.isBlank() || !Departments.contains(department)) return null;
+        Document filter = new Document("_id", hospitalId).append("provider", "HIRA").append("active", true)
+                .append("status", "ACTIVE").append("departmentCodes", department);
+        Document hospital = mongo.getCollection(HospitalStorage.collection(mongo)).find(filter).maxTime(5, TimeUnit.SECONDS).first();
+        if (hospital == null) return null;
+        Document managed = RegisteredHospitals.withManagedDepartments(hospital, hospital);
+        if (!hasManagedDepartment(managed, department)) return null;
+        Map<String, Object> item = publicCard(managed, department, lat, lon);
+        ReviewRatings.addHospitalRatings(mongo, List.of(item));
+        item.put("recommendationReason", "이전에 방문한 병원이며 현재도 " + Departments.name(department) + " 진료과로 등록되어 있어요.");
+        return item;
+    }
+
+    private static List<String> clinicTypes(String department) {
+        return switch (department) {
+            case "49", "50", "51", "52", "53", "54", "55", "56", "57", "58", "59", "61" -> List.of("치과의원", "치과병원");
+            case "80", "81", "82", "83", "84", "85", "86", "87", "88" -> List.of("한의원", "한방병원");
+            case "03" -> List.of("의원", "병원", "정신병원");
+            default -> List.of("의원", "병원");
+        };
+    }
+
+    private static boolean hasManagedDepartment(Document hospital, String department) {
+        return hospital.get("departmentCodes") instanceof List<?> codes && codes.contains(department);
+    }
+
+    private static long reviewCount(Map<String, Object> item) {
+        return item.get("reviewCount") instanceof Number count ? Math.max(0, count.longValue()) : 0;
+    }
+
+    private static double adjustedRating(Map<String, Object> item) {
+        long count = reviewCount(item);
+        Double average = number(item.get("averageRating"));
+        if (count == 0 || average == null) return REVIEW_PRIOR;
+        return (average * count + REVIEW_PRIOR * REVIEW_PRIOR_COUNT) / (count + REVIEW_PRIOR_COUNT);
     }
 
     private Map<String, Object> nearby(String department, String region, boolean promptCare, Double lat, Double lon) {
@@ -262,10 +369,17 @@ public class HospitalRecommendationService {
             return result;
         }
         for (String token : region.trim().split("\\s+")) {
+            if (List.of("전북", "전라북도", "전북특별자치도").contains(token)) {
+                result.add(new Document("address", new Document("$regex", "^(?:전라북도|전북특별자치도)")));
+                continue;
+            }
             String shortName = switch (token) {
                 case "서울특별시" -> "서울"; case "경기도" -> "경기"; case "부산광역시" -> "부산";
                 case "대구광역시" -> "대구"; case "인천광역시" -> "인천"; case "광주광역시" -> "광주";
-                case "대전광역시" -> "대전"; case "울산광역시" -> "울산"; default -> token;
+                case "대전광역시" -> "대전"; case "울산광역시" -> "울산";
+                case "강원도", "강원특별자치도" -> "강원";
+                case "제주도", "제주특별자치도" -> "제주";
+                case "세종시", "세종특별자치시" -> "세종"; default -> token;
             };
             boolean province = !shortName.equals(token) || List.of("서울", "부산", "대구", "인천", "대전", "울산", "세종",
                     "강원특별자치도", "전북특별자치도", "제주특별자치도", "충청북도", "충청남도", "전라남도", "경상북도", "경상남도").contains(token);

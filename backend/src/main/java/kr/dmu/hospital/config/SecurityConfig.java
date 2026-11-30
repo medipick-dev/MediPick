@@ -35,7 +35,8 @@ public class SecurityConfig {
                 .requestMatchers("/oauth2/authorization/**", "/login/oauth2/code/**").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/auth/social/providers").permitAll()
                 .requestMatchers(HttpMethod.POST, "/api/auth/social/exchange").permitAll()
-                .requestMatchers(HttpMethod.POST, "/api/auth/login", "/api/auth/register", "/api/chat").permitAll()
+                .requestMatchers(HttpMethod.POST, "/api/auth/login", "/api/auth/register").permitAll()
+                .requestMatchers(HttpMethod.POST, "/api/chat").hasAnyRole("USER", "ADMIN")
                 .requestMatchers(HttpMethod.GET, "/api/auth/verification/config").permitAll()
                 .requestMatchers(HttpMethod.POST, "/api/auth/verification/email/send", "/api/auth/verification/email/confirm",
                         "/api/auth/verification/phone/confirm", "/api/auth/password/reset", "/api/auth/login-id/find").permitAll()

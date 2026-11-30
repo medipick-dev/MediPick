@@ -49,6 +49,16 @@ export MONGODB_TEST_URI='mongodb://127.0.0.1:27118/?replicaSet=hospital-rs'
 
 PowerShell에서는 `$env:MONGODB_TEST_URI='mongodb://127.0.0.1:27118/?replicaSet=hospital-rs'`로 설정합니다. 이 변수가 없으면 MongoDB 통합 테스트가 생략되므로 전체 통과로 보고하지 않습니다. GitHub Actions는 임시 MongoDB 8.0.16 replica set을 띄우고 테스트 생략이 없는지 확인합니다. 자동 테스트에 실제 OpenAI·HIRA·소셜 인증키는 사용하지 않습니다. 인증 회귀 테스트는 모의 발송기/검증기와 폐기 가능한 로컬 DB의 인증 증명을 사용하며 실제 이메일·SMS를 발송하지 않습니다.
 
+## AI 상담 구조
+
+`POST /api/chat`은 가입을 완료한 `USER/ADMIN`의 JWT를 요구합니다. GPT가 질문·검색·설명을 결정하며 고정 단계 질문을 강제하지 않습니다. `ChatTools`의 `get_recent_visits`, `get_previous_hospital`, `search_hospitals`, `get_hospital`, `get_hospital_doctors`, `get_doctor_slots`만 호출할 수 있고 서버가 인수·소유권·병원/의료진 연결·시간을 검사합니다. 예약 생성·변경·취소 도구는 없으며 사용자의 최종 확인은 기존 예약 API로 처리합니다.
+
+이력은 본인의 최근 6개월 완료 예약 최대 20건입니다. 병원·진료과·시각만 저장되어 있어 당시 증상·진단·처방을 알고 있다고 처리하지 않습니다. 도구는 의료진 최대 30명, 시간 최대 100개를 반환하고 일정은 오늘부터 365일 범위입니다. 한 상담 요청은 최대 6모델 왕복·8도구 호출·90초 예산이며 OpenAI Responses는 `store:false`입니다. 원문·조회 이력은 새로 영구 저장하지 않고 개인 응답에 `private, no-store`를 적용합니다.
+
+`ChatEvidence`는 성공한 도구 조회의 제한된 필드와 `observedAt`을 회원별 AES-GCM 암호화 `contextToken`으로 반환합니다. 발급 시점부터 60분 유효하고 최신 6개 결과·직렬화한 근거 32,000바이트 한도를 넘으면 오래된 결과부터 제외합니다. 대화 원문·GPS·모델 인수 원문은 포함하지 않고 DB에 토큰이나 근거를 영구 저장하지 않습니다. 화면은 React 메모리에서 다음 요청으로 그대로 전달합니다. 서버는 회원 일치·무결성·만료를 검사하며 잘못되거나 다른 회원·만료 토큰은 공통 400으로 거절합니다. 과거 관찰의 대화 근거이며 현재 카드·의료진·잔여 시간과 예약 권한은 다시 조회·검증합니다.
+
+로컬 검증 범위와 실제 운영 반영 여부는 해당 PR·Vercel production 기록으로 확인합니다. 과거 210개 단계 기반 시나리오와 `contextToken` 수정 전 200개 도구 시나리오는 해당 실행 빌드의 기록이며 최신 전체 통과를 뜻하지 않습니다. 새 단위·모의·실제 모델 결과는 별도로 기록합니다. [API 계약](../docs/api-contract.md#ai-상담)과 [조회·예약 흐름](../docs/recommendations.md)을 참고하세요.
+
 ## 구현과 제한
 
 - 일반 회원은 이메일 대신 아이디로 로그인합니다. 비밀번호는 BCrypt로 저장합니다.

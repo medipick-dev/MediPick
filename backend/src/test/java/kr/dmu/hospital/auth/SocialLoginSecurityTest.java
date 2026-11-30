@@ -5,6 +5,8 @@ import java.util.List;
 import java.util.Map;
 import kr.dmu.hospital.common.ApiErrorHandler;
 import kr.dmu.hospital.config.SecurityConfig;
+import kr.dmu.hospital.integration.ChatController;
+import kr.dmu.hospital.integration.ChatService;
 import kr.dmu.hospital.member.MemberService;
 import kr.dmu.hospital.member.MyMemberController;
 import org.bson.Document;
@@ -66,6 +68,8 @@ class SocialLoginSecurityTest {
         @Bean MemberService memberDeletion() { return mock(MemberService.class); }
         @Bean MyMemberController myMemberController(MemberService members) { return new MyMemberController(members); }
         @Bean ApiErrorHandler errors() { return new ApiErrorHandler(); }
+        @Bean ChatService chatService() { return mock(ChatService.class); }
+        @Bean ChatController chatController(ChatService service) { return new ChatController(service); }
         @Bean ProtectedTestController protectedApis() { return new ProtectedTestController(); }
     }
     @RestController static class ProtectedTestController {
@@ -79,13 +83,36 @@ class SocialLoginSecurityTest {
     @Autowired SocialMemberService members;
     @Autowired SocialLoginTickets tickets;
     @Autowired SocialLoginFlow flow;
+    @Autowired ChatService chatService;
     private MockMvc mvc;
     @BeforeEach void setUp() {
-        reset(auth, members, tickets, hospitalAccounts, contactVerification, memberDeletion);
+        reset(auth, members, tickets, hospitalAccounts, contactVerification, memberDeletion, chatService);
         when(tickets.create(any())).thenReturn(SocialLoginTickets.randomValue());
         mvc = MockMvcBuilders.webAppContextSetup(context).apply(springSecurity()).build();
     }
     @AfterEach void tearDown() { SecurityContextHolder.clearContext(); }
+
+    @Test void consultationRequiresCompletedPersonalJwtAndNeverTrustsRequestUserId() throws Exception {
+        String body = "{\"messages\":[{\"role\":\"user\",\"content\":\"목이 아파요\"}],\"userId\":\"foreign-user\"}";
+        mvc.perform(post("/api/chat").contentType("application/json").content(body)).andExpect(status().isUnauthorized());
+        UserPrincipal pending = UserPrincipal.forSignup(new Document("_id", "pending").append("authProvider", "GOOGLE"));
+        UserPrincipal hospital = new UserPrincipal(new Document("_id", "hospital").append("role", "HOSPITAL").append("authProvider", "LOCAL"));
+        UserPrincipal incomplete = new UserPrincipal(new Document("_id", "incomplete").append("role", "USER").append("authProvider", "KAKAO"));
+        for (UserPrincipal rejected : List.of(pending, hospital, incomplete)) {
+            when(auth.authenticate("rejected-token")).thenReturn(rejected);
+            mvc.perform(post("/api/chat").header("Authorization", "Bearer rejected-token").contentType("application/json").content(body)).andExpect(status().isForbidden());
+        }
+        verifyNoInteractions(chatService);
+        for (String role : List.of("USER", "ADMIN")) {
+            UserPrincipal own = new UserPrincipal(new Document("_id", "own-" + role).append("role", role).append("authProvider", "LOCAL"));
+            when(auth.authenticate("personal-token")).thenReturn(own);
+            when(chatService.chat(anyMap(), same(own))).thenReturn(Map.of("stage", "LOCATION", "previousVisits", List.of()));
+            mvc.perform(post("/api/chat").header("Authorization", "Bearer personal-token").contentType("application/json").content(body))
+                    .andExpect(status().isOk()).andExpect(header().string("Cache-Control", "no-store, private"));
+            verify(chatService).chat(anyMap(), same(own));
+        }
+        verifyNoMoreInteractions(chatService);
+    }
 
     @Test void hospitalCanWithdrawOnlyItselfWithTheCurrentMemberToken() throws Exception {
         String body = "{\"password\":\" CurrentHospitalPassword! \",\"userId\":\"other-user\"}";

@@ -6,7 +6,7 @@ const SEARCH_HISTORY_KEY = 'medipick-search-navigation-v1';
 const MAX_SAVED_SEARCHES = 20;
 const MAX_ROUTE_LENGTH = 4096;
 const AUTH_RETURN_ROUTES = new Set([
-  '/booking', '/reservations', '/admin', '/admin/members', '/mypage',
+  '/booking', '/reservations', '/admin', '/admin/members', '/mypage', '/chat',
   '/mypage/reviews', '/mypage/likes', '/hospital',
 ]);
 const controls = /[\u0000-\u001f\u007f]/;

@@ -31,9 +31,15 @@ export type Slot = {id:string;doctorId:string;startAt:string;capacity:number;res
 export type Reservation = {id:string;status:'RESERVED'|'COMPLETED'|'CANCELED';startAt:string;slotId:string;doctorId:string;hospitalId:string;hospitalName:string;departmentCode?:string;departmentName:string;doctorName:string;createdAt:string;completedAt?:string|null;reviewSubmitted?:boolean;hospitalReviewSubmitted?:boolean;doctorReviewSubmitted?:boolean};
 export type Message = {role:'user'|'assistant';content:string};
 export type ChatLocation = {latitude:number;longitude:number};
-export type ChatRequest = {messages:Message[];location?:ChatLocation};
+export type ChatActionType = 'FIRST_VISIT'|'FOLLOW_UP'|'SAME_HOSPITAL'|'OTHER_HOSPITAL'|'CLINIC'|'LARGE'|'ANY'|'KEEP_REGION'|'NATIONWIDE'|'CHOOSE_REGION';
+export type ChatAction = {type:ChatActionType;reservationId?:string};
+export type ChatFollowUpAction = ChatAction & {label:string};
+export type ChatVisitContext = {visitType:'UNKNOWN'|'FIRST_VISIT'|'FOLLOW_UP';hospitalChoice:'UNDECIDED'|'SAME_HOSPITAL'|'OTHER_HOSPITAL';reservationId?:string;departmentCode?:string;facilityPreference:'UNDECIDED'|'CLINIC'|'LARGE'|'ANY';searchScope?:'UNDECIDED'|'LOCAL'|'NATIONWIDE';searchRegion?:string;scopeConfirmationRequired?:boolean;recommendationIds?:string[];selectedHospitalId?:string;selectedDoctorId?:string;selectedDate?:string};
+export type ChatBookingSuggestion = {hospitalId:string;doctorId?:string;date?:string;slotId?:string};
+export type ChatPreviousVisit = {reservationId:string;hospitalId:string;hospitalName:string;departmentCode:string;departmentName:string;startAt:string;completedAt?:string;hospitalAvailable:boolean};
+export type ChatRequest = {messages:Message[];location?:ChatLocation;action?:ChatAction;visitContext?:ChatVisitContext;contextToken?:string};
 export type CarePreference = 'NEARBY'|'SPECIALIST'|'UNDECIDED';
-export type ChatResult = {reply:string;hospitals:Hospital[];departmentCode?:string;departmentName?:string;needsMoreInfo:boolean;emergency:boolean;mode:'AI'|'FALLBACK';source?:string;notice?:string;carePreference:CarePreference;careGuidance?:string;followUpOptions?:string[];specialty?:string;stage?:'CONTEXT'|'PREFERENCE'|'LOCATION'|'RESULTS'|'EMERGENCY';promptCare?:boolean};
+export type ChatResult = {reply:string;hospitals:Hospital[];departmentCode?:string;departmentName?:string;needsMoreInfo:boolean;emergency:boolean;mode:'AI'|'FALLBACK';source?:string;notice?:string;carePreference:CarePreference;careGuidance?:string;followUpOptions?:string[];followUpActions?:ChatFollowUpAction[];previousVisits?:ChatPreviousVisit[];visitContext?:ChatVisitContext;contextToken?:string;bookingSuggestion?:ChatBookingSuggestion;specialty?:string;stage?:'CONTEXT'|'VISIT_TYPE'|'RETURN_VISIT'|'PREFERENCE'|'SEARCH_SCOPE'|'LOCATION'|'RESULTS'|'EMERGENCY';promptCare?:boolean};
 export type Meta = {serviceName:string;model:string;virtualReservation:boolean;departments:Department[];integrations:{openai:boolean;hira:boolean}};
 // HIRA hospital department codes: https://www.data.go.kr/data/15051059/fileData.do
 export const DEPARTMENTS:Department[] = [

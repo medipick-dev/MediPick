@@ -27,7 +27,7 @@
 | 소셜 탈퇴 확정 | POST `/api/auth/social/withdrawal/confirm` | 시작한 회원의 JWT·OAuth 재확인 쿠키·문자 인증 |
 | 소셜 탈퇴 취소 | POST `/api/auth/social/withdrawal/cancel` | 현재 회원의 JWT |
 | 병원 검색·상세 | GET `/api/hospitals`, `/api/hospitals/{id}` | 전체 |
-| AI 상담 | POST `/api/chat` | 전체, 서버 사용량 제한 적용 |
+| AI 상담 | POST `/api/chat` | 가입 완료 개인 USER·ADMIN, 서버 사용량 제한 적용 |
 | 병원 등록 의료진 | GET `/api/hospitals/{id}/doctors?department=01` | 전체, 등록 병원의 활성 실의료진 |
 | 병원 등록 일정 | GET `/api/slots?doctorId=...&date=YYYY-MM-DD` | 전체, 등록 병원의 실제 일정 |
 | 내 예약·생성 | GET·POST `/api/reservations` | 가입 완료 회원 |
@@ -169,9 +169,65 @@ PATCH `/api/auth/email`은 `{email,emailVerificationToken}`을 받고 새 주소
 
 병원 정보의 선택 필드 `latitude`, `longitude`는 HIRA가 제공한 유효 좌표입니다. 프런트 지도는 이 좌표를 우선 사용하고, 없는 경우 카카오 지도 SDK로 병원 주소를 변환합니다. 주소가 모호하거나 위치를 확인하지 못하면 좌표를 추정해 표시하지 않습니다. `SAMPLE` 병원은 실제 위치 안내에서 제외합니다. 지도·외부 길찾기 연결을 위한 새 서버 API나 사용자 현재 위치 수집은 추가하지 않습니다.
 
-상담 요청은 `{messages:[{role,content}],region?,location?:{latitude,longitude}}`이며 위치는 사용자가 명시적으로 제공할 때만 사용합니다. 응답은 기존 `reply,hospitals,departmentCode?,departmentName?,needsMoreInfo,emergency,mode,source?,notice?`에 `carePreference`, `careGuidance`, `followUpOptions`, `specialty`, `stage`, `promptCare`를 추가합니다. `carePreference`는 `NEARBY/SPECIALIST/UNDECIDED`, `stage`는 `CONTEXT/PREFERENCE/LOCATION/RESULTS/EMERGENCY`입니다. `followUpOptions`는 사용자가 선택하면 일반 사용자 메시지로 다시 전송하는 문자열 배열입니다.
+## AI 상담
 
-`mode`는 `AI/FALLBACK`, 추천 전체 `source`는 `CACHE/WEB/WEB_CACHE`일 수 있습니다. 웹으로 찾은 후보도 실제 MongoDB 병원과 연결하므로 개별 병원 카드의 `source`는 `CACHE`입니다. 카드에는 `hospitalType`, `distanceKm?`(직선거리), `specialty?`, `recommendationReason?`, `recommendationSources?:[{url,title,checkedAt,kind,label}]`가 추가됩니다. `kind`는 `OFFICIAL/NEWS/EXPERIENCE/WEB`이며 출처 유형과 검색 결과의 AI 요약임을 표시합니다. 후기·SNS를 치료 성적이나 병원 간 우열로 확정하지 않습니다. 기본 공공 API를 새로 호출하지 않으며 대화 원문·정밀 위치는 저장하지 않습니다. AI·웹 검색 실패를 성공 추천으로 숨기지 않습니다. [추천 동작](recommendations.md)을 함께 참고하세요.
+아래는 GPT 대화·DB 조회 도구의 API 계약입니다. 로컬 검증 범위와 실제 운영 반영 여부는 해당 PR·Vercel production 기록으로 확인합니다. `POST /api/chat`은 가입 완료 개인 계정(`USER`, `ADMIN`)만 사용합니다. 비로그인 401, 병원·가입 미완료 계정 403이며 응답은 `Cache-Control: private, no-store`입니다. 이력 조회의 회원 ID는 JWT에서 정하고 본문이나 모델 인수로 바꾸지 않습니다.
+
+요청은 `{messages:[{role,content}],region?,location?:{latitude,longitude},action?,visitContext?,contextToken?:string}`입니다. 메시지는 `user/assistant` 역할, 1~20개, 각각 1~1500자, 총 9000자 이하이고 마지막은 `user`입니다. 위치는 명시적으로 제공한 국내 좌표만 사용합니다. `action:{type,reservationId?}`은 기존 `FIRST_VISIT/FOLLOW_UP/SAME_HOSPITAL/OTHER_HOSPITAL/CLINIC/LARGE/ANY/KEEP_REGION/NATIONWIDE/CHOOSE_REGION` 선택과 호환하며 예약 쓰기 명령이 아닙니다.
+
+GPT가 전체 대화와 최신 발화를 읽어 질문·조회·설명을 결정합니다. 서버는 고정된 초진·재진·규모·지역 질문 순서를 강제하지 않습니다. `visitContext`와 `action`은 화면 참고값이며 권한·DB 사실·진료기록으로 신뢰하지 않고 필요한 자료는 도구로 재조회합니다.
+
+`contextToken`은 `visitContext`와 별개의 불투명 문자열입니다. 서버의 `ChatEvidence`가 성공한 도구 조회의 제한된 필드와 관찰 시각(`observedAt`)을 회원에 묶어 AES-GCM으로 암호화합니다. 발급 후 60분 유효하며 최신 6개 근거만 유지하고 직렬화된 근거가 32,000바이트를 넘으면 오래된 것부터 제외합니다. 토큰 문자열은 최대 65,536자입니다. 대화 원문·GPS·임의 모델 인수는 담지 않고 토큰·근거를 DB에 영구 저장하지 않습니다.
+
+화면은 응답 토큰을 React 메모리에만 보관해 다음 요청 최상위에 그대로 전달합니다. 표시·로그·브라우저 영구/세션 저장소에 남기지 않으며 새 상담·계정 변경 또는 응답의 토큰 생략 시 현재 토큰을 초기화합니다. 재시도는 원래 토큰을 포함한 요청 스냅샷을 사용합니다. 토큰 생략·빈 문자열은 이전 근거 없음으로 처리하며, 변조·다른 회원·만료 토큰은 구분 없이 400과 새 상담 안내를 반환합니다. 이전 근거는 관찰 당시의 사실 설명에만 사용하고 현재 표시할 병원 카드·의료진·평점·잔여 시간과 예약 권한은 새로 조회합니다.
+
+| `visitContext` 필드 | 의미 |
+| --- | --- |
+| `visitType` | `UNKNOWN / FIRST_VISIT / FOLLOW_UP` |
+| `hospitalChoice` | `UNDECIDED / SAME_HOSPITAL / OTHER_HOSPITAL` |
+| `reservationId?`, `departmentCode?` | 이전 방문·진료과 참고값. 이력 사용 시 소유권·완료 상태·기간·진료과 재검사 |
+| `facilityPreference` | `UNDECIDED / CLINIC / LARGE / ANY` |
+| `searchScope?`, `searchRegion?` | `UNDECIDED / LOCAL / NATIONWIDE` 및 지역명 |
+| `scopeConfirmationRequired?` | 기존 화면과의 호환 필드. 필수 질문 단계가 아님 |
+| `recommendationIds?` | 최근 표시한 DB 병원 ID 배열 |
+| `selectedHospitalId?`, `selectedDoctorId?`, `selectedDate?` | 선택 병원·의료진 ID와 `YYYY-MM-DD` 날짜. 사용 시 실제 연결과 이용 가능 여부 재검사 |
+
+허용된 함수는 아래 여섯 개뿐입니다. 모델은 임의 쿼리·회원·컬렉션·URL을 지정할 수 없고 예약 생성·변경·취소 도구는 없습니다.
+
+| 도구 | 범위 |
+| --- | --- |
+| `get_recent_visits` | 본인의 최근 6개월 완료 예약 최대 20건, 선택적 진료과 |
+| `get_previous_hospital` | 본인의 특정 완료 예약과 현재 같은 진료과 병원 이용 가능 여부 |
+| `search_hospitals` | 진료과·지역/현재 위치·규모·이전 병원 제외 조건의 등록 병원 상위 3곳 |
+| `get_hospital` | 활성 병원과 운영 진료과의 공개 정보 |
+| `get_hospital_doctors` | 해당 병원·진료과의 활성 실제 의료진 최대 30명 |
+| `get_doctor_slots` | 해당 의료진의 특정 날짜 잔여 시간 최대 100개. 오늘부터 365일 이내 |
+
+한 요청은 최대 6번의 모델 왕복·8번의 도구 호출·90초 처리 예산을 사용하고 동일 인수 조회를 반복하지 않습니다. OpenAI Responses 요청은 `store:false`이며 앱은 증상·도구 조회 이력을 새로 영구 저장하지 않습니다. 한국 날짜 기준 하루 60회 사용량만 기록합니다. 모델·조회 오류나 한도 초과에는 `mode:FALLBACK`과 완료하지 못했다는 안내를 반환하고 임의 병원·시간표·예약 성공을 생성하지 않습니다.
+
+응답은 기존 `reply,hospitals,departmentCode?,departmentName?,needsMoreInfo,emergency,mode,source?,notice?,carePreference,careGuidance,followUpOptions,specialty,stage,promptCare`를 유지하며 아래 필드를 포함할 수 있습니다. `mode`는 `AI/FALLBACK`입니다. `stage`의 기존 enum은 호환하지만 새 흐름의 `CONTEXT/RETURN_VISIT/RESULTS/EMERGENCY`는 화면 표시용이며 순차 진행을 뜻하지 않습니다.
+
+| 필드 | 형태·용도 |
+| --- | --- |
+| `followUpOptions` | GPT가 제안한 선택적 일반 문구 `string[]`. 화면에서 고정 질문을 보충하지 않음 |
+| `followUpActions` | 기존 `[{type,label,reservationId?}]`와 호환. 임의 기록 ID로 권한을 얻을 수 없음 |
+| `visitContext` | 위 구조를 다음 요청으로 전달. ID 배열을 포함한 스냅샷으로 재시도 |
+| `contextToken?` | 회원에 묶인 암호화된 이전 조회 근거. 다음 요청에 그대로 전달하며 화면·저장소에 노출하지 않음 |
+| `previousVisits` | `[{reservationId,hospitalId,hospitalName,departmentCode,departmentName,startAt,completedAt:null|string,hospitalAvailable:boolean}]` |
+| `bookingSuggestion?` | `{hospitalId,doctorId?,date?,slotId?}`. 이번 요청에서 DB 조회로 검증한 예약 초안 제안 |
+| `toolsUsed?` | 이번 응답에서 사용한 허용 조회 도구 이름 배열. 예약 실행 내역이 아님 |
+
+이력은 인증된 본인의 `COMPLETED` 예약 중 `startAt`이 한국 시간 기준 최근 6개월부터 현재까지인 최신 20건입니다. `completedAt`은 완료 처리 시각입니다. 진단·당시 증상·처방·진료 내용은 저장되어 있지 않아 같은 진료과 방문만으로 동일 질환을 판단하지 않습니다. 모델은 제한된 이력 도구 결과를 참고하고 그중 표시할 방문을 선택합니다. 화면은 서버가 검증해 반환한 `RETURN_VISIT.previousVisits`만 최대 3개 표시합니다. 이력 카드 내용을 프런트엔드가 다음 대화 메시지에 다시 합치지는 않습니다.
+
+모델이 표시할 병원·이전 방문 ID는 이번 요청의 도구 결과에 있어야 합니다. 병원 카드의 이름·평점·리뷰 수·주소는 DB 조회값이며 `RESULTS`에서 표시합니다. 응급 응답에는 카드와 예약을 연결하지 않습니다. 공통 안내는 상단에 한 번 두고 응급 추가 안내를 보존합니다.
+
+진행 중인 상담에서 현재 위치를 선택하면 단계와 무관하게 좌표와 “현재 위치를 기준으로 찾아주세요.”를 전송합니다. 첫 발화 전에는 좌표만 설정합니다. `CHOOSE_REGION` 선택 시 화면 좌표를 해제합니다. 전국 조회에는 지역·좌표 제한을 적용하지 않으며 현재 위치 조회는 직선거리 30km 범위입니다. `search_hospitals.excludePreviousHospitals:true`이면 서버가 본인의 최근 동일 진료과 방문 병원을 제외합니다. 후보가 부족해도 이 조건을 완화해 수를 채우지 않습니다.
+
+추천은 활성 HIRA 기본정보·가입 상태·관리 진료과와 지역·규모 조건을 적용한 전체 후보에서 병원 리뷰를 집계합니다. `CLINIC`은 진료과에 맞는 의원·병원 등, `LARGE`는 종합·상급종합병원, `ANY/UNDECIDED`는 두 규모 범위입니다. `(averageRating*reviewCount+3.8*20)/(reviewCount+20)`로 정렬한 상위 3곳을 반환하고 동점은 리뷰 수·거리·이름·ID로 정렬합니다. 화면은 실제 평균 별점과 리뷰 수를 표시하며 무평가는 `null/0`입니다. 순위는 진료의 질을 보장하지 않으며 종합·상급종합을 대학병원 인증으로 표시하지 않습니다. 새 경로는 기존 웹 검색이나 기본 공공 API를 자동 호출하지 않습니다.
+
+예약 제안만으로 폼이나 예약을 자동 실행하지 않습니다. 사용자가 일치하는 병원 카드를 누르면 `GET /api/hospitals/{id}/doctors?department=...`와 필요한 `GET /api/slots?doctorId=...&date=YYYY-MM-DD`로 실제 의료진·날짜·잔여 시간을 재확인합니다. 불일치·마감은 직접 선택, 조회 실패는 재시도로 안내하고 취소·새 발화·종료 후 늦은 응답을 무시합니다.
+
+사용자가 최종 요약과 확인 체크를 마치고 확정할 때만 `POST /api/reservations`에 `{slotId}`와 `Idempotency-Key`를 전달합니다. 중복 클릭을 막으며 결과 불명 오류는 같은 요청·키로 확인합니다. 기존 상세 예약과 변경 API는 유지하고 성공 응답 전에는 완료로 표시하지 않습니다. 과거 210개 단계 기반 시나리오와 `contextToken` 수정 전 200개 도구 시나리오는 해당 빌드의 검증 기록이며 최신 전체 통과 근거가 아닙니다. 구현·검증 범위는 [추천 동작](recommendations.md)을 참고하세요.
 
 ## 예약 정합성
 

@@ -143,12 +143,13 @@ class ChatUsageLimiterMongoTest {
     @Test
     void invalidMessagesAreNotCountedAndEmergencyShortCircuitIsCountedWithoutExternalCalls() {
         OpenAiClient ai = mock(OpenAiClient.class);
-        HospitalRecommendationService hospitals = mock(HospitalRecommendationService.class);
-        ChatService chat = new ChatService(ai, hospitals, new ObjectMapper(), limiter(clock));
-        assertThrows(ApiException.class, () -> chat.chat(Map.of("messages", List.of()), "ip:192.0.2.50", false));
+        ChatTools hospitals = mock(ChatTools.class);
+        ChatService chat = new ChatService(ai, hospitals, new ObjectMapper(), limiter(clock), mock(ChatEvidence.class));
+        var member = new kr.dmu.hospital.auth.UserPrincipal(new Document("_id", "test-chat-member").append("role", "USER").append("authProvider", "LOCAL"));
+        assertThrows(ApiException.class, () -> chat.chat(Map.of("messages", List.of()), member));
         assertEquals(0, mongo.getCollection(ChatUsageLimiter.COLLECTION).countDocuments());
         Map<String, Object> result = chat.chat(Map.of("messages", List.of(Map.of(
-                "role", "user", "content", "숨을 못 쉬겠어요"))), "ip:192.0.2.50", false);
+                "role", "user", "content", "숨을 못 쉬겠어요"))), member);
         assertEquals(true, result.get("emergency"));
         assertEquals(1, onlyCounter().getInteger("count"));
         verifyNoInteractions(ai, hospitals);

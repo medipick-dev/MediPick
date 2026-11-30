@@ -18,7 +18,7 @@ public class OpenAiClient {
     private final ObjectMapper mapper;
     private final WebClient client = WebClient.builder().build();
     public OpenAiClient(ObjectMapper mapper, @Value("${app.openai.api-key:}") String apiKey,
-                        @Value("${app.openai.model:gpt-6.2-sol}") String model) {
+                        @Value("${app.openai.model:gpt-6-astra}") String model) {
         this.mapper = mapper;
         this.apiKey = apiKey;
         this.model = model;
@@ -26,16 +26,39 @@ public class OpenAiClient {
     public boolean configured() { return apiKey != null && !apiKey.isBlank(); }
     public String model() { return model; }
 
+    /** One Responses turn. The caller owns the bounded, read-only function execution loop. */
+    JsonNode conversation(String instructions, List<Object> input, List<Map<String, Object>> tools,
+            Map<String, Object> schema, boolean allowTools, int timeoutSeconds) {
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("model", model);
+        body.put("store", false);
+        body.put("instructions", instructions);
+        body.put("input", input);
+        body.put("reasoning", Map.of("effort", "low"));
+        // Stateless continuation must carry reasoning items as well as function-call outputs.
+        body.put("include", List.of("reasoning.encrypted_content"));
+        body.put("max_output_tokens", 2400);
+        body.put("tools", tools);
+        body.put("tool_choice", allowTools ? "auto" : "none");
+        body.put("parallel_tool_calls", false);
+        body.put("text", Map.of("format", Map.of("type", "json_schema", "name", "consultation_answer", "strict", true, "schema", schema)));
+        return request(body, timeoutSeconds);
+    }
+
     public JsonNode structured(String name, String instructions, List<Map<String, String>> input, Map<String, Object> schema) {
         return structured(name, instructions, input, schema, 35);
     }
 
     JsonNode structured(String name, String instructions, List<Map<String, String>> input, Map<String, Object> schema, int timeoutSeconds) {
+        return structured(name, instructions, input, schema, timeoutSeconds, 1400);
+    }
+
+    JsonNode structured(String name, String instructions, List<Map<String, String>> input, Map<String, Object> schema, int timeoutSeconds, int outputTokens) {
         if (!configured()) throw new Unavailable();
         try {
             Map<String, Object> request = Map.of("model", model, "store", false,
                     "instructions", instructions, "input", input,
-                    "reasoning", Map.of("effort", "low"), "max_output_tokens", 1400,
+                    "reasoning", Map.of("effort", "low"), "max_output_tokens", outputTokens,
                     "text", Map.of("format", Map.of("type", "json_schema", "name", name, "strict", true, "schema", schema)));
             JsonNode response = request(request, timeoutSeconds);
             StringBuilder output = new StringBuilder();
