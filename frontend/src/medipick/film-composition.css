@@ -107,6 +107,15 @@
 .medipick-home .vr-library-links { justify-content: center; }
 .medipick-home .film-word-frame[data-pane="likes"] { inset-block: 62% auto; }
 
+@media (max-width: 760px) {
+  /* Keep the care team visible together instead of clipping the last card in a carousel. */
+  .medipick-home .ls-doctors {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 8px;
+    overflow-x: visible;
+  }
+}
 @media (max-width: 760px) and (orientation: portrait) {
   .medipick-home .film-screen { --shot-foot: max(58px, 8svh); }
   .medipick-home .film-word-frame[data-pane] {
@@ -127,8 +136,12 @@
     gap: 10px;
   }
   .medipick-home .ls-ticket { margin-inline: auto; inset-block-start: max(25%, 174px); }
-  .medipick-home .ls-doctors { gap: 8px; }
-  .medipick-home .ls-doctors button { flex-basis: clamp(80px, 26vw, 135px); }
+  .medipick-home .ls-staff { gap: 8px; }
+  .medipick-home .ls-doctors { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 16px; }
+  .medipick-home .ls-doctors .ls-portrait { max-height: min(120px, 16svh); }
+  .medipick-home .ls-doctors strong { margin-top: 4px; font-size: .95rem; line-height: 1.35; }
+  .medipick-home .ls-doctors strong small,
+  .medipick-home .ls-doctors button > span:last-of-type { font-size: .75rem; line-height: 1.4; }
   .medipick-home .ls-chat-reply p, .medipick-home .ls-demo-bubble { font-size: clamp(16px, 4.5vw, 22px); }
   .medipick-home .ls-map { padding-bottom: var(--shot-foot); }
   .medipick-home .ls-map .hospital-map-status { padding-block: 0 8%; }

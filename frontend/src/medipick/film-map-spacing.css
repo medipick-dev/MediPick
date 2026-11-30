@@ -37,6 +37,11 @@
 .medipick-home .ls-map :is(.hospital-location-details, .hospital-map-help, .map-unavailable, .ls-map-controls, .ls-map-empty) {
   translate: 0 5px;
 }
+@media (max-width: 760px) {
+  .medipick-home .ls-map :is(.hospital-location-details, .hospital-map-help, .map-unavailable, .ls-map-controls, .ls-map-empty) {
+    translate: 0 21px;
+  }
+}
 @media (orientation: portrait), (min-height: 561px) {
   .medipick-home .film-word-frame[data-pane="map"] {
     width: fit-content;

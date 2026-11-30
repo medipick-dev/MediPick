@@ -67,6 +67,20 @@
   }
 }
 
+@media (max-width: 760px) {
+  .medipick-home .ls-ticket-stub { padding-inline: 6px; text-align: center; }
+  .medipick-home .ls-ticket-body { min-width: 0; gap: clamp(5px, 1svh, 8px); }
+  .medipick-home .ls-ticket .split-panel-content { min-width: 0; max-width: 100%; }
+  .medipick-home .ls-ticket .ls-date input {
+    display: block;
+    appearance: none;
+    min-inline-size: 0;
+    max-inline-size: 100%;
+  }
+  .medipick-home .ls-ticket .ls-date input::-webkit-date-and-time-value { min-width: 0; }
+  .medipick-home .ls-ticket .ls-times { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+
 /* Center the whole stack above navigation; use the same middle-gap share as the two-column view. */
 @media (max-width: 760px) and (orientation: portrait) {
   .medipick-home :is(.sc-reason-sheet, .ls-ticket, .fv-booking, .fv-paper, .film-word-frame[data-pane="reasons"], .film-word-frame[data-pane="book"]) {
