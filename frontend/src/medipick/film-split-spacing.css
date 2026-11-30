@@ -55,7 +55,7 @@
 }
 .medipick-home .film-word-frame[data-pane="book"] h2 br { display: block; }
 .medipick-home .film-word-frame[data-pane="book"] h2 > span {
-  font-size: min(1em, 14cqi);
+  font-size: inherit;
   white-space: nowrap;
 }
 

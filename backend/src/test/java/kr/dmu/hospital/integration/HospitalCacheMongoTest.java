@@ -21,6 +21,8 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
 import java.nio.charset.StandardCharsets;
 import java.util.Date;
+import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -167,13 +169,98 @@ class HospitalCacheMongoTest {
     }
 
     @Test
-    void searchReturnsAtMostThirtyStableResultsWithoutMaterializingThem() {
+    void searchExposesAllMatchesAcrossFifteenItemPagesWithoutMaterializingThem() throws Exception {
         for (int i = 41; i >= 0; i--) insert(basic("row" + i, "병원" + String.format("%02d", i), "서울", "01"));
-        List<?> items = (List<?>) service.search("", "", "").get("items");
-        assertEquals(30, items.size());
-        assertEquals("병원00", ((Map<?, ?>) items.getFirst()).get("name"));
-        assertEquals("병원29", ((Map<?, ?>) items.getLast()).get("name"));
+        Map<String, Object> first = service.search("", "", "");
+        List<?> firstItems = (List<?>) first.get("items");
+        assertEquals(15, firstItems.size());
+        assertEquals(42L, first.get("total"));
+        assertEquals(1, first.get("page"));
+        assertEquals(15, first.get("pageSize"));
+        assertEquals(3L, first.get("totalPages"));
+        assertEquals(true, first.get("hasNext"));
+        assertEquals("병원00", ((Map<?, ?>) firstItems.getFirst()).get("name"));
+        assertEquals("병원14", ((Map<?, ?>) firstItems.getLast()).get("name"));
+        List<Object> allIds = new ArrayList<>();
+        for (int page = 1; page <= 3; page++) {
+            Map<String, Object> result = service.search("", "", "", false, page, 15);
+            for (Object item : (List<?>) result.get("items")) allIds.add(((Map<?, ?>) item).get("id"));
+            assertEquals(42L, result.get("total"));
+        }
+        assertEquals(42, allIds.size());
+        assertEquals(42, new HashSet<>(allIds).size());
+        assertEquals(id("row41"), allIds.getLast());
+        Map<String, Object> last = service.search("", "", "", false, Integer.MAX_VALUE, 15);
+        assertEquals(3, last.get("page"));
+        assertEquals(12, ((List<?>) last.get("items")).size());
+        assertEquals(false, last.get("hasNext"));
+        assertEquals(42, ((List<?>) service.search("", "", "", false, 1, 100).get("items")).size());
+        var mvc = MockMvcBuilders.standaloneSetup(new HospitalController(service)).build();
+        mvc.perform(get("/api/hospitals").param("page", "2"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.page").value(2))
+                .andExpect(jsonPath("$.pageSize").value(15)).andExpect(jsonPath("$.total").value(42))
+                .andExpect(jsonPath("$.totalPages").value(3)).andExpect(jsonPath("$.hasNext").value(true))
+                .andExpect(jsonPath("$.items.length()").value(15))
+                .andExpect(jsonPath("$.items[0].name").value("병원15"))
+                .andExpect(jsonPath("$.items[14].name").value("병원29"));
         assertEquals(0, mongo.getCollection("hospitalDetails").countDocuments());
+        verifyNoInteractions(hira);
+    }
+
+    @Test
+    void paginatedCountUsesAllFiltersAndPreservesReviewsAndIdOrderForMatchingNames() throws Exception {
+        List<String> expectedIds = new ArrayList<>();
+        for (int i = 36; i >= 0; i--) {
+            String external = "filtered-" + i;
+            insert(basic(external, "서울 대학 병원", "서울특별시 종로구", "01"));
+            expectedIds.add(id(external));
+        }
+        expectedIds.sort(String::compareTo);
+        insert(basic("other-region", "서울 대학 병원", "부산광역시 중구", "01"));
+        insert(basic("other-department", "서울 대학 병원", "서울특별시 종로구", "05"));
+        insert(basic("other-name", "다른 병원", "서울특별시 종로구", "01"));
+        insert(basic("inactive", "서울 대학 병원", "서울특별시 종로구", "01").append("active", false));
+        insert(basic("other-provider", "서울 대학 병원", "서울특별시 종로구", "01").append("provider", "OTHER"));
+        mongo.insert(basic("unregistered", "서울 대학 병원", "서울특별시 종로구", "01"), "hospitals");
+        insert(basic("suspended", "서울 대학 병원", "서울특별시 종로구", "01"));
+        mongo.updateFirst(Query.query(Criteria.where("_id").is(id("suspended"))), new Update().set("status", "INACTIVE"), "hospitals");
+        String ratedId = expectedIds.get(30);
+        insertRating(ratedId, "doctor", 4, null);
+        insertRating(ratedId, "doctor", 5, null);
+        var mvc = MockMvcBuilders.standaloneSetup(new HospitalController(service)).build();
+        mvc.perform(get("/api/hospitals").param("query", "서울대학병원")
+                        .param("region", "서울 종로").param("department", "01").param("page", "3"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.total").value(37))
+                .andExpect(jsonPath("$.page").value(3)).andExpect(jsonPath("$.items.length()").value(7))
+                .andExpect(jsonPath("$.items[0].id").value(ratedId))
+                .andExpect(jsonPath("$.items[0].averageRating").value(4.5))
+                .andExpect(jsonPath("$.items[0].reviewCount").value(2))
+                .andExpect(jsonPath("$.items[6].id").value(expectedIds.getLast()));
+        Map<String, Object> exact = service.search("서울 대학 병원", "서울 종로", "01", true, 2, 15);
+        assertEquals(37L, exact.get("total"));
+        assertEquals(expectedIds.get(15), ((Map<?, ?>) ((List<?>) exact.get("items")).getFirst()).get("id"));
+        Map<String, Object> miss = service.search("서울대학병원", "서울 종로", "01", true, 2, 15);
+        assertEquals(0L, miss.get("total"));
+        assertEquals(1, miss.get("page"));
+        assertEquals(1L, miss.get("totalPages"));
+        assertEquals(false, miss.get("hasNext"));
+        assertTrue(((List<?>) miss.get("items")).isEmpty());
+        verifyNoInteractions(hira);
+    }
+
+    @Test
+    void paginationValidatesBoundsAndKeepsSmallExistingSearchCallsCompatible() throws Exception {
+        insert(basic("single", "우리 병원", "서울", "01"));
+        assertEquals(1, ((List<?>) service.search("우리", "서울", "01", false).get("items")).size());
+        for (int[] values : List.of(new int[]{0, 15}, new int[]{-1, 15}, new int[]{1, 0}, new int[]{1, 101})) {
+            assertEquals(400, assertThrows(ApiException.class,
+                    () -> service.search("", "", "", false, values[0], values[1])).getStatus());
+        }
+        var mvc = MockMvcBuilders.standaloneSetup(new HospitalController(service)).build();
+        mvc.perform(get("/api/hospitals").param("page", "not-a-number")).andExpect(status().isBadRequest());
+        mvc.perform(get("/api/hospitals").param("pageSize", "100"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.pageSize").value(100))
+                .andExpect(jsonPath("$.items.length()").value(1));
         verifyNoInteractions(hira);
     }
 

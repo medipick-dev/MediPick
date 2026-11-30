@@ -4,6 +4,7 @@ import {useQuery} from '@tanstack/react-query'
 import {ArrowRight, CalendarDays, Check, ChevronRight, ExternalLink, LoaderCircle, MapPin, Search, Send, Sparkles} from 'lucide-react'
 import {api, DEPARTMENTS, fetchedLabel, queryString, timeLabel, today} from '../api'
 import {go} from '../navigation'
+import {fetchAllHospitalPages} from '../hospitalSearch'
 import type {Doctor, Hospital, HospitalResult, Slot} from '../api'
 import {CHAT_MESSAGE_LIMIT, safeRecommendationSources, straightLineDistance} from '../chatPresentation'
 import HospitalLocation from '../HospitalLocation'
@@ -136,8 +137,8 @@ export default function LiveScenes({phase,goToChapter,onBooking,onAccount,recomm
   const [hospitalId,setHospitalId] = useState('')
   const consultation = !browseFilters && recommendation
   const list = useQuery({
-    queryKey:['hospitals','search',filters],
-    queryFn:()=>api<HospitalResult>('/hospitals?'+queryString(filters)),
+    queryKey:['hospitals','all',filters],
+    queryFn:({signal})=>fetchAllHospitalPages((page,pageSize)=>api<HospitalResult>('/hospitals?'+queryString({...filters,page:String(page),pageSize:String(pageSize)}),{signal})),
     enabled:!consultation && phase>=1,
     staleTime:120_000
   })

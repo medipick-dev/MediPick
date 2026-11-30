@@ -47,25 +47,40 @@ public class HospitalService {
     }
 
     public Map<String, Object> search(String query, String region, String department, boolean exactName) {
+        return search(query, region, department, exactName, 1, 15);
+    }
+
+    public Map<String, Object> search(String query, String region, String department, boolean exactName, int page, int pageSize) {
+        if (page < 1 || pageSize < 1 || pageSize > 100) throw new ApiException(400, "페이지 정보를 확인해 주세요.");
         query = clean(query, 80);
         region = clean(region, 80);
         department = clean(department, 2);
         if (!department.isBlank() && !Departments.contains(department)) throw new ApiException(400, "지원하는 진료과를 선택해 주세요.");
-        Map<String, Document> registrations = RegisteredHospitals.active(mongo, department);
-        if (registrations.isEmpty()) return result(List.of(), "CACHE", "조건에 맞는 등록 병원이 아직 없어요. 병원 등록 후 검색과 예약을 이용할 수 있어요.");
         List<Criteria> filters = searchFilters(query, region, exactName);
-        filters.add(Criteria.where("_id").in(registrations.keySet()));
+        filters.add(Criteria.where("status").is("ACTIVE"));
+        if (!department.isBlank()) filters.add(Criteria.where("departmentCodes").is(department));
         filters.add(Criteria.where("provider").is("HIRA"));
         filters.add(Criteria.where("active").is(true));
-        Query selection = Query.query(new Criteria().andOperator(filters.toArray(Criteria[]::new)))
-                .with(Sort.by("name", "_id")).limit(30);
-        List<Document> rows = mongo.find(HospitalCatalog.publicFields(selection), Document.class, HospitalStorage.collection(mongo));
+        Criteria matches = new Criteria().andOperator(filters.toArray(Criteria[]::new));
+        String collection = HospitalStorage.collection(mongo);
+        long total = mongo.count(Query.query(matches), collection);
+        long totalPages = Math.max(1L, (total + pageSize - 1) / pageSize);
+        int actualPage = (int) Math.min(page, totalPages);
+        Query selection = Query.query(matches).with(Sort.by("name", "_id"))
+                .skip((long) (actualPage - 1) * pageSize).limit(pageSize);
+        List<Document> rows = mongo.find(HospitalCatalog.publicFields(selection), Document.class, collection);
         List<Map<String, Object>> items = new ArrayList<>();
         for (Document row : rows) items.add(publicHospital(RegisteredHospitals.withManagedDepartments(
-                HospitalCatalog.combine(row, null), registrations.get(row.getString("_id"))), "CACHE"));
+                HospitalCatalog.combine(row, null), row), "CACHE"));
         ReviewRatings.addHospitalRatings(mongo, items);
-        return result(items, "CACHE", items.isEmpty() ? "등록된 병원 중 검색 결과를 찾지 못했어요. 지역이나 병원명을 바꿔 보세요."
+        Map<String, Object> result = result(items, "CACHE", items.isEmpty() ? "등록된 병원 중 검색 결과를 찾지 못했어요. 지역이나 병원명을 바꿔 보세요."
                 : "메디픽 등록 병원입니다. 기본 정보는 가입 시 공공 API로 확인하며 진료과와 일정은 병원에서 관리합니다.");
+        result.put("total", total);
+        result.put("page", actualPage);
+        result.put("pageSize", pageSize);
+        result.put("totalPages", totalPages);
+        result.put("hasNext", actualPage < totalPages);
+        return result;
     }
 
     private List<Criteria> searchFilters(String name, String region, boolean exactName) {

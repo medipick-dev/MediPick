@@ -13,7 +13,7 @@ export type VisitReview = ReviewLike & {
 };
 export type ReviewPage = {items:VisitReview[]; page:number; hasNext:boolean};
 export type Hospital = ReviewRating & {id:string;name:string;address:string;tel?:string;departmentCode?:string;departmentName?:string;departments?:Department[];evidence?:Evidence[];source:'LIVE'|'CACHE'|'SAMPLE';fetchedAt?:string;latitude?:number;longitude?:number;recommendationReason?:string;notice?:string;hospitalType?:string;distanceKm?:number;recommendationSources?:RecommendationSource[];specialty?:string};
-export type HospitalResult = {items:Hospital[];source:'LIVE'|'CACHE'|'SAMPLE';message?:string;fetchedAt?:string};
+export type HospitalResult = {items:Hospital[];source:'LIVE'|'CACHE'|'SAMPLE';message?:string;fetchedAt?:string;total?:number;page?:number;pageSize?:number;totalPages?:number;hasNext?:boolean};
 export type AuthProvider = 'LOCAL'|'GOOGLE'|'KAKAO';
 export type User = {id:string;name:string;loginId:string;role:'USER'|'ADMIN'|'HOSPITAL';authProvider?:AuthProvider;profileComplete?:boolean;emailVerified?:boolean;email?:string;phone?:string;hospitalId?:string;businessNumber?:string};
 export type SocialProvider = {id:'google'|'kakao';enabled:boolean;authorizationUrl:string};

@@ -73,7 +73,8 @@ export function searchRoute(filters: SearchFilters, page?: number): string {
   const region = filterText(filters.region, 100);
   const department = departmentCode(filters.department);
   if (query) params.set('query', query);
-  if (region) params.set('region', region);
+  // An explicit empty region means all regions; a bare /search is the entry link.
+  params.set('region', region);
   if (department) params.set('department', department);
   if (page !== undefined && Number.isSafeInteger(page) && page > 0) params.set('page', String(page));
   const suffix = params.toString();
@@ -88,6 +89,27 @@ export function readSearchFilters(route: string): SearchFilters {
     region: filterText(params.get('region') || '', 100),
     department: departmentCode(params.get('department') || ''),
   };
+}
+
+export function readSearchPage(route: string): number {
+  if (!isSearchRoute(route)) return 1;
+  const value = new URLSearchParams(route.split('?').slice(1).join('?')).get('page') || '';
+  if (!/^[1-9][0-9]*$/.test(value)) return 1;
+  const page = Number(value);
+  return Number.isSafeInteger(page) && page <= 2_147_483_647 ? page : 1;
+}
+
+/** Only a fresh tab entry defaults to Seoul. Explicit URLs and previous searches win. */
+export function resolveSearchEntryRoute(route: string, storage: NavigationStorage | null | undefined): string {
+  if (route !== '/search') return route;
+  try {
+    const raw = storage?.getItem(SEARCH_HISTORY_KEY);
+    const saved: unknown = raw && raw.length <= 120_000 ? JSON.parse(raw) : null;
+    if (saved && typeof saved === 'object' && 'lastRoute' in saved && typeof saved.lastRoute === 'string' && isSearchRoute(saved.lastRoute)) {
+      return saved.lastRoute === '/search' ? '/search?region=' : saved.lastRoute;
+    }
+  } catch { /* A fresh visit is still usable when session storage is unavailable. */ }
+  return searchRoute({query:'', region:'서울', department:''}, 1);
 }
 
 export function isAuthReturnRoute(route: string): boolean {

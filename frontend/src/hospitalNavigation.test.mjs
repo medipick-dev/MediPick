@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {
   hospitalDetailRoute, parseHospitalDetailRoute, isHospitalDetailPath, isAuthReturnRoute,
   searchRoute, readSearchFilters, isSearchRoute, readSearchScroll, saveSearchScroll,
-  readLastSearchRoute, rememberSearchRoute,
+  readLastSearchRoute, rememberSearchRoute, readSearchPage, resolveSearchEntryRoute,
 } from './hospitalNavigation.ts';
 
 function storage() {
@@ -52,13 +52,41 @@ test('search URLs preserve submitted filters, page and meaningful internal white
   const route = searchRoute({query:'  서울 대학교 & 병원  ', region:'  서울 종로구  ', department:' 01 '}, 3);
   assert.deepEqual(readSearchFilters(route), {query:'서울 대학교 & 병원', region:'서울 종로구', department:'01'});
   assert.equal(new URLSearchParams(route.split('?')[1]).get('page'), '3');
-  assert.equal(searchRoute({query:'', region:' ', department:''}), '/search');
-  assert.equal(searchRoute({query:'', region:'', department:''}, -1), '/search');
+  assert.equal(searchRoute({query:'', region:' ', department:''}), '/search?region=');
+  assert.equal(searchRoute({query:'', region:'', department:''}, -1), '/search?region=');
   assert.equal(isSearchRoute('/search?query=서울&page=2'), true);
   for (const invalid of ['/searching', '/search/1', '//evil.test/search', '/search#fragment', '/search\n']) {
     assert.equal(isSearchRoute(invalid), false);
     assert.deepEqual(readSearchFilters(invalid), {query:'', region:'', department:''});
   }
+});
+
+test('only a fresh bare search entry defaults to Seoul; explicit and restored searches remain intact', () => {
+  const saved=storage();
+  const initial=resolveSearchEntryRoute('/search',saved);
+  assert.deepEqual(readSearchFilters(initial),{query:'',region:'서울',department:''});
+  assert.equal(readSearchPage(initial),1);
+  for(const route of ['/search?region=','/search?query=한마음','/search?department=05','/search?region=인천&page=4']) {
+    assert.equal(resolveSearchEntryRoute(route,saved),route);
+  }
+  const previous=searchRoute({query:'한마음',region:'인천',department:'05'},4);
+  rememberSearchRoute(saved,previous);
+  saveSearchScroll(saved,previous,1700);
+  assert.equal(resolveSearchEntryRoute('/search',saved),previous);
+  assert.equal(readSearchScroll(saved,previous),1700);
+  const all=searchRoute({query:'',region:'',department:''},2);
+  rememberSearchRoute(saved,all);
+  assert.equal(resolveSearchEntryRoute('/search',saved),all);
+  rememberSearchRoute(saved,'/search');
+  assert.equal(resolveSearchEntryRoute('/search',saved),'/search?region=');
+});
+
+test('invalid page input cannot create an invalid API page or override search filters', () => {
+  for(const value of ['', '0', '-1', '1.5', 'Infinity', 'NaN', '01', '2147483648', '9007199254740993']) {
+    assert.equal(readSearchPage('/search?region=서울&page='+value),1);
+  }
+  assert.equal(readSearchPage('/search?region=서울&page=37'),37);
+  assert.equal(readSearchPage('/unrelated?page=2'),1);
 });
 
 test('search conditions and scroll stay separate for each URL, including page', () => {

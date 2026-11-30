@@ -13,8 +13,9 @@ public class HospitalController {
     @GetMapping("/api/hospitals")
     public Map<String, Object> search(@RequestParam(defaultValue = "") String query,
             @RequestParam(defaultValue = "") String region, @RequestParam(defaultValue = "") String department,
-            @RequestParam(defaultValue = "false") boolean exactName) {
-        return hospitals.search(query, region, department, exactName);
+            @RequestParam(defaultValue = "false") boolean exactName,
+            @RequestParam(defaultValue = "1") int page, @RequestParam(defaultValue = "15") int pageSize) {
+        return hospitals.search(query, region, department, exactName, page, pageSize);
     }
     @GetMapping("/api/hospitals/{id}")
     public Map<String, Object> detail(@PathVariable String id) { return hospitals.detail(id); }
