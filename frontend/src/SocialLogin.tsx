@@ -92,7 +92,7 @@ export function useSocialLoginStarter({beforeStart,prepare,context=''}:{beforeSt
       setError(reason instanceof Error?reason.message:'로그인을 시작하지 못했어요. 다시 시도해 주세요.');
     }
   }
-  return {start,cancel,error,busy:stage!=='idle',canCancel:stage==='checking'||stage==='preparing'};
+  return {start,cancel,error,busy:stage!=='idle',canCancel:stage==='checking'};
 }
 
 export function SocialLoginButtons({beforeStart,disabled=false,preferredProvider}:{beforeStart:()=>void;disabled?:boolean;preferredProvider?:AuthProvider}){
