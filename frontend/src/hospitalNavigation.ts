@@ -1,4 +1,5 @@
 export type SearchFilters = {query: string; region: string; department: string};
+export type HospitalSearchSort = 'RATING' | 'REVIEWS';
 export type HospitalDetailRoute = {hospitalId: string; department: string};
 export type NavigationStorage = Pick<Storage, 'getItem' | 'setItem'>;
 
@@ -67,7 +68,7 @@ function filterText(value: string, limit: number): string {
   return value.replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, limit);
 }
 
-export function searchRoute(filters: SearchFilters, page?: number): string {
+export function searchRoute(filters: SearchFilters, page?: number, sort?: HospitalSearchSort): string {
   const params = new URLSearchParams();
   const query = filterText(filters.query, 300);
   const region = filterText(filters.region, 100);
@@ -76,6 +77,7 @@ export function searchRoute(filters: SearchFilters, page?: number): string {
   // An explicit empty region means all regions; a bare /search is the entry link.
   params.set('region', region);
   if (department) params.set('department', department);
+  if (sort === 'RATING' || sort === 'REVIEWS') params.set('sort', sort);
   if (page !== undefined && Number.isSafeInteger(page) && page > 0) params.set('page', String(page));
   const suffix = params.toString();
   return '/search' + (suffix ? '?' + suffix : '');
@@ -99,6 +101,12 @@ export function readSearchPage(route: string): number {
   return Number.isSafeInteger(page) && page <= 2_147_483_647 ? page : 1;
 }
 
+export function readSearchSort(route: string): HospitalSearchSort {
+  if (!isSearchRoute(route)) return 'RATING';
+  const sort = new URLSearchParams(route.split('?').slice(1).join('?')).get('sort');
+  return sort === 'REVIEWS' ? 'REVIEWS' : 'RATING';
+}
+
 /** Only a fresh tab entry defaults to Seoul. Explicit URLs and previous searches win. */
 export function resolveSearchEntryRoute(route: string, storage: NavigationStorage | null | undefined): string {
   if (route !== '/search') return route;
@@ -109,7 +117,7 @@ export function resolveSearchEntryRoute(route: string, storage: NavigationStorag
       return saved.lastRoute === '/search' ? '/search?region=' : saved.lastRoute;
     }
   } catch { /* A fresh visit is still usable when session storage is unavailable. */ }
-  return searchRoute({query:'', region:'서울', department:''}, 1);
+  return searchRoute({query:'', region:'서울', department:''}, 1, 'RATING');
 }
 
 export function isAuthReturnRoute(route: string): boolean {

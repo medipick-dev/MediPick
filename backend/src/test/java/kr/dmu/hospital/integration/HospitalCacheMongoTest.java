@@ -229,14 +229,14 @@ class HospitalCacheMongoTest {
         insertRating(ratedId, "doctor", 5, null);
         var mvc = MockMvcBuilders.standaloneSetup(new HospitalController(service)).build();
         mvc.perform(get("/api/hospitals").param("query", "서울대학병원")
-                        .param("region", "서울 종로").param("department", "01").param("page", "3"))
+                        .param("region", "서울 종로").param("department", "01").param("page", "3").param("sort", "NAME"))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.total").value(37))
                 .andExpect(jsonPath("$.page").value(3)).andExpect(jsonPath("$.items.length()").value(7))
                 .andExpect(jsonPath("$.items[0].id").value(ratedId))
                 .andExpect(jsonPath("$.items[0].averageRating").value(4.5))
                 .andExpect(jsonPath("$.items[0].reviewCount").value(2))
                 .andExpect(jsonPath("$.items[6].id").value(expectedIds.getLast()));
-        Map<String, Object> exact = service.search("서울 대학 병원", "서울 종로", "01", true, 2, 15);
+        Map<String, Object> exact = service.search("서울 대학 병원", "서울 종로", "01", true, 2, 15, "NAME");
         assertEquals(37L, exact.get("total"));
         assertEquals(expectedIds.get(15), ((Map<?, ?>) ((List<?>) exact.get("items")).getFirst()).get("id"));
         Map<String, Object> miss = service.search("서울대학병원", "서울 종로", "01", true, 2, 15);
@@ -245,6 +245,101 @@ class HospitalCacheMongoTest {
         assertEquals(1L, miss.get("totalPages"));
         assertEquals(false, miss.get("hasNext"));
         assertTrue(((List<?>) miss.get("items")).isEmpty());
+        verifyNoInteractions(hira);
+    }
+
+    @Test
+    void ratingAndReviewSortRankEveryMatchBeforePaginationAndKeepNameSortForSelectors() throws Exception {
+        for (int i = 41; i >= 0; i--) {
+            String external = "ranked-" + i;
+            insert(basic(external, "병원" + String.format("%02d", i), "서울", "01"));
+            insertRating(id(external), "doctor", i == 41 ? 5 : i == 40 ? 4 : 3, null);
+        }
+        insertRating(id("ranked-40"), "doctor", 4, null);
+        insertRating(id("ranked-40"), "doctor", 4, null);
+        insert(basic("outside-region", "가장 높은 병원", "부산", "01"));
+        insertRating(id("outside-region"), "doctor", 5, null);
+        insertRating(id("outside-region"), "doctor", 5, null);
+        var mvc = MockMvcBuilders.standaloneSetup(new HospitalController(service)).build();
+        mvc.perform(get("/api/hospitals").param("region", "서울"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.sort").value("RATING"))
+                .andExpect(jsonPath("$.total").value(42)).andExpect(jsonPath("$.items.length()").value(15))
+                .andExpect(jsonPath("$.items[0].id").value(id("ranked-41")))
+                .andExpect(jsonPath("$.items[1].id").value(id("ranked-40")));
+        mvc.perform(get("/api/hospitals").param("region", "서울").param("sort", "REVIEWS"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.sort").value("REVIEWS"))
+                .andExpect(jsonPath("$.items[0].id").value(id("ranked-40")))
+                .andExpect(jsonPath("$.items[0].reviewCount").value(3))
+                .andExpect(jsonPath("$.items[1].id").value(id("ranked-41")));
+        for (String sort : List.of("RATING", "REVIEWS")) {
+            List<Object> all = new ArrayList<>();
+            for (int page = 1; page <= 3; page++) {
+                Map<String, Object> result = service.search("", "서울", "01", false, page, 15, sort);
+                List<?> pageItems = (List<?>) result.get("items");
+                assertEquals(page == 3 ? 12 : 15, pageItems.size());
+                assertEquals(42L, result.get("total"));
+                for (Object item : pageItems) all.add(((Map<?, ?>) item).get("id"));
+            }
+            assertEquals(42, new HashSet<>(all).size());
+            assertEquals(id("ranked-13"), all.get(15));
+            assertEquals(id("ranked-39"), all.getLast());
+        }
+        Map<String, Object> alphabetic = service.search("", "서울", "01", false, 1, 15, "NAME");
+        Map<?, ?> first = (Map<?, ?>) ((List<?>) alphabetic.get("items")).getFirst();
+        assertEquals(id("ranked-0"), first.get("id"));
+        assertEquals(3.0, first.get("averageRating"));
+        verifyNoInteractions(hira);
+    }
+
+    @Test
+    void rankedRatingsIncludeStarsAndLegacyCombinedReviewsAndIgnoreDoctorOnlyAndNonNumericRatings() {
+        insert(basic("mixed", "나 병원", "서울", "01"));
+        insert(basic("unrated", "가 병원", "서울", "01"));
+        insertRating(id("mixed"), "doctor", 4, 1);
+        mongo.insert(new Document("hospitalId", id("mixed")).append("target", "HOSPITAL")
+                .append("hospitalRating", 5).append("comment", ""), "reviews");
+        mongo.insert(new Document("hospitalId", id("mixed")).append("target", "DOCTOR").append("doctorRating", 5), "reviews");
+        mongo.insert(new Document("hospitalId", id("mixed")).append("hospitalRating", "5"), "reviews");
+        mongo.insert(new Document("hospitalId", id("mixed")).append("hospitalRating", null), "reviews");
+        insertRating(id("unrated"), "doctor", null, 5);
+        Map<?, ?> displayed = ((List<?>) service.search("나", "서울", "01", false, 1, 15, "NAME").get("items"))
+                .stream().map(item -> (Map<?, ?>) item).findFirst().orElseThrow();
+        for (String sort : List.of("RATING", "REVIEWS")) {
+            List<?> items = (List<?>) service.search("", "서울", "01", false, 1, 15, sort).get("items");
+            Map<?, ?> rated = (Map<?, ?>) items.getFirst(), unrated = (Map<?, ?>) items.getLast();
+            assertEquals(id("mixed"), rated.get("id"));
+            assertEquals(4.5, rated.get("averageRating"));
+            assertEquals(2, rated.get("reviewCount"));
+            assertEquals(displayed.get("averageRating"), rated.get("averageRating"));
+            assertEquals(displayed.get("reviewCount"), rated.get("reviewCount"));
+            assertEquals(id("unrated"), unrated.get("id"));
+            assertNull(unrated.get("averageRating"));
+            assertEquals(0, unrated.get("reviewCount"));
+        }
+        verifyNoInteractions(hira);
+    }
+
+    @Test
+    void ratingTiesUseTheDisplayedRoundedAverageThenReviewCountNameAndId() {
+        insert(basic("rounded-20", "나 병원", "서울", "01"));
+        insert(basic("rounded-10", "가 병원", "서울", "01"));
+        for (int i = 0; i < 20; i++) insertRating(id("rounded-20"), "doctor", i == 0 ? 5 : 4, null);
+        for (int i = 0; i < 10; i++) insertRating(id("rounded-10"), "doctor", i == 0 ? 5 : 4, null);
+        insert(basic("tie-b", "다 병원", "서울", "01"));
+        insert(basic("tie-a", "다 병원", "서울", "01"));
+        insertRating(id("tie-b"), "doctor", 4, null);
+        insertRating(id("tie-a"), "doctor", 4, null);
+        List<?> items = (List<?>) service.search("", "서울", "01").get("items");
+        assertEquals(id("rounded-20"), ((Map<?, ?>) items.get(0)).get("id"));
+        assertEquals(4.1, ((Map<?, ?>) items.get(0)).get("averageRating"));
+        assertEquals(id("rounded-10"), ((Map<?, ?>) items.get(1)).get("id"));
+        assertEquals(4.1, ((Map<?, ?>) items.get(1)).get("averageRating"));
+        assertEquals(List.of(id("tie-a"), id("tie-b")).stream().sorted().toList(),
+                items.subList(2, 4).stream().map(item -> ((Map<?, ?>) item).get("id")).toList());
+        List<?> alphabetic = (List<?>) service.search("나", "서울", "01", false, 1, 15, "NAME").get("items");
+        assertEquals(((Map<?, ?>) alphabetic.getFirst()).get("averageRating"), ((Map<?, ?>) items.getFirst()).get("averageRating"));
+        assertEquals(400, assertThrows(ApiException.class, () -> service.search("", "", "", false, 1, 15, "LATEST")).getStatus());
+        assertEquals(400, assertThrows(ApiException.class, () -> service.search("", "", "", false, 1, 15, null)).getStatus());
         verifyNoInteractions(hira);
     }
 

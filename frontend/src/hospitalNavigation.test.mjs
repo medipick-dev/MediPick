@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {
   hospitalDetailRoute, parseHospitalDetailRoute, isHospitalDetailPath, isAuthReturnRoute,
   searchRoute, readSearchFilters, isSearchRoute, readSearchScroll, saveSearchScroll,
-  readLastSearchRoute, rememberSearchRoute, readSearchPage, resolveSearchEntryRoute,
+  readLastSearchRoute, rememberSearchRoute, readSearchPage, readSearchSort, resolveSearchEntryRoute,
 } from './hospitalNavigation.ts';
 
 function storage() {
@@ -66,6 +66,7 @@ test('only a fresh bare search entry defaults to Seoul; explicit and restored se
   const initial=resolveSearchEntryRoute('/search',saved);
   assert.deepEqual(readSearchFilters(initial),{query:'',region:'서울',department:''});
   assert.equal(readSearchPage(initial),1);
+  assert.equal(readSearchSort(initial),'RATING');
   for(const route of ['/search?region=','/search?query=한마음','/search?department=05','/search?region=인천&page=4']) {
     assert.equal(resolveSearchEntryRoute(route,saved),route);
   }
@@ -87,6 +88,45 @@ test('invalid page input cannot create an invalid API page or override search fi
   }
   assert.equal(readSearchPage('/search?region=서울&page=37'),37);
   assert.equal(readSearchPage('/unrelated?page=2'),1);
+});
+
+test('search sort defaults to rating and round-trips both supported choices with filters and page', () => {
+  const filters={query:'서울 대학교 병원',region:'서울',department:'05'};
+  for(const sort of ['RATING','REVIEWS']){
+    const route=searchRoute(filters,4,sort);
+    assert.equal(new URLSearchParams(route.split('?')[1]).get('sort'),sort);
+    assert.equal(readSearchSort(route),sort);
+    assert.equal(readSearchPage(route),4);
+    assert.deepEqual(readSearchFilters(route),filters);
+  }
+  for(const route of ['/search','/search?region=서울','/search?sort=invalid','/search?sort=NAME','/search?sort=REVIEWS%20','/other?sort=REVIEWS']){
+    assert.equal(readSearchSort(route),'RATING');
+  }
+});
+
+test('sort changes reset the page without losing filters, while paging and filters retain sort', () => {
+  const initial=searchRoute({query:'병원',region:'인천',department:'05'},4,'RATING');
+  const changed=searchRoute(readSearchFilters(initial),1,'REVIEWS');
+  assert.deepEqual(readSearchFilters(changed),readSearchFilters(initial));
+  assert.equal(readSearchSort(changed),'REVIEWS');
+  assert.equal(readSearchPage(changed),1);
+  const nextPage=searchRoute(readSearchFilters(changed),2,readSearchSort(changed));
+  assert.equal(readSearchSort(nextPage),'REVIEWS');
+  const newFilters=searchRoute({...readSearchFilters(nextPage),region:''},1,readSearchSort(nextPage));
+  assert.equal(readSearchSort(newFilters),'REVIEWS');
+  assert.equal(readSearchFilters(newFilters).region,'');
+  assert.equal(readSearchPage(newFilters),1);
+});
+
+test('history restores independent sort, page and scroll states rather than overwriting one order with another', () => {
+  const saved=storage(),filters={query:'병원',region:'인천',department:'05'};
+  const ratingPage=searchRoute(filters,3,'RATING'),reviewsPage=searchRoute(filters,3,'REVIEWS');
+  rememberSearchRoute(saved,ratingPage);saveSearchScroll(saved,ratingPage,850);
+  rememberSearchRoute(saved,reviewsPage);saveSearchScroll(saved,reviewsPage,1250);
+  assert.equal(resolveSearchEntryRoute('/search',saved),reviewsPage);
+  assert.equal(readSearchScroll(saved,ratingPage),850);
+  assert.equal(readSearchScroll(saved,reviewsPage),1250);
+  assert.equal(readSearchSort(readLastSearchRoute(saved)),'REVIEWS');
 });
 
 test('search conditions and scroll stay separate for each URL, including page', () => {

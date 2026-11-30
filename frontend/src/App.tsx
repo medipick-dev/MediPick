@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { FormEvent, ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type {QueryClient} from '@tanstack/react-query';
-import { CalendarDays, CheckCircle2, ChevronLeft, ChevronRight, ClipboardList, Clock3, Info, LoaderCircle, LogOut, MapPin, Menu, Phone, Plus, Search, Settings2, ShieldCheck, Sparkles, UserRound, X, AlertCircle, RefreshCw, CalendarCheck2, ExternalLink, Building2 } from 'lucide-react';
+import { CalendarDays, CheckCircle2, ChevronLeft, ChevronRight, ClipboardList, Clock3, Info, LoaderCircle, LogOut, MapPin, Menu, Phone, Plus, Search, Settings2, ShieldCheck, Sparkles, Star, MessageSquare, UserRound, X, AlertCircle, RefreshCw, CalendarCheck2, ExternalLink, Building2 } from 'lucide-react';
 import { api, ApiError, clearToken, dateLabel, DEPARTMENTS, fetchedLabel, getToken, normalizePhone, queryString, reservationDepartmentCode, setToken, timeLabel, today } from './api';
 import MedipickHome from './medipick/MedipickHome';
 import type {BookingDraft, HomeRecommendation} from './medipick/flow';
@@ -34,7 +34,8 @@ import {formatPhone} from './phoneFormatting';
 import { loginMethod, SocialLoginButtons, SocialLoginCallback, socialErrorMessage, useSocialLoginStarter } from './SocialLogin';
 import SocialProfile, { needsSocialProfile } from './SocialProfile';
 import type { AuthProvider, AuthResult, DeleteMemberResult, Doctor, Hospital, HospitalResult, Member, MemberPage, Meta, Reservation, Slot, User } from './api';
-import {hospitalDetailRoute, isAuthReturnRoute, isHospitalDetailPath, isSearchRoute, parseHospitalDetailRoute, readLastSearchRoute, readSearchFilters, readSearchPage, readSearchScroll, rememberSearchRoute, resolveSearchEntryRoute, saveSearchScroll, searchRoute} from './hospitalNavigation';
+import {hospitalDetailRoute, isAuthReturnRoute, isHospitalDetailPath, isSearchRoute, parseHospitalDetailRoute, readLastSearchRoute, readSearchFilters, readSearchPage, readSearchSort, readSearchScroll, rememberSearchRoute, resolveSearchEntryRoute, saveSearchScroll, searchRoute} from './hospitalNavigation';
+import type {HospitalSearchSort} from './hospitalNavigation';
 import {fetchAllHospitalPages,HOSPITAL_SEARCH_PAGE_SIZE,hospitalPageNumbers} from './hospitalSearch';
 import './hospitalSearch.css';
 import {currentPath, currentRoute, go, NAVIGATION_EVENT, replaceRoute} from './navigation';
@@ -318,8 +319,8 @@ function FeaturedHospitals({onBooking}:{onBooking:(hospital:Hospital,department?
     observer.observe(section.current);
     return ()=>observer.disconnect();
   },[]);
-  const hospitals=useQuery({queryKey:['hospitals','home','registered'],queryFn:()=>api<HospitalResult>('/hospitals'),enabled:visible,staleTime:120_000});
-  const defaultHospital=useQuery({queryKey:['hospitals','search',HOME_HOSPITAL_FILTERS],queryFn:()=>api<HospitalResult>('/hospitals?'+queryString(HOME_HOSPITAL_FILTERS)),enabled:visible,staleTime:120_000});
+  const hospitals=useQuery({queryKey:['hospitals','home','registered','NAME'],queryFn:()=>api<HospitalResult>('/hospitals?sort=NAME'),enabled:visible,staleTime:120_000});
+  const defaultHospital=useQuery({queryKey:['hospitals','search',HOME_HOSPITAL_FILTERS,'NAME'],queryFn:()=>api<HospitalResult>('/hospitals?'+queryString({...HOME_HOSPITAL_FILTERS,sort:'NAME'})),enabled:visible,staleTime:120_000});
   const firstHospital=homeHospitalCandidates(defaultHospital.data?.items||[])[0];
   const featuredItems=[...(firstHospital?[firstHospital]:[]),...(hospitals.data?.items||[]).filter(h=>h.id!==firstHospital?.id)].slice(0,3);
   return <section ref={section} className="featured-hospitals">
@@ -335,10 +336,11 @@ function SearchPage({route,onBooking}:{route:string;onBooking:(hospital:Hospital
   const searchAddress=resolveSearchEntryRoute(route,navigationStorage());
   const filters=readSearchFilters(searchAddress);
   const requestedPage=readSearchPage(searchAddress);
+  const sort=readSearchSort(searchAddress);
   const [query,setQuery]=useState(filters.query);
   const [region,setRegion]=useState(filters.region);
   const [department,setDepartment]=useState(filters.department);
-  const hospitals=useQuery({queryKey:['hospitals','search',filters,requestedPage,HOSPITAL_SEARCH_PAGE_SIZE],queryFn:({signal})=>api<HospitalResult>(`/hospitals?${queryString({...filters,page:String(requestedPage),pageSize:String(HOSPITAL_SEARCH_PAGE_SIZE)})}`,{signal}),enabled:searchAddress===route});
+  const hospitals=useQuery({queryKey:['hospitals','search',filters,sort,requestedPage,HOSPITAL_SEARCH_PAGE_SIZE],queryFn:({signal})=>api<HospitalResult>(`/hospitals?${queryString({...filters,sort,page:String(requestedPage),pageSize:String(HOSPITAL_SEARCH_PAGE_SIZE)})}`,{signal}),enabled:searchAddress===route});
   const currentPage=hospitals.data?.page??requestedPage;
   const total=hospitals.data?.total??hospitals.data?.items.length??0;
   const totalPages=hospitals.data?.totalPages??Math.max(1,Math.ceil(total/HOSPITAL_SEARCH_PAGE_SIZE));
@@ -356,11 +358,11 @@ function SearchPage({route,onBooking}:{route:string;onBooking:(hospital:Hospital
   },[route,searchAddress]);
   useEffect(()=>{
     if(hospitals.isSuccess&&currentPage!==requestedPage){
-      const next=searchRoute(filters,currentPage);
+      const next=searchRoute(filters,currentPage,sort);
       saveSearchScroll(navigationStorage(),next,0);
       replaceRoute(next);
     }
-  },[hospitals.isSuccess,currentPage,requestedPage,filters.query,filters.region,filters.department]);
+  },[hospitals.isSuccess,currentPage,requestedPage,filters.query,filters.region,filters.department,sort]);
   useEffect(()=>{
     if(!hospitals.isSuccess)return;
     // Wait for the result cards to create enough page height before restoring a cold reload.
@@ -386,7 +388,7 @@ function SearchPage({route,onBooking}:{route:string;onBooking:(hospital:Hospital
   },[route]);
   function search(event:FormEvent){
     event.preventDefault();
-    const next=searchRoute({query,region,department},1);
+    const next=searchRoute({query,region,department},1,sort);
     saveSearchScroll(navigationStorage(),next,0);
     rememberSearchRoute(navigationStorage(),next);
     if(next===route){savedTop.current=0;void hospitals.refetch();}
@@ -394,7 +396,14 @@ function SearchPage({route,onBooking}:{route:string;onBooking:(hospital:Hospital
   }
   function changePage(page:number){
     if(page<1||page>totalPages||page===currentPage)return;
-    const next=searchRoute(filters,page);
+    const next=searchRoute(filters,page,sort);
+    saveSearchScroll(navigationStorage(),next,0);
+    rememberSearchRoute(navigationStorage(),next);
+    go(next);
+  }
+  function changeSort(nextSort:HospitalSearchSort){
+    if(nextSort===sort)return;
+    const next=searchRoute(filters,1,nextSort);
     saveSearchScroll(navigationStorage(),next,0);
     rememberSearchRoute(navigationStorage(),next);
     go(next);
@@ -407,7 +416,13 @@ function SearchPage({route,onBooking}:{route:string;onBooking:(hospital:Hospital
       <label className="field">진료과<select value={department} onChange={e=>setDepartment(e.target.value)}><option value="">전체 진료과</option>{DEPARTMENTS.map(d=><option key={d.code} value={d.code}>{d.name}</option>)}</select></label>
       <button className="button primary" type="submit"><Search size={18}/>검색</button>
     </form>
-    <div className="search-results-heading"><h2>검색 결과 <span>{total.toLocaleString()}</span></h2>{hospitals.data&&<div className="hospital-search-summary">{total>0&&<span>{currentPage} / {totalPages} 페이지</span>}<SourceBadge source={hospitals.data.source}/></div>}</div>
+    <div className="search-results-heading">
+      <div className="hospital-search-title"><h2>검색 결과 <span>{total.toLocaleString()}</span></h2>{hospitals.data&&<div className="hospital-search-summary">{total>0&&<span>{currentPage} / {totalPages} 페이지</span>}<SourceBadge source={hospitals.data.source}/></div>}</div>
+      <div className="hospital-search-sort" role="group" aria-label="병원 정렬">
+        <button type="button" aria-pressed={sort==='RATING'} onClick={()=>changeSort('RATING')}><Star size={15} aria-hidden="true"/>평점 높은순</button>
+        <button type="button" aria-pressed={sort==='REVIEWS'} onClick={()=>changeSort('REVIEWS')}><MessageSquare size={15} aria-hidden="true"/>리뷰 많은순</button>
+      </div>
+    </div>
     {hospitals.isLoading?<Loading text="조건에 맞는 병원을 찾고 있어요"/>:hospitals.isError?<ErrorState error={hospitals.error} retry={()=>hospitals.refetch()}/>:<>
       {hospitals.data?.message&&<Notice tone={hospitals.data.source==='SAMPLE'?'warning':'info'}>{hospitals.data.message}</Notice>}
       {hospitals.data?.items.length?<div className="hospital-grid">{hospitals.data.items.map(h=><HospitalCard key={h.id} hospital={h} onBooking={onBooking} department={filters.department}/>)}</div>:
@@ -661,7 +676,7 @@ function AdminPage({user,login,notify}:{user:User|null;login:()=>void;notify:(me
   const [hospitalId,setHospitalId]=useState('');const [department,setDepartment]=useState('01');const [doctorId,setDoctorId]=useState('');const [date,setDate]=useState(today(1));
   const [editing,setEditing]=useState<Slot|null>(null);const [capacity,setCapacity]=useState(4);const [closed,setClosed]=useState(false);const [generate,setGenerate]=useState(false);
   const [startTime,setStartTime]=useState('09:00');const [endTime,setEndTime]=useState('17:00');const [interval,setInterval]=useState(30);const [newCapacity,setNewCapacity]=useState(4);
-  const hospitals=useQuery({queryKey:['hospitals','admin','all'],queryFn:({signal})=>fetchAllHospitalPages((page,pageSize)=>api<HospitalResult>(`/hospitals?page=${page}&pageSize=${pageSize}`,{signal})),enabled:user?.role==='ADMIN'});
+  const hospitals=useQuery({queryKey:['hospitals','admin','all','NAME'],queryFn:({signal})=>fetchAllHospitalPages((page,pageSize)=>api<HospitalResult>(`/hospitals?sort=NAME&page=${page}&pageSize=${pageSize}`,{signal})),enabled:user?.role==='ADMIN'});
   const doctors=useQuery({queryKey:['doctors',hospitalId,department],queryFn:()=>api<{items:Doctor[]}>(`/hospitals/${hospitalId}/doctors?department=${department}`),enabled:!!hospitalId&&user?.role==='ADMIN'});
   const slots=useQuery({queryKey:['admin-slots',doctorId,date],queryFn:()=>api<{items:Slot[]}>(`/admin/slots?${queryString({doctorId,date})}`),enabled:!!doctorId&&user?.role==='ADMIN'});
   const update=useMutation({mutationFn:()=>api<Slot>(`/admin/slots/${editing!.id}`,{method:'PATCH',body:JSON.stringify({capacity,closed})}),onSuccess:()=>{setEditing(null);queryClient.invalidateQueries({queryKey:['admin-slots']});queryClient.invalidateQueries({queryKey:['slots']});notify('진료 일정을 저장했어요.');}});

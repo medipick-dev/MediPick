@@ -51,7 +51,12 @@ public class HospitalService {
     }
 
     public Map<String, Object> search(String query, String region, String department, boolean exactName, int page, int pageSize) {
+        return search(query, region, department, exactName, page, pageSize, "RATING");
+    }
+
+    public Map<String, Object> search(String query, String region, String department, boolean exactName, int page, int pageSize, String sort) {
         if (page < 1 || pageSize < 1 || pageSize > 100) throw new ApiException(400, "페이지 정보를 확인해 주세요.");
+        if (sort == null || !List.of("RATING", "REVIEWS", "NAME").contains(sort)) throw new ApiException(400, "병원 정렬 기준을 확인해 주세요.");
         query = clean(query, 80);
         region = clean(region, 80);
         department = clean(department, 2);
@@ -66,13 +71,29 @@ public class HospitalService {
         long total = mongo.count(Query.query(matches), collection);
         long totalPages = Math.max(1L, (total + pageSize - 1) / pageSize);
         int actualPage = (int) Math.min(page, totalPages);
-        Query selection = Query.query(matches).with(Sort.by("name", "_id"))
-                .skip((long) (actualPage - 1) * pageSize).limit(pageSize);
-        List<Document> rows = mongo.find(HospitalCatalog.publicFields(selection), Document.class, collection);
+        long offset = (long) (actualPage - 1) * pageSize;
         List<Map<String, Object>> items = new ArrayList<>();
-        for (Document row : rows) items.add(publicHospital(RegisteredHospitals.withManagedDepartments(
-                HospitalCatalog.combine(row, null), row), "CACHE"));
-        ReviewRatings.addHospitalRatings(mongo, items);
+        if ("NAME".equals(sort)) {
+            Query selection = Query.query(matches).with(Sort.by("name", "_id")).skip(offset).limit(pageSize);
+            List<Document> rows = mongo.find(HospitalCatalog.publicFields(selection), Document.class, collection);
+            for (Document row : rows) items.add(searchHospital(row));
+            ReviewRatings.addHospitalRatings(mongo, items);
+        } else {
+            List<Document> ranked = rankedHospitals(collection, matches, sort, offset, pageSize);
+            List<String> ids = ranked.stream().map(row -> row.getString("_id")).toList();
+            Map<String, Document> hospitals = new LinkedHashMap<>();
+            if (!ids.isEmpty()) for (Document row : mongo.find(HospitalCatalog.publicFields(
+                    Query.query(new Criteria().andOperator(matches, Criteria.where("_id").in(ids)))), Document.class, collection)) hospitals.put(row.getString("_id"), row);
+            for (Document rank : ranked) {
+                Document hospital = hospitals.get(rank.getString("_id"));
+                if (hospital == null) continue;
+                Map<String, Object> item = searchHospital(hospital);
+                Number count = (Number) rank.get("_reviewCount");
+                item.put("averageRating", count.longValue() == 0 ? null : ((Number) rank.get("_averageRating")).doubleValue());
+                item.put("reviewCount", count);
+                items.add(item);
+            }
+        }
         Map<String, Object> result = result(items, "CACHE", items.isEmpty() ? "등록된 병원 중 검색 결과를 찾지 못했어요. 지역이나 병원명을 바꿔 보세요."
                 : "메디픽 등록 병원입니다. 기본 정보는 가입 시 공공 API로 확인하며 진료과와 일정은 병원에서 관리합니다.");
         result.put("total", total);
@@ -80,7 +101,28 @@ public class HospitalService {
         result.put("pageSize", pageSize);
         result.put("totalPages", totalPages);
         result.put("hasNext", actualPage < totalPages);
+        result.put("sort", sort);
         return result;
+    }
+
+    private Map<String, Object> searchHospital(Document row) {
+        return publicHospital(RegisteredHospitals.withManagedDepartments(HospitalCatalog.combine(row, null), row), "CACHE");
+    }
+
+    private List<Document> rankedHospitals(String collection, Criteria matches, String sort, long offset, int pageSize) {
+        Document average = new Document("$ifNull", List.of(new Document("$arrayElemAt", List.of("$_hospitalRatings.average", 0)), -1));
+        // Match Math.round(average * 10) / 10.0, including .05 ties; Mongo $round uses different ties-to-even rules.
+        Document rounded = new Document("$divide", List.of(new Document("$floor", new Document("$add",
+                List.of(new Document("$multiply", List.of(average, 10)), 0.5))), 10));
+        Document fields = new Document("_averageRating", rounded).append("_reviewCount",
+                new Document("$ifNull", List.of(new Document("$arrayElemAt", List.of("$_hospitalRatings.count", 0)), 0)));
+        Document order = "REVIEWS".equals(sort) ? new Document("_reviewCount", -1).append("_averageRating", -1)
+                : new Document("_averageRating", -1).append("_reviewCount", -1);
+        order.append("name", 1).append("_id", 1);
+        return mongo.getCollection(collection).aggregate(List.of(new Document("$match", matches.getCriteriaObject()),
+                new Document("$project", new Document("_id", 1).append("name", 1)), ReviewRatings.hospitalRatingLookup(),
+                new Document("$set", fields), new Document("$sort", order), new Document("$skip", offset),
+                new Document("$limit", pageSize))).into(new ArrayList<>());
     }
 
     private List<Criteria> searchFilters(String name, String region, boolean exactName) {

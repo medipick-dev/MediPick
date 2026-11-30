@@ -137,8 +137,8 @@ export default function LiveScenes({phase,goToChapter,onBooking,onAccount,recomm
   const [hospitalId,setHospitalId] = useState('')
   const consultation = !browseFilters && recommendation
   const list = useQuery({
-    queryKey:['hospitals','all',filters],
-    queryFn:({signal})=>fetchAllHospitalPages((page,pageSize)=>api<HospitalResult>('/hospitals?'+queryString({...filters,page:String(page),pageSize:String(pageSize)}),{signal})),
+    queryKey:['hospitals','all',filters,'NAME'],
+    queryFn:({signal})=>fetchAllHospitalPages((page,pageSize)=>api<HospitalResult>('/hospitals?'+queryString({...filters,sort:'NAME',page:String(page),pageSize:String(pageSize)}),{signal})),
     enabled:!consultation && phase>=1,
     staleTime:120_000
   })
