@@ -11,6 +11,7 @@ import BookingForm from './BookingForm';
 import type {BookingSelection} from './BookingForm';
 import MyReviewsPage, {MyReviewLinks} from './MyReviewsPage';
 import ReviewRatingSummary from './ReviewRatingSummary';
+import ServicePageHeading from './ServicePageHeading';
 import Dialog from './Dialog';
 import {CompletedReviewAction} from './HospitalReviews';
 import PhoneInput from './PhoneInput';
@@ -408,8 +409,8 @@ function SearchPage({route,onBooking}:{route:string;onBooking:(hospital:Hospital
     rememberSearchRoute(navigationStorage(),next);
     go(next);
   }
-  return <div className="page-wrap hospital-search-page">
-    <div className="page-heading"><h1>나에게 맞는 병원 찾기</h1><p>메디픽에 등록한 병원을 이름, 지역, 진료과로 찾아보세요.</p></div>
+  return <div className="page-wrap service-page hospital-search-page">
+    <ServicePageHeading eyebrow="FIND A HOSPITAL" title="나에게 맞는 병원 찾기" description="메디픽에 등록한 병원을 이름, 지역, 진료과로 찾아보세요."/>
     <form className="search-filters panel" onSubmit={search}>
       <label className="field search-query">병원명<div className="input-icon"><Search size={19}/><input placeholder="병원 이름을 입력해 주세요" value={query} onChange={e=>setQuery(e.target.value)}/></div></label>
       <label className="field">희망 지역<div className="input-icon"><MapPin size={18}/><input placeholder="예) 서울, 종로구" value={region} onChange={e=>setRegion(e.target.value)}/></div></label>
@@ -490,7 +491,7 @@ function ReservationsPage({user,ready,login,onBooking,notify}:{user:User|null;re
   const statusLabels={RESERVED:'예약 중',COMPLETED:'진료 완료',CANCELED:'취소 완료'};
   const emptyTitles={RESERVED:'아직 예약한 일정이 없어요',COMPLETED:'완료한 진료가 없어요',CANCELED:'취소한 예약이 없어요'};
   const emptyDescriptions={RESERVED:'원하는 병원과 시간을 선택해 첫 예약을 해보세요.',COMPLETED:'병원에서 진료 완료로 처리한 예약이 여기에 표시됩니다.',CANCELED:'취소한 예약은 여기에 표시됩니다.'};
-  return <div className="page-wrap reservations-page"><div className="page-heading"><span className="eyebrow">MY APPOINTMENTS</span><h1>{user.name}님의 예약</h1><p>예약한 일정을 확인하고, 필요한 경우 변경하거나 취소하세요.</p></div><div className="reservation-overview"><span className="overview-icon"><CalendarCheck2 size={30}/></span><div><span>나의 예약</span><h2>예약 중인 일정 <strong>{upcoming}건</strong></h2></div><button className="button secondary" onClick={()=>go('/search')}><Plus size={17}/>새 예약</button></div><div className="tabs" role="tablist" aria-label="예약 상태"><button role="tab" aria-selected={tab==='RESERVED'} className={tab==='RESERVED'?'selected':''} onClick={()=>setTab('RESERVED')}>예약 중 <span>{upcoming}</span></button><button role="tab" aria-selected={tab==='COMPLETED'} className={tab==='COMPLETED'?'selected':''} onClick={()=>setTab('COMPLETED')}>완료 내역 <span>{completed}</span></button><button role="tab" aria-selected={tab==='CANCELED'} className={tab==='CANCELED'?'selected':''} onClick={()=>setTab('CANCELED')}>취소 내역 <span>{canceled}</span></button></div>{changeError&&<Notice tone="error">{changeError}</Notice>}{reservations.isLoading?<Loading text="예약 내역을 불러오고 있어요"/>:reservations.isError?<ErrorState error={reservations.error} retry={()=>reservations.refetch()}/>:items.length?<div className="reservation-list">{items.map(r=><article className="reservation-card panel" key={r.id}><div className="reservation-date"><span>{new Date(r.startAt).toLocaleDateString('ko-KR',{month:'short',timeZone:'Asia/Seoul'})}</span><strong>{new Date(r.startAt).toLocaleDateString('ko-KR',{day:'numeric',timeZone:'Asia/Seoul'}).replace('일','')}</strong><small>{new Date(r.startAt).toLocaleDateString('ko-KR',{weekday:'long',timeZone:'Asia/Seoul'})}</small></div><div className="reservation-detail"><span className={`status-badge ${r.status==='CANCELED'?'canceled':r.status==='COMPLETED'?'completed':''}`}>{statusLabels[r.status]}</span><h2>{r.hospitalName}</h2><p>{r.departmentName} · {r.doctorName}</p><p className="icon-text"><Clock3 size={15}/>{dateLabel(r.startAt)} {timeLabel(r.startAt)}</p>{r.status==='COMPLETED'&&r.completedAt&&<p className="reservation-completed-time">완료 처리 · {dateLabel(r.completedAt)} {timeLabel(r.completedAt)}</p>}<small className="reservation-number">예약 번호 {r.id.slice(0,8).toUpperCase()}</small></div>
+  return <div className="page-wrap service-page reservations-page"><ServicePageHeading eyebrow="MY APPOINTMENTS" title={`${user.name}님의 예약`} description="예약한 일정을 확인하고, 필요한 경우 변경하거나 취소하세요."/><div className="reservation-overview"><span className="overview-icon"><CalendarCheck2 size={30}/></span><div><span>나의 예약</span><h2>예약 중인 일정 <strong>{upcoming}건</strong></h2></div><button className="button secondary" onClick={()=>go('/search')}><Plus size={17}/>새 예약</button></div><div className="tabs" role="tablist" aria-label="예약 상태"><button role="tab" aria-selected={tab==='RESERVED'} className={tab==='RESERVED'?'selected':''} onClick={()=>setTab('RESERVED')}>예약 중 <span>{upcoming}</span></button><button role="tab" aria-selected={tab==='COMPLETED'} className={tab==='COMPLETED'?'selected':''} onClick={()=>setTab('COMPLETED')}>완료 내역 <span>{completed}</span></button><button role="tab" aria-selected={tab==='CANCELED'} className={tab==='CANCELED'?'selected':''} onClick={()=>setTab('CANCELED')}>취소 내역 <span>{canceled}</span></button></div>{changeError&&<Notice tone="error">{changeError}</Notice>}{reservations.isLoading?<Loading text="예약 내역을 불러오고 있어요"/>:reservations.isError?<ErrorState error={reservations.error} retry={()=>reservations.refetch()}/>:items.length?<div className="reservation-list">{items.map(r=><article className="reservation-card panel" key={r.id}><div className="reservation-date"><span>{new Date(r.startAt).toLocaleDateString('ko-KR',{month:'short',timeZone:'Asia/Seoul'})}</span><strong>{new Date(r.startAt).toLocaleDateString('ko-KR',{day:'numeric',timeZone:'Asia/Seoul'}).replace('일','')}</strong><small>{new Date(r.startAt).toLocaleDateString('ko-KR',{weekday:'long',timeZone:'Asia/Seoul'})}</small></div><div className="reservation-detail"><span className={`status-badge ${r.status==='CANCELED'?'canceled':r.status==='COMPLETED'?'completed':''}`}>{statusLabels[r.status]}</span><h2>{r.hospitalName}</h2><p>{r.departmentName} · {r.doctorName}</p><p className="icon-text"><Clock3 size={15}/>{dateLabel(r.startAt)} {timeLabel(r.startAt)}</p>{r.status==='COMPLETED'&&r.completedAt&&<p className="reservation-completed-time">완료 처리 · {dateLabel(r.completedAt)} {timeLabel(r.completedAt)}</p>}<small className="reservation-number">예약 번호 {r.id.slice(0,8).toUpperCase()}</small></div>
         {r.status === 'COMPLETED' && <CompletedReviewAction reservation={r} userId={user.id} notify={notify}/>}
         {r.status==='RESERVED'&&Date.parse(r.startAt)>Date.now()&&<div className="reservation-actions"><button className="button outline small" onClick={()=>change(r)} disabled={!!changing}>{changing===r.id?<LoaderCircle className="spin" size={16}/>:<CalendarDays size={16}/>}일정 변경</button><button className="button quiet small" onClick={()=>{cancel.reset();setCancelTarget(r);}}>예약 취소</button></div>}</article>)}</div>:<div className="empty-inline reservation-empty"><CalendarDays size={39}/><h3>{emptyTitles[tab]}</h3><p>{emptyDescriptions[tab]}</p>{tab==='RESERVED'&&<button className="button primary" onClick={()=>go('/search')}>병원 찾기</button>}</div>}<Notice>병원에서 예약을 변경·취소하거나 진료 완료로 처리할 수 있어요. 방문 전에 최신 예약 상태를 확인해 주세요.</Notice>{cancelTarget&&<Dialog title="예약을 취소할까요?" close={()=>{if(!cancel.isPending)setCancelTarget(null);}}><p className="dialog-copy">{cancelTarget.hospitalName}<br/>{dateLabel(cancelTarget.startAt)} {timeLabel(cancelTarget.startAt)}</p><p className="muted">취소한 예약은 다시 예약해야 이용할 수 있어요.</p>{cancel.isError&&<Notice tone="error">{cancel.error.message}</Notice>}<div className="dialog-actions"><button className="button secondary" onClick={()=>setCancelTarget(null)} disabled={cancel.isPending}>유지하기</button><button className="button danger" onClick={()=>cancel.mutate(cancelTarget)} disabled={cancel.isPending}>{cancel.isPending?'취소 중':'예약 취소'}</button></div></Dialog>}</div>;
 }
@@ -498,7 +499,9 @@ function ReservationsPage({user,ready,login,onBooking,notify}:{user:User|null;re
 function MyPage({user,ready,login,withdrawalReturn,onWithdrawalReturnHandled,onWithdrawn,onPasswordChanged}:{user:User|null;ready:boolean;login:()=>void;withdrawalReturn:string;onWithdrawalReturnHandled:()=>void;onWithdrawn:(result:DeleteMemberResult)=>void;onPasswordChanged:(result:AuthResult,previousToken:string)=>void}){
   if(!ready)return <div className="page-wrap"><Loading text="내 정보를 확인하고 있어요"/></div>;
   if(!user)return <EmptyPage icon={<UserRound/>} title="로그인 후 내 정보를 확인해 주세요" body="마이페이지에서 가입한 아이디와 회원 정보를 확인할 수 있어요." action="로그인하기" onAction={login}/>;
-  return <div className="page-wrap my-page"><div className="page-heading"><span className="eyebrow">MY ACCOUNT</span><h1>마이페이지</h1><p>{user.name}님의 회원 정보를 확인해 보세요.</p></div>
+  return <div className="page-wrap service-page my-page">
+    <ServicePageHeading eyebrow="MY ACCOUNT" title="마이페이지" description={`${user.name}님의 회원 정보를 확인해 보세요.`}/>
+    <div className="profile-layout">
     <section className="panel profile-panel" aria-labelledby="profile-title">
       <div className="profile-heading"><span className="profile-icon"><UserRound size={28}/></span><div><h2 id="profile-title">내 회원 정보</h2><p>가입한 계정으로 예약을 관리할 수 있어요.</p></div></div>
       <dl className="profile-details">
@@ -511,10 +514,14 @@ function MyPage({user,ready,login,withdrawalReturn,onWithdrawalReturnHandled,onW
       </dl>
       <div className="profile-actions"><a className="button primary" href="/reservations"><CalendarDays size={18}/>내 예약 보기</a>{user.role==='ADMIN'&&<a className="button secondary" href="/admin/members">회원목록</a>}</div>
       <MyReviewLinks/>
+    </section>
+    <section className="panel profile-settings-panel" aria-labelledby="account-settings-title">
+      <div className="profile-heading"><span className="profile-icon"><Settings2 size={28}/></span><div><h2 id="account-settings-title">계정 관리</h2><p>비밀번호와 연락 정보를 관리하세요.</p></div></div>
       <PasswordChange key={user.id} user={user} onChanged={onPasswordChanged}/>
       {user.role==='USER'&&<EmailChange key={'email-'+user.id} user={user} onChanged={onPasswordChanged}/>}
       {user.role==='USER'&&<MembershipWithdrawal key={user.id} user={user} returnCode={withdrawalReturn} onReturnHandled={onWithdrawalReturnHandled} onSuccess={onWithdrawn}/>}
     </section>
+    </div>
   </div>;
 }
 

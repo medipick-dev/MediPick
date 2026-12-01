@@ -7,6 +7,7 @@ import type {ChatAction,ChatLocation,ChatRequest,ChatResult,ChatVisitContext,Doc
 import BookingForm from './BookingForm';
 import type {BookingSelection} from './BookingForm';
 import ReviewRatingSummary from './ReviewRatingSummary';
+import ServicePageHeading from './ServicePageHeading';
 import {CHAT_MESSAGE_LIMIT,chatBookingDraft,chatConversationLimit,chatFollowUpActions,chatFollowUpOptions,chatLocation,chatLocationSelection,chatPreviousVisits,chatRecommendations,chatRequest,chatSuggestedDate,isEmergencyResult,straightLineDistance} from './chatPresentation';
 import {go} from './navigation';
 import './chatRecommendations.css';
@@ -135,8 +136,8 @@ export default function ChatPage({route,user,ready,login,initialMessage='',onIni
   if(!ready)return <div className="page-wrap chat-page"><p className="loading" role="status"><LoaderCircle className="spin"/>로그인 정보를 확인하고 있어요.</p></div>;
   if(!user)return <div className="page-wrap chat-page"><section className="empty-page"><div className="empty-icon"><Sparkles/></div><h1>로그인하고 AI 상담을 시작하세요</h1><p>증상에 맞는 진료과를 찾고, 최근 방문 내역을 참고해 병원 선택부터 예약까지 이어갈 수 있어요.</p><button className="button primary" type="button" onClick={login}>로그인하고 상담하기</button></section></div>;
   if(user.role==='HOSPITAL')return <div className="page-wrap chat-page"><section className="empty-page"><h1>개인 회원을 위한 상담이에요</h1><p>병원 계정에서는 병원 관리 메뉴를 이용해 주세요.</p><button className="button primary" onClick={()=>go('/hospital')}>우리 병원 관리</button></section></div>;
-  return <div className="page-wrap chat-page chat-page--inline">
-    <div className="page-heading compact-heading"><div><h1>편하게 이야기해 주세요</h1><p>증상부터 병원 선택과 진료 예약까지 대화에서 이어가요.</p></div><button className="button secondary small" onClick={reset} disabled={busy}><RefreshCw size={16}/>새 상담</button></div>
+  return <div className="page-wrap service-page chat-page chat-page--inline">
+    <ServicePageHeading eyebrow="AI CONSULTATION" title="편하게 이야기해 주세요" description="증상부터 병원 선택과 진료 예약까지 대화에서 이어가요." action={<button className="button secondary small" onClick={reset} disabled={busy}><RefreshCw size={16}/>새 상담</button>}/>
     <section className="chat-panel panel">
       <div className="chat-panel-heading"><span className="assistant-icon"><Sparkles size={22}/></span><div><strong>AI 진료과 안내</strong><small>현재 증상과 원하는 진료를 먼저 살펴봐요.</small></div></div>
       <div className="messages" aria-live="polite" aria-busy={mutation.isPending}>

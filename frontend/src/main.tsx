@@ -5,6 +5,7 @@ import App from './App';
 import {initializeNavigation} from './navigation';
 import './styles.css';
 import './medipick-theme.css';
+import './servicePages.css';
 
 // Text fields can match :focus-visible even when a pointer gives them focus.
 document.addEventListener('pointerdown', () => {

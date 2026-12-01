@@ -37,8 +37,6 @@
 .chat-booking-note{color:#586572;font-size:.6875rem;line-height:1.8;margin:14px 3px 0}
 .chat-conversation-limit{margin:14px 0 20px}
 .chat-conversation-limit>.notice{margin-bottom:9px}
-.page-wrap.chat-page--inline{max-width:980px}
-.chat-page--inline .page-heading h1{font-size:clamp(1.55rem,3.3vw,2.3rem);line-height:1.3;word-break:keep-all}
 .chat-page--inline .chat-panel{height:auto;min-height:0;max-height:none}
 .chat-page--inline .messages{min-height:280px;max-height:70dvh;padding:24px;overflow-y:auto}
 .chat-page--inline .message{align-items:flex-start}

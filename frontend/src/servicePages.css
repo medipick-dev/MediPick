@@ -1,0 +1,98 @@
+/* Shared rhythm for the four personal-service pages. Home and dialogs keep their own layout. */
+.page-wrap.service-page {
+  --service-body-size: 1rem;
+  --service-secondary-size: .875rem;
+  --service-card-title-size: 1.25rem;
+  width: min(1120px, calc(100% - 64px));
+  max-width: none;
+  margin-inline: auto;
+  padding: 44px 0 64px;
+  font-size: var(--service-body-size);
+}
+.service-page > .service-page-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  margin: 0 0 32px;
+}
+.service-page-heading-copy { min-width: 0; }
+.service-page-heading .eyebrow { display: block; margin-bottom: 12px; }
+.service-page .service-page-heading h1 {
+  font-size: clamp(1.75rem, 3.3vw, 3rem);
+  line-height: 1.25;
+  letter-spacing: -.045em;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+.service-page .service-page-heading p {
+  margin-top: 12px;
+  font-size: var(--service-body-size);
+  line-height: 1.7;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+.service-page-heading-action { flex-shrink: 0; }
+.service-page :is(.search-results-heading h2, .reservation-overview h2, .profile-heading h2, .hospital-card h3, .reservation-detail h2) {
+  font-size: var(--service-card-title-size);
+  line-height: 1.45;
+}
+.service-page :is(.hospital-card > .icon-text, .reservation-detail > p, .profile-details dt, .profile-heading p, .password-settings-heading p, .password-settings-help) {
+  font-size: var(--service-secondary-size);
+  line-height: 1.7;
+}
+.service-page .profile-details dd { font-size: var(--service-body-size); }
+.service-page :is(.field input, .field select, .chat-compose textarea) { font-size: 1rem; min-width: 0; }
+.service-page :is(.message-bubble, .message-bubble strong, .chat-panel-heading strong) { font-size: var(--service-body-size); }
+.service-page .message-bubble { line-height: 1.8; }
+.service-page .chat-assistant-content > .message-bubble { max-width: min(100%, 74ch); }
+.service-page .chat-user-content { max-width: min(85%, 62ch); }
+.service-page .chat-panel-heading small { font-size: var(--service-secondary-size); line-height: 1.6; }
+.service-page .reservation-detail { min-width: 0; }
+.service-page .reservation-number { font-size: .75rem; }
+
+/* Stack account details above settings, while keeping expanded forms comfortable to read. */
+.profile-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+  gap: 24px;
+}
+.profile-layout > .panel { min-width: 0; margin: 0; padding: 28px; }
+.profile-settings-panel > .password-settings:first-of-type { border-top: 0; margin-top: 0; padding-top: 0; }
+.profile-settings-panel .password-settings-heading { flex-wrap: wrap; gap: 14px; }
+.profile-settings-panel .password-settings-heading > div { flex: 1 1 240px; min-width: 0; }
+.profile-settings-panel .password-settings-heading p { overflow-wrap: anywhere; }
+.profile-settings-panel .password-change-form { max-width: 560px; }
+.profile-layout .profile-details > div { grid-template-columns: 88px minmax(0, 1fr); gap: 16px; }
+.profile-layout .my-review-links a { min-width: 0; flex-wrap: wrap; }
+
+@media (max-width: 720px) {
+  .page-wrap.service-page {
+    --service-body-size: .9375rem;
+    --service-card-title-size: 1.125rem;
+    width: calc(100% - 40px);
+    padding-block: 28px 44px;
+  }
+  .service-page > .service-page-heading { flex-wrap: wrap; gap: 16px; margin-bottom: 24px; }
+  .service-page-heading-copy { flex: 1 1 100%; }
+  .service-page-heading .eyebrow { margin-bottom: 10px; }
+  .service-page .service-page-heading p { margin-top: 10px; }
+  .service-page-heading-action .button { min-height: 40px; }
+  .service-page.reservations-page > .tabs {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 6px;
+  }
+  .service-page.reservations-page > .tabs > button {
+    justify-content: center;
+    gap: 5px;
+    padding-inline: 2px;
+    white-space: nowrap;
+  }
+  .profile-layout { gap: 20px; }
+  .profile-layout > .panel { padding: 20px; }
+  .profile-layout .profile-details > div { grid-template-columns: 72px minmax(0, 1fr); gap: 12px; }
+  .profile-settings-panel .password-settings-heading > div { flex: auto; width: 100%; }
+  .service-page .chat-compose textarea { font-size: 1rem; }
+}
