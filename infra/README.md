@@ -2,7 +2,7 @@
 
 GitHub 저장소 `medipick-dev/MediPick`을 사용하고, **김도형의 Vercel 프로젝트에서 프론트와 Java 백엔드를 함께 운영**합니다. 운영 대상은 [medi-pick.vercel.app](https://medi-pick.vercel.app)입니다. 저장소는 조직 이전과 이름 변경 후에도 같은 ID와 커밋·PR 이력을 유지합니다.
 
-2026-11-21 첫 운영 배포에서 화면·병원 검색·MongoDB 연결과 소셜 인증 시작 주소를 확인했습니다. Production 환경변수와 GitHub Actions 비밀값 3개를 등록했습니다. 버전별 운영 반영은 해당 PR·Actions·Vercel 배포 결과로 확인하며, Google/Kakao 운영 callback 등록과 실계정 로그인 검증은 사용자가 직접 진행합니다.
+버전별 운영 반영은 해당 PR·Actions·Vercel 배포 결과에서 확인합니다. 서버 환경변수는 Vercel Production, 배포·병원 갱신용 비밀값은 GitHub Actions에서 각각 관리합니다. 소셜 로그인은 공급자 콘솔에 운영 callback이 등록된 상태에서 승인된 시험 계정으로 검증합니다.
 
 ## Vercel 프로젝트 설정
 
@@ -16,7 +16,7 @@ GitHub 저장소 `medipick-dev/MediPick`을 사용하고, **김도형의 Vercel 
 | 배포 구성 | 저장소 루트 [vercel.json](../vercel.json)의 `services` |
 | frontend service | `frontend/`, Vite, `npm ci`, `npm run build`, `dist` |
 | backend service | `backend/`, Container Runtime, [Dockerfile](../backend/Dockerfile) |
-| 백엔드 실행 지역 | 서울 `icn1`. MongoDB Atlas도 AWS 서울(`ap-northeast-2`)에 있어 병원 조회·인증이 같은 지역에서 처리됩니다. |
+| 백엔드 실행 지역 | 루트 `vercel.json`에 서울 `icn1` 지정. DB 클러스터 지역은 Atlas 설정에서 확인 |
 | 운영 주소 | `https://medi-pick.vercel.app` |
 
 `frontend/vercel.json`만 읽는 기존 Root Directory 설정을 유지하면 Java 백엔드가 함께 배포되지 않습니다. 루트 설정은 API·OAuth·OpenAPI 경로를 backend, 나머지 경로를 frontend로 전달합니다. `/search`, `/hospitals/{병원 ID}`, `/mypage`, `/auth/social/callback` 등 화면의 직접 접속·새로고침은 SPA 진입점으로 처리합니다. 기존 `/#/…` 링크는 프런트엔드가 쿼리를 보존하여 일반 경로로 전환합니다. 서버용 `/login/oauth2/code/{provider}`는 SPA 경로가 아니며 계속 backend에서 인증을 처리합니다.
@@ -29,7 +29,7 @@ GitHub Actions에서 검사한 커밋을 배포하는 [공식 외부 CI 방식](
 
 | Secret | 값 |
 | --- | --- |
-| `VERCEL_TOKEN` | `medipick` 프로젝트에만 접근하는 배포 토큰. 현재 유효기간 60일 |
+| `VERCEL_TOKEN` | `medipick` 프로젝트 배포 권한이 있는 토큰. 발급 시 지정한 만료일을 확인 |
 | `VERCEL_ORG_ID` | `0381kdh-8885` scope의 실제 ID (`team_...`), 표시 이름이 아님 |
 | `VERCEL_PROJECT_ID` | `medipick`의 프로젝트 ID |
 
@@ -98,7 +98,7 @@ GitHub Actions에서 검사한 커밋을 배포하는 [공식 외부 CI 방식](
 
 `SERVER_PORT`를 따로 설정하면 `PORT`와 동일하게 맞춥니다. `HOSPITAL_API_FILE`은 로컬 보조 입력용이므로 운영에 설정하지 않습니다. DB URI에는 대상 DB명을 지정하고, Atlas 네트워크 허용 설정에서 Vercel 실행 환경이 접속할 수 있는지 확인합니다. 로컬 PC IP만 허용한 상태로는 클라우드 서버 접속이 보장되지 않습니다.
 
-Production 비밀값을 Preview에 자동 복제하지 않습니다. Preview에서 실계정 OAuth를 확인하려면 해당 origin·callback·DB를 별도로 맞춰야 하므로 이번 운영 검증은 확정된 production 주소를 기준으로 합니다.
+Preview 검증에는 해당 환경의 origin·callback·DB·환경변수를 설정합니다. 운영 환경변수 변경 후에는 Production 배포에서 적용 여부를 확인합니다.
 
 ### GPT 키 변경
 
@@ -108,7 +108,7 @@ Vercel에서 `0381kdh-8885` → `medipick` 프로젝트 → **Settings → Envir
 
 ## 개인 연락처 인증 설정
 
-Gmail SMTP는 587 포트와 STARTTLS를 사용합니다. 위 다섯 환경변수를 Production에 저장하고 재배포합니다. `GET /api/auth/verification/config`에서 이메일·전화 인증 활성화 여부를 확인할 수 있으며 SMTP 비밀번호는 반환하지 않습니다.
+Gmail SMTP는 587 포트와 STARTTLS를 사용합니다. `SMTP_USERNAME`, `SMTP_PASSWORD`와 Firebase 공개 웹 설정 3개를 Production에 저장하고 재배포합니다. `GET /api/auth/verification/config`에서 이메일·전화 인증 활성화 여부를 확인할 수 있습니다.
 
 Identity Platform에서 Phone 공급업체를 활성화하고 승인 도메인에 `medi-pick.vercel.app`을 등록합니다. SMS 허용 지역은 Firebase 콘솔의 Authentication → Settings → SMS region policy에서 대한민국(`KR`)을 허용하거나 같은 프로젝트의 Identity Toolkit 관리 API로 설정합니다. 실제 문자 수신을 시험할 번호는 테스트 전화번호 목록에서 해제합니다. [Google SMS 지역 정책 안내](https://docs.cloud.google.com/identity-platform/docs/admin/sms-regions)
 
@@ -129,13 +129,13 @@ Identity Platform에서 Phone 공급업체를 활성화하고 승인 도메인�
 3. 해당 JavaScript 키를 Vercel **Production**의 `VITE_KAKAO_MAP_JS_KEY`에 입력합니다. 이는 브라우저에 공개되는 지도 전용 설정이며 `KAKAO_CLIENT_ID`의 REST API 키나 Client Secret으로 대체하지 않습니다.
 4. 환경변수를 저장한 뒤 frontend를 다시 빌드·배포하고 실제 병원 상세에서 지도 마커와 길찾기 목적지를 확인합니다. 미등록 Preview 도메인에서는 지도가 표시되지 않을 수 있습니다.
 
-카카오맵 활성화와 JavaScript SDK 도메인 등록은 소셜 로그인 Redirect URI 설정과 별개입니다. 지도 추가가 사용자가 추후 처리할 OAuth callback 등록을 대신하지 않습니다. [Kakao 지도 Web API 가이드](https://apis.map.kakao.com/web/guide/)
+지도는 JavaScript 키의 SDK 도메인을, 소셜 로그인은 OAuth Redirect URI를 각각 등록합니다. [Kakao 지도 Web API 가이드](https://apis.map.kakao.com/web/guide/)
 
-2026년 7월 21일부터 카카오맵 무료 쿼터는 개발자 계정에서 첫 번째로 활성화한 앱에 적용됩니다. 다른 앱 또는 초과 사용에 필요한 유료 API·비즈월렛 설정은 별도로 결정합니다. [카카오맵 사용 방법·쿼터](https://developers.kakao.com/docs/ko/kakaomap/common)
+무료 쿼터와 초과 사용 조건은 개발자 앱에 적용된 최신 정책을 확인합니다. [카카오맵 사용 방법·쿼터](https://developers.kakao.com/docs/ko/kakaomap/common)
 
 2026-11-21 기존 앱의 카카오맵 활성화·무료 쿼터 적용, 위 세 SDK 도메인 저장과 Vercel Production의 공개 JavaScript 키 설정을 확인했습니다. 운영 지도 표시와 길찾기 검증은 해당 기능의 PR·배포 결과로 확인합니다.
 
-## 배포 후 사용자가 등록할 소셜 주소
+## 소셜 로그인 callback 설정
 
 로컬 callback을 유지하면서 아래 운영 callback을 추가합니다.
 
@@ -151,19 +151,17 @@ Identity Platform에서 Phone 공급업체를 활성화하고 승인 도메인�
 2. 병합 커밋의 `main` 푸시 검사 두 개와 Vercel production 결과를 확인합니다. 배포가 끝나면 `git ls-remote origin refs/heads/main refs/heads/develop`으로 두 브랜치가 배포한 SHA를 가리키는지 확인합니다.
 3. Vercel에서 두 service의 빌드와 Ready 상태를 확인합니다. React 화면 HTTP 200만으로 backend 성공을 판단하지 않습니다.
 4. `/`, `/login`, `/mypage` 직접 접속·새로고침, JS/CSS 자원, `/api/health`, `/api/meta`, 병원 검색을 확인합니다. 검색은 활성 가입 병원만 반환하고 기본 API는 호출하지 않습니다. 병원 상세와 신규 예약도 등록 상태를 검사합니다.
-5. 사용자 운영 callback 등록 후 일반 로그인·소셜 인증·추가 입력·중복 안내·로그아웃·관리자 목록을 검증합니다. 가입 미완료 자료는 `users`나 관리자 목록에 없어야 합니다.
+5. 운영 callback을 확인하고 일반 로그인·소셜 인증·추가 입력·중복 안내·로그아웃·관리자 목록을 검증합니다. 가입 미완료 자료는 `users`나 관리자 목록에 없어야 합니다.
 6. 사용자가 정한 시험 계정으로 개인/병원 가입·로그인, 기본정보 수정 차단, 의료진·일정·정원·휴진과 예약 생성·변경·취소를 확인합니다. 다른 병원 관리 요청이 차단되는지도 확인합니다. 서비스의 실제 계정을 임의로 생성·삭제하지 않습니다.
 7. 유휴 상태에서 서버가 다시 시작돼도 기존 회원·예약이 유지되고 로그인·검색이 다시 되는지 확인합니다. 운영 결과와 미완료 항목을 해당 PR 및 [진행 현황](../docs/progress-and-next.md)에 기록합니다.
 
 ## 자동 검사와 현재 확인 범위
 
-전화번호·이메일 중복 차단 수정본의 로컬 검증은 **JUnit 155개, 실패·오류·생략 0개**, `bootJar` 성공, `npm ci` 및 프론트 TypeScript/Vite 빌드 성공, 격리 DB의 HTTP 검사 **26개 통과**입니다. 수정본의 실제 운영 반영은 해당 배포 기록으로 별도 확인합니다.
+GitHub Actions는 Node.js 22 프론트 단위 테스트·빌드, 배포 동기화 테스트, Java 21 테스트·JAR 빌드, 임시 MongoDB 8.0.16 replica set 기반 통합·데이터 도구 테스트, backend Docker image 빌드를 수행합니다. 외부 API 키 없이 실행하고 백엔드 테스트가 생략되면 실패 처리합니다. 실제 검사 건수와 통과 여부는 해당 커밋의 Actions 결과를 확인합니다.
 
-새 주소의 첫 운영 배포에서는 화면·자원·병원 검색·DB 상태·비로그인 권한 차단·소셜 인증 시작 callback 등 **HTTP 검사 10개**를 통과했습니다. 이는 Google/Kakao 콘솔 등록 후의 실계정 로그인 완료나 실제 사용자 예약 검증을 뜻하지 않습니다.
+운영 화면·API 상태, 실제 이메일·문자 수신, 소셜 로그인 완료, 시험 계정 예약은 실행한 범위와 결과를 PR에 별도로 기록합니다. [검사 워크플로](../.github/workflows/application-checks.yml)
 
-GitHub Actions는 Node.js 22 프론트 지도 테스트·빌드와 Java 21 테스트·JAR 빌드, 임시 MongoDB 8.0.16 replica set, backend Docker image 빌드를 수행합니다. Docker가 없는 로컬 환경에서는 컨테이너 빌드를 실행하지 않았으며 원격 CI 결과로 확인합니다. 외부 API 키 없이 실행하고 통합 테스트가 생략되면 실패 처리합니다.
-
-OAuth 요청은 5분, 교환 티켓은 60초의 MongoDB TTL 저장소에서 인스턴스 간 공유하고 원자적으로 한 번만 사용합니다. 가입 임시 권한은 30분입니다. AI 일일 제한도 공유 MongoDB 카운터를 사용하며 한국 시간 자정을 기준으로 비회원 20회·회원 60회입니다. DB 저장은 PC나 Java 프로세스의 수명과 분리됩니다.
+OAuth 요청은 5분, 교환 티켓은 60초의 MongoDB TTL 저장소에서 인스턴스 간 공유하고 원자적으로 한 번만 사용합니다. 가입 임시 권한은 30분입니다. AI 상담은 개인 로그인 후 이용하며, 공유 MongoDB 카운터로 회원당 한국 시간 하루 60회까지 제한합니다. DB 저장은 PC나 Java 프로세스의 수명과 분리됩니다.
 
 ## 되돌리기
 

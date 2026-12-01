@@ -148,7 +148,7 @@
   position: absolute;
   inset: 7%;
   border-radius: 50% 50% 50% var(--pin-corner,8%);
-  background: #245dcc;
+  background: var(--accent);
   transform: rotate(-45deg);
   mask-image: radial-gradient(circle closest-side, transparent var(--pin-hole,34%), #000 calc(var(--pin-hole,34%) + 2%));
 }

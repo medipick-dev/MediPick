@@ -35,7 +35,7 @@
 
 | 기능 | 핵심 내용 |
 | --- | --- |
-| 화면·탐색 | 스크롤 연동 인터랙션(Scrollytelling), PC·모바일 반응형, 병원별 공유 주소, 검색 조건·페이지·스크롤 복원 |
+| 화면·탐색 | 3D 진료 핀·스크롤 연동 인터랙션(Scrollytelling), 상담·리뷰 자동 시연, PC·모바일 반응형, 병원별 공유 주소, 검색 조건·페이지·스크롤 복원 |
 | 회원·인증 | 일반·카카오·구글 로그인, 이메일·문자 인증, 중복 가입 방지, 아이디·비밀번호 찾기, 정보 변경·탈퇴 |
 | 병원 가입 | 사업자번호로 공단·심평원 정보를 대조해 기본정보 자동 입력, 법인명을 제외한 병원 시설명 표시, 검증된 복수 병원 선택 가입 |
 | 병원 찾기 | 기본 지역 서울, 이름·지역·진료과 검색, **평점 높은순(기본) / 리뷰 많은순**, 전체 결과를 15곳씩 조회(PC 3열·5행), 상세·지도·길찾기 |
@@ -125,12 +125,13 @@ flowchart LR
 
 | 자료 | 위치 |
 | --- | --- |
-| 기준 기획서 | [노션 서비스 기획과 범위 및 첨부 PDF](https://app.notion.com/p/879b8822a70f82f789298129ce73194d) |
+| 기획서·차수별 보고서 원본 | [기획서](docs/reports/기획서.pdf) · [1차](docs/reports/1차%20보고서.pdf) · [2차](docs/reports/2차%20보고서.pdf) · [3차](docs/reports/3차%20보고서.pdf), [자료 안내](docs/reports/README.md) |
+| 기준 기획서 | [노션 서비스 기획과 범위 및 첨부 PDF](https://app.notion.com/p/879b8822a70f82f789298129ce73194d), 팀 접근 권한 필요 |
 | 저장소 계획서 | [docs/project-plan.md](docs/project-plan.md) |
 | 발표자료 | [docs/presentation/](docs/presentation/README.md), 작성 예정 |
 | 제출 점검 | [docs/submission-checklist.md](docs/submission-checklist.md) |
 
-주요 일정은 **12/2 기능 동결 → 12/5 통합 검증 → 12/8 준비 완료 → 12/9 기말고사**입니다. 세부 계획은 [프로젝트 계획서](docs/project-plan.md)에서 관리합니다.
+첨부 PDF는 작성 당시의 원본이며, 현재 구현은 이 README와 연결된 기술 문서를 기준으로 확인합니다. 발표자료는 아직 작성 전입니다. 준비 일정은 [프로젝트 계획서](docs/project-plan.md)에서 관리합니다.
 
 ## 6. 시연 동영상
 
@@ -198,6 +199,7 @@ MediPick/
 │   ├── database.md                            # MongoDB 컬렉션·관계·인덱스
 │   ├── hospital-catalog.md                    # 가입 병원 저장 구조와 기존 데이터 전환
 │   ├── progress-and-next.md                   # 현재 구현·검증과 남은 작업
+│   ├── reports/                              # 기획서·1·2·3차 보고서 PDF 원본
 │   └── presentation/                          # 발표자료 안내
 ├── infra/                                      # 배포·환경변수·OAuth·지도 설정 안내
 ├── scripts/                                    # 로컬 실행·검증·운영 데이터 관리 도구

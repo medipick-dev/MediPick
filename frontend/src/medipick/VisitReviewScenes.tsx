@@ -133,7 +133,7 @@ export default function VisitReviewScenes({hospital, doctor, phase, controlsRead
             <h3>{hospital?.name || '방문자 리뷰'}</h3>
             {hospital && <ReviewSortControl value={sort} onChange={next => {setPlayPreview(false); setSort(next)}}/>}
           </header>
-          {hospital && <div className="vr-targets" role="group" aria-label="읽을 리뷰 선택" onClickCapture={() => setPlayPreview(false)}>
+          {hospital && <div className="vr-targets" role="group" aria-label="읽을 리뷰 선택" onClickCapture={() => setPlayPreview(true)}>
             <button type="button" aria-pressed={target === 'HOSPITAL'} onClick={() => setTarget('HOSPITAL')}>병원 리뷰</button>
             <button type="button" aria-pressed={target === 'DOCTOR'} onClick={() => setTarget('DOCTOR')}>{doctor ? doctor.name + ' 의료진' : '의료진 리뷰'}</button>
           </div>}

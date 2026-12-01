@@ -60,7 +60,7 @@ Java의 [HospitalName.displayName](../backend/src/main/java/kr/dmu/hospital/auth
 
 기록은 기존 `hospitalImportRuns`에 병원별 `REGISTERED_BASIC_REFRESH`, 날짜별 한도 상태 `REGISTERED_BASIC_REFRESH_RUN`으로 구분한다. `registeredRefreshExpiresAt`에는 해당 주 월요일 00시(KST)부터 21일 뒤를 저장하고 TTL 인덱스로 정리한다. 완료한 건은 원본 응답·대조 자료를 기록에서 제거하며 기존 DB 전환 상태 문서에는 이 TTL을 적용하지 않는다. [갱신 기록 필드](database.md#hospitalImportRuns)
 
-사이트 배포가 병원 갱신을 즉시 실행하지는 않는다. 이번 반영에서는 운영 갱신을 수동으로 실행하지 않고 다음 예약 시각부터 실행 결과를 확인한다. 필요한 Actions secrets와 실행 요약 확인 방법은 [운영 안내](../infra/README.md#등록-병원-기본정보-자동-갱신)를 따른다.
+사이트 배포와 병원 기본정보 갱신은 별도 워크플로다. 갱신 상태는 해당 Actions 실행의 요약과 병원별 처리 결과로 확인한다. 필요한 secrets와 확인 방법은 [운영 안내](../infra/README.md#등록-병원-기본정보-자동-갱신)를 따른다.
 
 ## 구형 운영 DB 전환
 

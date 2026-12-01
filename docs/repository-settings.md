@@ -6,7 +6,7 @@
 
 | 항목 | 설정 |
 | --- | --- |
-| 저장소 | [DavidPark04/hospital-reservation](https://github.com/DavidPark04/hospital-reservation), 비공개 |
+| 저장소 | 당시 `DavidPark04/hospital-reservation`, 비공개. 현재 주소는 [medipick-dev/MediPick](https://github.com/medipick-dev/MediPick) |
 | 기본 브랜치 | `main` |
 | 통합 브랜치 | `develop` |
 | 공동 작업자 | `kdh0381` 초대 발송, 수락 대기. 수락 후 공동 작업 가능 |
@@ -31,19 +31,19 @@
 
 ## 기능 통합 후 확인 사항
 
-초기에는 운영 배포와 브랜치 동기화를 별도 PR로 진행했습니다. [초기 릴리스 동기화 PR #15](https://github.com/DavidPark04/hospital-reservation/pull/15)
+초기에는 운영 배포와 브랜치 동기화를 별도 PR로 진행했습니다. [초기 릴리스 동기화 PR #15](https://github.com/medipick-dev/MediPick/pull/15)
 
 이후 `Application checks`에 `Frontend build`와 `Backend tests`를 추가했습니다. 백엔드 검사에는 임시 MongoDB replica set을 사용하는 테스트, 테스트 생략 여부 확인, Docker 이미지 빌드가 포함됩니다.
 
-2026-11-21 현재 저장소는 **공개**이며 `kdh0381` 공동 작업자 권한으로 PR 작성·검사 확인·병합을 진행합니다. GitHub 저장소 소유자는 `DavidPark04`로 유지합니다.
+2026-11-21에는 저장소를 공개하고 `kdh0381` 공동 작업자 권한으로 PR 작성·검사 확인·병합을 진행했습니다. 당시 소유자는 `DavidPark04`였으며 현재 소유자는 `medipick-dev` 조직입니다.
 
-메디픽 UI를 운영에 반영한 프로젝트는 `0381kdh-8885/medipick`입니다. [운영 반영 PR #42](https://github.com/DavidPark04/hospital-reservation/pull/42) · [메디픽 운영 사이트](https://medi-pick.vercel.app)
+메디픽 UI를 운영에 반영한 프로젝트는 `0381kdh-8885/medipick`입니다. [운영 반영 PR #42](https://github.com/medipick-dev/MediPick/pull/42) · [메디픽 운영 사이트](https://medi-pick.vercel.app)
 
-GitHub Actions의 배포 작업은 `VERCEL_ORG_ID`, `VERCEL_PROJECT_ID`, 프로젝트 범위의 60일 `VERCEL_TOKEN`을 사용합니다. 서버의 DB·OAuth·외부 API 키는 Vercel Production 환경변수로 관리합니다. 병원 목록을 동기화하는 Actions와 Spring API는 같은 MongoDB Atlas `MediPick` 데이터베이스를 사용합니다. [배포 및 환경변수 안내](../infra/README.md)
+GitHub Actions의 배포 작업은 `VERCEL_ORG_ID`, `VERCEL_PROJECT_ID`, 배포 권한이 있는 `VERCEL_TOKEN`을 사용합니다. 토큰 만료일은 발급 설정에서 확인합니다. 서버의 DB·OAuth·외부 API 키는 Vercel Production 환경변수로 관리합니다. 병원 목록을 갱신하는 Actions와 Spring API의 `MONGODB_URI`는 같은 대상 DB를 가리키도록 설정합니다. [배포 및 환경변수 안내](../infra/README.md)
 
 ## 현재 브랜치 운영
 
-2026-11-21에 공동 작업자 계정으로 조회한 `main`·`develop`의 브랜치 보호 API는 HTTP 404를, 브랜치에 적용되는 규칙 조회는 빈 목록을 반환했습니다. 404 응답만으로 서버 측 보호 여부를 확정할 수 없습니다. [현재 브랜치 설정](https://github.com/medipick-dev/MediPick/settings/branches)
+2026-12-02 공개 저장소 메타데이터에서 조직·이름·고정 ID·기본 브랜치 `main`을 확인했습니다. 브랜치 보호·ruleset의 현재 강제 조건은 저장소 관리자 권한으로 확인해야 합니다. 이 문서의 초기 보호 설정 표는 설정 당시 이력입니다. [현재 브랜치 설정](https://github.com/medipick-dev/MediPick/settings/branches)
 
 기능·긴급 수정 모두 `main`으로 PR 한 개를 열고 스쿼시 병합합니다. `Vercel production`은 같은 `main` 커밋의 push에서 저장소 검사와 앱 검사가 모두 성공해야 `develop`을 fast-forward하고 그 커밋을 배포합니다. 이를 위해 Actions에 `develop` 참조를 갱신할 쓰기 권한이 필요합니다. 실행 결과와 배포 SHA는 Actions에서 확인합니다. [Vercel production 실행 기록](https://github.com/medipick-dev/MediPick/actions/workflows/vercel-production.yml)
 

@@ -1,10 +1,10 @@
 # MediPick DB 구조와 필드 설명
 
-메디픽의 DB 이름은 **`MediPick`**이다. 이 문서는 현재 MongoDB에 어떤 정보가 들어가고, 각 필드가 무슨 뜻이며, 서로 어떻게 연결되는지를 처음 읽는 사람도 따라갈 수 있게 설명한다.
+기본 DB 이름은 **`MediPick`**이며 실제 연결 대상은 서버의 `MONGODB_URI`로 정한다. 이 문서는 현재 코드의 컬렉션·필드·인덱스와 데이터 연결을 설명한다.
 
 회원·병원·의료진·시간표·예약이 핵심 컬렉션이다. 병원 회원은 `users`에 계정을, `hospitals`에 병원 기본정보와 등록 정보를 저장한다. `hospitalSignupVerifications`는 가입 전 API 조회 결과를 잠시 보관하고 `hospitalBusinessClaims`는 같은 사업자번호의 동시 가입을 제어한다. 방문 후기와 좋아요는 `reviews`와 `reviewLikes`에 저장한다. 임시 병원 생성 도구는 `hospitalSeedReceipts`에 처리 이력을 남긴다.
 
-> 표의 이름·연락처·ID·건수는 설명용 가상 예시다. 실제 회원 정보, 비밀번호, API 키, DB 접속 정보는 포함하지 않는다. 필드는 현재 코드와 DB 메타데이터를 기준으로 설명하며, 같은 컬렉션 안에서도 가입 방식·문서 종류에 따라 선택 필드가 없을 수 있다.
+> 표의 이름·연락처·ID·건수는 설명용 가상 예시다. 실제 회원 정보, 비밀번호, API 키, DB 접속 정보는 포함하지 않는다. 같은 컬렉션 안에서도 가입 방식·문서 종류에 따라 선택 필드가 없을 수 있으며 운영 DB의 현재 건수·용량은 별도 조회로 확인한다.
 
 ## 읽는 순서
 
@@ -41,9 +41,16 @@
 
 ![메디픽 핵심 5개 컬렉션 ERD](images/database-core.svg)
 
-[핵심 그림 크게 보기](images/database-core.svg) · [병원 회원 추가 전 16개 관계도](images/database-full.svg)
+[현재 핵심 관계도 크게 보기](images/database-core.svg)
 
-기존 SVG 그림은 병원 회원 추가 전 구조다. 최신 필드와 병원 회원 관계는 아래 표와 관계도를 기준으로 읽는다. 병원 기본 정보와 상세 캐시는 같은 `_id`를 사용한다. 예전 시연용 자료는 남아 있을 수 있지만 일반 사용자의 신규 검색·예약에는 제공하지 않는다.
+핵심 그림은 가입 병원 통합 이후의 관계다. 병원 기본 정보와 상세 캐시는 같은 `_id`를 사용한다. 과거 예약 제외용 `isVirtual:true` 자료는 신규 예약에 제공하지 않으며, 별도 생성한 모의 예약용 의료진은 `temporary:true`, `isVirtual:false`로 구분한다.
+
+<details>
+<summary>병원 회원 추가 전 구조 참고</summary>
+
+[2026-11-22의 16개 컬렉션 관계도](images/database-full.svg)는 병원 가입·리뷰·연락처 인증 추가 전 기록이다. 현재 구조와 필드는 이 문서의 목록과 표를 따른다.
+
+</details>
 
 ```mermaid
 flowchart LR
@@ -53,9 +60,12 @@ flowchart LR
     D[doctors: 병원이 등록한 의료진] -->|hospitalId| H
     S[timeSlots: 병원이 설정한 일정] -->|doctorId| D
     B[reservations: 개인 회원 예약] -->|slotId| S
+    B -->|userId| M[users: 개인 계정]
     B -->|예약별 병원·의료진 각 1건| W[reviews: 방문 리뷰]
     W -->|hospitalId| H
     W -->|doctorId| D
+    L[reviewLikes: 대상별 좋아요] -->|reviewId| W
+    L -->|userId| M
 ```
 
 <a id="terms"></a>
@@ -129,7 +139,7 @@ TTL 정리는 정확히 만료 시각에 즉시 끝난다고 가정하지 않는
 | 병원·AI 보조 | [`hospitalDetails`](#hospitalDetails) | 선택한 병원의 상세 API 결과 캐시 |
 | 병원 운영 | [`hospitalImportRuns`](#hospitalImportRuns) | 병원 저장 구조 전환 상태와 등록 병원 기본정보 갱신·실패 재처리 기록 |
 | 병원·AI 보조 | [`hospitalEvidence`](#hospitalEvidence) | 병원 공공 정보의 출처와 확인 시점 |
-| 병원·AI 보조 | [`hospitalRecommendationEvidence`](#hospitalRecommendationEvidence) | 기사·공식 자료 등 웹 추천 근거 캐시 |
+| 이전 추천 보조 | [`hospitalRecommendationEvidence`](#hospitalRecommendationEvidence) | 기존 웹 검색 근거 캐시. 현재 DB 기반 상담에서는 사용하지 않음 |
 | 병원·AI 보조 | [`chat_usage`](#chat_usage) | 하루 상담 횟수 카운터 |
 | 예약 보조 | [`requests`](#requests) | 같은 예약 요청이 두 번 처리되는 것을 방지 |
 | 예약 보조 | [`reservationEvents`](#reservationEvents) | 예약 생성·변경·취소·진료 완료 이력 |
@@ -143,6 +153,7 @@ TTL 정리는 정확히 만료 시각에 즉시 끝난다고 가정하지 않는
 | 연락처 인증 보조 | [`contactVerificationProofs`](#contactVerificationProofs) | 최종 작업에 한 번 쓰는 10분짜리 인증 증명 |
 | 연락처 인증 보조 | [`contactVerificationLimits`](#contactVerificationLimits) | 이메일 재발송·아이디 찾기 증명 발급 횟수 제한 |
 | 연락처 인증 보조 | [`phoneVerificationReceipts`](#phoneVerificationReceipts) | 같은 Firebase 문자 인증의 재교환 방지 |
+| 선택 운영 기록 | `hospitalSeedReceipts` | [기존 시연 병원 생성·정리 배치 기록](temporary-hospitals.md#생성-기록과-보존-대상) |
 
 운영 진료과는 병원이 등록한 활성 의료진의 진료과를 모아 `hospitals.departmentCodes`와 `hospitals.departments`에 저장한다. 앱의 `Departments` 코드표를 사용한다.
 
@@ -182,7 +193,7 @@ TTL 정리는 정확히 만료 시각에 즉시 끝난다고 가정하지 않는
 | `tokenVersion` | int | 현재 유효한 로그인 토큰의 버전. 숫자가 달라지면 이전 토큰을 사용할 수 없다. | 가입 시 `0`; 로그아웃·비밀번호 변경/재설정·이메일 변경 때 증가 |
 | `bookingVersion` | int | 예약 처리와 회원 삭제가 동시에 일어날 때 충돌을 감지하기 위한 내부 번호. 사용자에게 보여 주는 값은 아니다. | 예약 생성·변경·취소 처리 중 증가. 예약 작업 전에는 없을 수 있다. |
 | `createdAt` | date | 회원가입을 완료한 시각. | `2026-11-22T06:30:00Z` |
-| `lastLoginAt` | date | 일반 아이디·비밀번호 로그인에 성공한 최근 시각. | 일반 로그인 성공 시 갱신. 현재 소셜 로그인 흐름에서는 갱신하지 않는다. |
+| `lastLoginAt` | date | 개인 아이디·비밀번호 또는 병원 로그인에 성공한 최근 시각. | 해당 로그인 성공 시 갱신. 현재 소셜 로그인 흐름에서는 갱신하지 않는다. |
 
 `memberIdentityClaimed=true`는 **본인 인증·이메일 인증·전화번호 인증을 완료했다는 뜻이 아니다.** 연락처 중복 제한을 적용하기 위한 내부 값이다. 연락처 인증 여부는 `emailVerified`, `phoneVerified`로 별도 기록한다. 기존 회원의 미인증 상태도 유지할 수 있지만 새 개인 가입에는 두 인증이 필요하다.
 
@@ -209,9 +220,9 @@ TTL 정리는 정확히 만료 시각에 즉시 끝난다고 가정하지 않는
 
 | 일치 조건 | 안내 |
 |---|---|
-| 인증된 전화번호가 일치, 가입 완료 개인 계정이 카카오 | 이미 카카오로 가입된 계정이 있어요. 카카오로 로그인해 주세요. |
-| 위 조건이 일치, 기존 계정이 구글 | 이미 구글로 가입된 계정이 있어요. 구글로 로그인해 주세요. |
-| 위 조건이 일치, 기존 계정이 일반 가입 | 이미 일반 가입으로 등록된 계정이 있어요. 아이디로 로그인해 주세요. |
+| 인증된 전화번호가 일치, 가입 완료 개인 계정이 카카오 | 카카오로 가입된 번호예요. 카카오로 로그인해 주세요. |
+| 위 조건이 일치, 기존 계정이 구글 | 구글로 가입된 번호예요. 구글로 로그인해 주세요. |
+| 위 조건이 일치, 기존 계정이 일반 가입 | 아이디로 가입된 번호예요. 아이디로 로그인해 주세요. |
 | 최종 가입 요청에서 전화번호 또는 이메일 중복 | 이미 가입된 정보가 있어요. 기존에 가입한 방법으로 로그인해 주세요. |
 
 문자 인증 성공 응답은 인증 증명과 함께 선택 필드 `existingAuthProvider`를 반환하며, 기존 회원의 이름·이메일·회원번호는 공개하지 않는다. 해당 필드는 다른 인증 목적과 이메일 인증, 최종 가입의 중복 오류에는 포함하지 않는다. 일반·소셜 가입 화면은 전화번호 인증 상태와 잠금을 유지하면서 즉시 기존 방식의 로그인 버튼을 표시하고 가입 완료를 막는다. 연락처별 중복 방지 인덱스는 그대로 유지한다. 입력한 이름의 실명 여부를 확인하거나 기존 계정을 자동 통합하지는 않는다.
@@ -351,7 +362,7 @@ TTL 정리는 정확히 만료 시각에 즉시 끝난다고 가정하지 않는
 
 지역 목표는 시·구당 20곳이며 상급종합병원·종합병원·대학병원은 우선 포함하고, 우선 대상만으로 20곳을 넘는 지역도 유지한다. 목표 축소 시 이번 배치에서 만든 미사용 병원만 사전 점검·백업 후 정리한다. 취소를 포함한 예약 이력, 기존·추가 의료진, 수동 일정, 소유자 변경이 있으면 삭제를 거부한다. 기존 가입 병원 3곳과 원래 있던 의료진·예약, 공공 병원 기본정보는 보존한다.
 
-정리한 병원의 생성 기록은 삭제하지 않고 `status:REMOVED`, `removedAt`, `removalReason`, `retainedRegionalQuota:20`과 점검 해시·삭제 건수를 기록한다. 계정·등록·의료진·빈 생성 일정의 삭제와 이 기록 갱신은 하나의 트랜잭션이다. 공유 사업자 잠금 기록도 유지한다. 이는 앱의 일반 회원 탈퇴·의료진 삭제와 별도인 [운영 자료 정리 절차](temporary-hospitals.md#대상-축소와-보존)다.
+정리한 병원의 생성 기록은 삭제하지 않고 `status:REMOVED`, `removedAt`, `removalReason`, `retainedRegionalQuota:20`과 점검 해시·삭제 건수를 기록한다. 계정·등록·의료진·빈 생성 일정의 삭제와 이 기록 갱신은 하나의 트랜잭션이다. 공유 사업자 잠금 기록도 유지한다. 이는 앱의 일반 회원 탈퇴·의료진 삭제와 별도인 [기존 운영 자료 정리 기록](temporary-hospitals.md#생성-기록과-보존-대상)이다. 종전 전국 목록을 전제로 한 생성·정리 도구는 통합 저장 구조에서 실행하지 않는다.
 
 <a id="timeSlots"></a>
 
@@ -426,7 +437,7 @@ TTL 정리는 정확히 만료 시각에 즉시 끝난다고 가정하지 않는
 
 **보관:** 완료·취소했다고 예약 문서를 삭제하지 않는다. 개인·병원 탈퇴 때도 `RESERVED` 예약만 취소하고 완료 상태와 예약 이력은 남긴다. 의료진 삭제 역시 완료 이력을 보존한다. 따라서 과거 `userId`·`completedBy`가 가리키는 회원이 현재 `users`에는 없을 수 있다.
 
-**AI 상담의 본인 이력 조회(로컬 변경):** 인증된 개인 회원의 `userId`, `status=COMPLETED`, 최근 6개월부터 현재까지의 `startAt`으로 최신 20건을 읽고 같은 진료과에서 병원별 최근 방문을 최대 3곳 사용한다. 조회 필드는 `_id`, `hospitalId`, `hospitalName`, `departmentCode`, `departmentName`, `startAt`, `completedAt`뿐이다. 예약에 진단·증상·처방·진료 내용은 없으며 같은 증상인지 추정하지 않는다. 별도 진료·상담 이력 컬렉션을 만들거나 이 조회로 예약을 변경하지 않는다. 선택한 과거 예약은 소유권·기간·상태·진료과를 다시 확인하고 현재 병원의 등록·활성·운영 진료과를 별도로 대조한다.
+**AI 상담의 본인 이력 조회:** 인증된 개인 회원의 `userId`, `status=COMPLETED`, 최근 6개월부터 현재까지의 `startAt`으로 최신 20건을 읽는다. 도구의 진료과 조건이 있으면 이 결과에서 해당 진료과만 반환하며 화면의 이전 방문 카드는 최대 3개다. 조회 필드는 `_id`, `hospitalId`, `hospitalName`, `departmentCode`, `departmentName`, `startAt`, `completedAt`뿐이다. 예약에 진단·증상·처방·진료 내용은 없으며 같은 증상인지 추정하지 않는다. 별도 진료·상담 이력 컬렉션을 만들거나 이 조회로 예약을 변경하지 않는다. 선택한 과거 예약은 소유권·기간·상태·진료과를 다시 확인하고 현재 병원의 등록·활성·운영 진료과를 별도로 대조한다.
 
 **병원 권한:** 개인은 자기 예약을 조회·변경·취소하고, 병원은 자기 `hospitalId`로 들어온 예약만 조회·변경·취소·완료한다. 병원 화면에는 예약자의 이름·전화번호만 추가하고 이메일·비밀번호 해시·회원번호는 반환하지 않는다. 병원이 다른 병원 일정으로 예약을 옮길 수 없으며, 변경·취소 시 자리 수·요청 결과·이력을 함께 처리한다. 병원 계정은 개인용 진료 예약을 생성하지 못한다.
 
@@ -612,7 +623,7 @@ AI 상담에서는 가입 완료 개인 계정(`USER`, `ADMIN`)만 접근하고 
 
 리뷰의 공개 ID에는 고유 인덱스 `review_public_id_v1`이 있다. 좋아요순 조회용 `hospital_reviews_popular_v1`(병원 후기)과 `hospital_doctor_reviews_popular_v1`(해당 병원의 모든 의료진 후기)은 병원 ID, 대상별 좋아요 수 역순, 작성 시각 역순, 내부 ID 역순으로 구성한다. 개별 의료진용 `doctor_reviews_popular_v1`은 병원 ID 다음에 의료진 ID를 포함한다. 이 세 인덱스는 해당 대상의 별점이 있는 문서만 포함한다.
 
-내가 작성한 리뷰는 `member_completed_review_visits_v1` 인덱스로 현재 회원의 완료 예약을 찾고, 예약 ID로 기존 통합 리뷰 및 대상별 리뷰의 내부 키를 대조해 조회한다. 병원 ID도 일치해야 한다. 통합 리뷰는 병원·의료진 평가 두 항목으로 표시한다. 앱 시작 시 인덱스를 준비하고, 과거 예약이나 리뷰를 일괄 변경하지 않는다.
+내가 작성한 리뷰는 `member_completed_review_visits_v1` 인덱스로 현재 회원의 완료 예약을 찾고, 예약 ID로 기존 통합 리뷰 및 대상별 리뷰의 내부 키를 대조해 조회한다. 병원 ID도 일치해야 한다. 통합 리뷰는 병원·의료진 평가 두 항목으로 표시한다. 화면은 리뷰 작성일(한국시간)과 병원별로 묶고 병원 리뷰 위·의료진 리뷰 아래 순서로 표시하며 본인 이름은 생략한다. 앱 시작 시 인덱스를 준비하고, 과거 예약이나 리뷰를 일괄 변경하지 않는다.
 
 <a id="reviewLikes"></a>
 
@@ -803,6 +814,7 @@ AI 상담에서는 가입 완료 개인 계정(`USER`, `ADMIN`)만 접근하고 
 5. **탈퇴·관리자 회원 삭제:** 개인 탈퇴는 `WITHDRAWAL` 문자 인증을 요구하고 LOCAL은 현재 비밀번호도 확인한다. `users`를 삭제하고 활성 예약을 취소한다. 회원의 `requests`, `social_login_tickets`, `social_withdrawal_proofs`, `contactVerificationProofs`도 삭제한다. 증명 소모·삭제·예약 처리를 한 트랜잭션으로 묶는다. 관리자 삭제는 `USER`와 `HOSPITAL`을 대상으로 하며 `ADMIN`은 보호한다. 병원 삭제는 위의 등록·의료진·일정 정리와 병원 예약 취소도 함께 처리한다. 예약 문서와 예약 변경 이력은 보관하므로 과거 예약의 `userId`·이벤트의 `actorId`에 대응하는 현재 회원이 없을 수 있다.
 6. **병원 가입:** 사업자번호 조회 → 공단 사업장과 심평원 기본 API 후보 대조 → 가입 가능한 병원이 두 곳 이상일 때만 병원 선택 → 15분 확인값 발급 → 사업자번호·비밀번호로 가입. 가입 가능한 병원이 한 곳이면 선택 없이 바로 확인한다. 가입 완료 후보를 제외하기 전 검증된 병원이 두 곳 이상일 때만 같은 사업자번호의 병원별 계정을 허용하며 같은 병원은 항상 계정 하나로 제한한다. 병원명·주소·우편번호·전화번호는 서버에서 확정하고 이메일·소셜 가입은 사용하지 않는다.
 7. **병원 로그인·관리:** 사업자번호의 가입 병원 목록 조회 → 한 곳이면 자동 선택, 여러 곳이면 병원 선택 → 선택한 병원 계정의 비밀번호와 활성 등록 확인 순서다. 기존 로그인 요청에서 병원 ID를 생략하면 활성 계정이 한 개일 때만 허용한다. 모든 관리 요청에서 로그인 계정과 등록 병원의 연결을 다시 확인한다. 병원 본인 탈퇴는 현재 비밀번호로 확인하고 계정·등록 제거와 예약 정리를 함께 처리한다. 개인용 가입·문자 인증 규칙은 기존 `USER` 기준으로 유지한다.
+8. **아이디 찾기:** `LOGIN_ID_RECOVERY` 문자 인증 → 증명을 한 번 소모하고 이름·전화번호 대조 → 일반 가입의 아이디 또는 카카오·구글 가입 방법 반환. 이름 불일치에도 증명은 다시 사용할 수 없으며 로그인 토큰을 발급하지 않는다.
 
 TTL은 만료 문서를 MongoDB가 백그라운드에서 정리하는 기능이다. 정확히 만료 시각에 물리적으로 삭제된다는 뜻은 아니다. 인증 코드는 `expiresAt`도 직접 비교하므로, 정리가 조금 늦어져도 만료된 인증을 사용할 수 없다. `users` 자체에는 TTL이 없다.
 
@@ -826,7 +838,7 @@ TTL은 만료 문서를 MongoDB가 백그라운드에서 정리하는 기능이�
 
 - 병원 기본정보는 가입 시 조회 결과에서 선택한 한 건을 저장한다. 가입 전에 받은 외부 후보는 15분 확인 자료에만 남긴다.
 - 상세 3종은 필요할 때 조회하고 완전한 결과를 1시간 재사용한다.
-- 웹 추천 근거 캐시는 24시간이며 개인 상담 내용 저장소가 아니다.
+- 기존 웹 추천 근거 캐시는 24시간이며 현재 DB 기반 상담은 이 경로를 호출하지 않는다.
 - 증상 원문과 상담 대화 이력은 기본 저장하지 않는다. 위치를 입력해 계산에 사용하더라도 정밀 위치를 DB에 보관하지 않는다.
 - 회원 비밀번호 원문과 구글·카카오의 액세스/리프레시 토큰을 회원 문서에 저장하지 않는다.
 - 병원 가입용 공단·심평원 기본 API 키는 서버 환경변수 `COMWEL_API_KEY`·`HIRA_HOSPITAL_KEY`로 보관하며 DB 병원 문서나 브라우저에 넣지 않는다.
@@ -875,9 +887,10 @@ TTL은 만료 문서를 MongoDB가 백그라운드에서 정리하는 기능이�
 | 등록 병원 기본정보 갱신·실패 재시도 | [refresh-registered-hospitals.mjs](../scripts/refresh-registered-hospitals.mjs), [registered-hospital-schedule.mjs](../scripts/registered-hospital-schedule.mjs), [fetch-registered-hospital-basics.py](../scripts/fetch-registered-hospital-basics.py) |
 | 병원 기본·상세 인덱스 | [HospitalCatalogIndexes.java](../backend/src/main/java/kr/dmu/hospital/integration/HospitalCatalogIndexes.java), [HospitalIndexes.java](../backend/src/main/java/kr/dmu/hospital/integration/HospitalIndexes.java) |
 | 웹 추천 근거와 상담 사용량 | [HospitalExpertiseSearchService.java](../backend/src/main/java/kr/dmu/hospital/integration/HospitalExpertiseSearchService.java), [ChatUsageLimiter.java](../backend/src/main/java/kr/dmu/hospital/integration/ChatUsageLimiter.java) |
+| 현재 AI 상담의 허용 조회 도구·본인 진료 이력 | [ChatTools.java](../backend/src/main/java/kr/dmu/hospital/integration/ChatTools.java), [ChatVisitHistoryService.java](../backend/src/main/java/kr/dmu/hospital/integration/ChatVisitHistoryService.java) |
 | 병원 의료진·일정 관리, 개인·병원 예약 권한·이력 | [BookingService.java](../backend/src/main/java/kr/dmu/hospital/booking/BookingService.java), [HospitalManagementController.java](../backend/src/main/java/kr/dmu/hospital/booking/HospitalManagementController.java), [BookingIndexes.java](../backend/src/main/java/kr/dmu/hospital/booking/BookingIndexes.java) |
 | 가입 병원 기본 API 후보 조회 | [HospitalSignupCandidates.java](../backend/src/main/java/kr/dmu/hospital/auth/HospitalSignupCandidates.java), [HiraClient.java](../backend/src/main/java/kr/dmu/hospital/integration/HiraClient.java) |
 | 진료과 코드표 | [Departments.java](../backend/src/main/java/kr/dmu/hospital/integration/Departments.java) |
 | 방문 리뷰 입력, 대상별 평균과 개수 | [VisitReviewInput.java](../backend/src/main/java/kr/dmu/hospital/booking/VisitReviewInput.java), [ReviewRatings.java](../backend/src/main/java/kr/dmu/hospital/booking/ReviewRatings.java) |
 
-2026-11-30 등록 병원 기본정보 정기 갱신과 요청 기록을 포함해 갱신했다. API 응답과 서비스 구성은 [API 계약](api-contract.md)과 [아키텍처](architecture.md)에서 확인할 수 있다.
+API 응답과 서비스 구성은 [API 계약](api-contract.md)과 [아키텍처](architecture.md)에서 확인할 수 있다. 운영 DB의 반영 상태와 검증 결과는 해당 배포 PR에 기록한다.

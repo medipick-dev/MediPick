@@ -1,9 +1,9 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="2880" height="3560" viewBox="0 0 2880 3560">
-<title>MediPick MongoDB ERD</title>
+<title>MediPick MongoDB ERD — 2026-11-22 병원 회원 추가 전 구조</title>
 <rect width="100%" height="100%" fill="#25272b"/>
 <text x="70" y="77.25999999999999" font-family="Malgun Gothic, Apple SD Gothic Neo, sans-serif" font-size="43" font-weight="700" fill="#f2f3f5">MediPick</text>
 <text x="296" y="72.76" font-family="Malgun Gothic, Apple SD Gothic Neo, sans-serif" font-size="18" font-weight="400" fill="#afb5c0">DATABASE RELATIONSHIP DIAGRAM</text>
-<text x="72" y="122.22" font-family="Malgun Gothic, Apple SD Gothic Neo, sans-serif" font-size="21" font-weight="400" fill="#afb5c0">전체 16개 컬렉션  ·  주요 필드·실제 유일 인덱스·논리 참조  ·  2026.11.22</text>
+<text x="72" y="122.22" font-family="Malgun Gothic, Apple SD Gothic Neo, sans-serif" font-size="21" font-weight="400" fill="#afb5c0">과거 구조 참고 · 2026.11.22의 16개 컬렉션 · 병원 가입·리뷰·연락처 인증 추가 전 · 현재 명세: docs/database.md</text>
 <polyline points="70,152 2810,152" fill="none" stroke="#454952" stroke-width="1" stroke-linejoin="round"/>
 <polyline points="640,340.0 676,340.0 676,374.0 774,374.0 810,374.0" fill="none" stroke="#e5a9bc" stroke-width="2" stroke-linejoin="round" stroke-dasharray="6 5"/>
 <polyline points="650.0,347.0 650.0,333.0" fill="none" stroke="#e5a9bc" stroke-width="2" stroke-linejoin="round"/>
@@ -721,7 +721,7 @@
 <text x="1614" y="1386.76" font-family="Malgun Gothic, Apple SD Gothic Neo, sans-serif" font-size="18" font-weight="400" fill="#f2f3f5">createdAt</text>
 <text x="1944" y="1386.12" font-family="Malgun Gothic, Apple SD Gothic Neo, sans-serif" font-size="16" font-weight="400" fill="#afb5c0">date</text>
 <text x="1533" y="1420.3" font-family="Malgun Gothic, Apple SD Gothic Neo, sans-serif" font-size="15" font-weight="400" fill="#afb5c0">UK: (hospitalId, departmentCode, sampleCode)</text>
-<text x="1533" y="1443.3" font-family="Malgun Gothic, Apple SD Gothic Neo, sans-serif" font-size="15" font-weight="400" fill="#afb5c0">현재 의료진은 예약 시연용 가상 데이터</text>
+<text x="1533" y="1443.3" font-family="Malgun Gothic, Apple SD Gothic Neo, sans-serif" font-size="15" font-weight="400" fill="#afb5c0">당시 의료진은 예약 시연용 가상 데이터</text>
 <rect x="2235" y="1006" width="540" height="368" fill="#1c1e22" stroke="none" stroke-width="1"/>
 <rect x="2230" y="1000" width="540" height="368" fill="#303238" stroke="#191b20" stroke-width="2"/>
 <rect x="2230" y="1000" width="540" height="64" fill="#181a1e" stroke="none" stroke-width="1"/>
@@ -1186,7 +1186,7 @@
 <text x="1533" y="3302.3" font-family="Malgun Gothic, Apple SD Gothic Neo, sans-serif" font-size="15" font-weight="400" fill="#afb5c0">수집 실행·현재 상태·잠금 문서 공용</text>
 <text x="1533" y="3325.3" font-family="Malgun Gothic, Apple SD Gothic Neo, sans-serif" font-size="15" font-weight="400" fill="#afb5c0">runId: 제어 문서에서 수집 실행 _id 참조</text>
 <text x="1533" y="3348.3" font-family="Malgun Gothic, Apple SD Gothic Neo, sans-serif" font-size="15" font-weight="400" fill="#afb5c0">만료 잠금은 코드에서 관리 · TTL 인덱스 없음</text>
-<text x="850" y="1663.86" font-family="Malgun Gothic, Apple SD Gothic Neo, sans-serif" font-size="23" font-weight="700" fill="#f2f3f5">현재 데이터 구조의 주의점</text>
+<text x="850" y="1663.86" font-family="Malgun Gothic, Apple SD Gothic Neo, sans-serif" font-size="23" font-weight="700" fill="#f2f3f5">당시 데이터 구조의 주의점</text>
 <text x="850" y="1708.58" font-family="Malgun Gothic, Apple SD Gothic Neo, sans-serif" font-size="19" font-weight="400" fill="#afb5c0">병원 상세는 실제 병원과 _id를 공유해요. SAMPLE 병원은 hospitalDetails에만 있어요.</text>
 <text x="850" y="1743.58" font-family="Malgun Gothic, Apple SD Gothic Neo, sans-serif" font-size="19" font-weight="400" fill="#afb5c0">따라서 doctors·reservations의 hospitalId는 샘플 병원 ID일 수도 있어요.</text>
 <text x="850" y="1778.58" font-family="Malgun Gothic, Apple SD Gothic Neo, sans-serif" font-size="19" font-weight="400" fill="#afb5c0">회원 탈퇴 후에도 예약·변경 이력은 남아 userId·actorId의 회원이 없을 수 있어요.</text>
@@ -1212,5 +1212,5 @@
 <text x="2230" y="3163.12" font-family="Malgun Gothic, Apple SD Gothic Neo, sans-serif" font-size="16" font-weight="400" fill="#afb5c0">REF*는 조건에 따라 대상이 달라지거나 생략되는 참조예요.</text>
 <polyline points="100,3400 2780,3400" fill="none" stroke="#454952" stroke-width="1" stroke-linejoin="round"/>
 <text x="100" y="3447.76" font-family="Malgun Gothic, Apple SD Gothic Neo, sans-serif" font-size="18" font-weight="700" fill="#f2f3f5">MediPick  /  MongoDB  /  전체 관계도</text>
-<text x="100" y="3490.94" font-family="Malgun Gothic, Apple SD Gothic Neo, sans-serif" font-size="17" font-weight="400" fill="#afb5c0">출처: 현재 애플리케이션 코드 + Atlas 컬렉션·인덱스 메타데이터. 문서의 개인 정보 값은 포함하지 않았습니다.</text>
+<text x="100" y="3490.94" font-family="Malgun Gothic, Apple SD Gothic Neo, sans-serif" font-size="17" font-weight="400" fill="#afb5c0">출처: 2026.11.22 애플리케이션·DB 설계 기록. 현재 컬렉션·인덱스와 다르므로 현행 구현에는 docs/database.md를 참고하세요.</text>
 </svg>
