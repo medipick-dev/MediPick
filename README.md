@@ -86,14 +86,14 @@ flowchart LR
 
 아래 API는 위의 공통 처리 구조를 사용합니다. `/search` 같은 화면 주소와 `/api/hospitals` 같은 데이터 요청 주소는 구분합니다.
 
-| 화면 동작 | API와 구현 코드 |
+| 화&#8288;면&nbsp;동&#8288;작 | API와 구현 코드 |
 | --- | --- |
-| 병원 검색 | `GET /api/hospitals`<br>[HospitalController.search](backend/src/main/java/kr/dmu/hospital/integration/HospitalController.java) → [HospitalService.search](backend/src/main/java/kr/dmu/hospital/integration/HospitalService.java) |
-| 개인 로그인 | `POST /api/auth/login`<br>[AuthController.login](backend/src/main/java/kr/dmu/hospital/auth/AuthController.java) → [AuthService.login](backend/src/main/java/kr/dmu/hospital/auth/AuthService.java) |
-| 병원 로그인 | `POST /api/auth/hospital/login/hospitals` → `POST /api/auth/hospital/login`<br>[HospitalAccountController](backend/src/main/java/kr/dmu/hospital/auth/HospitalAccountController.java) → [HospitalAccountService](backend/src/main/java/kr/dmu/hospital/auth/HospitalAccountService.java) |
-| 예약 확정 | `POST /api/reservations`<br>[BookingController.create](backend/src/main/java/kr/dmu/hospital/booking/BookingController.java) → [BookingService.create](backend/src/main/java/kr/dmu/hospital/booking/BookingService.java) |
-| 진료 완료 | `POST /api/hospital/manage/reservations/{id}/complete`<br>[HospitalManagementController.completeReservation](backend/src/main/java/kr/dmu/hospital/booking/HospitalManagementController.java) → [BookingService.completeManagedReservation](backend/src/main/java/kr/dmu/hospital/booking/BookingService.java) |
-| 리뷰 작성 | `POST /api/reservations/{id}/review`<br>[BookingController.submitReview](backend/src/main/java/kr/dmu/hospital/booking/BookingController.java) → [BookingService.submitReview](backend/src/main/java/kr/dmu/hospital/booking/BookingService.java) |
+| 병&#8288;원&nbsp;검&#8288;색 | `GET /api/hospitals`<br>[HospitalController.search](backend/src/main/java/kr/dmu/hospital/integration/HospitalController.java) → [HospitalService.search](backend/src/main/java/kr/dmu/hospital/integration/HospitalService.java) |
+| 개&#8288;인&nbsp;로&#8288;그&#8288;인 | `POST /api/auth/login`<br>[AuthController.login](backend/src/main/java/kr/dmu/hospital/auth/AuthController.java) → [AuthService.login](backend/src/main/java/kr/dmu/hospital/auth/AuthService.java) |
+| 병&#8288;원&nbsp;로&#8288;그&#8288;인 | `POST /api/auth/hospital/login/hospitals` → `POST /api/auth/hospital/login`<br>[HospitalAccountController](backend/src/main/java/kr/dmu/hospital/auth/HospitalAccountController.java) → [HospitalAccountService](backend/src/main/java/kr/dmu/hospital/auth/HospitalAccountService.java) |
+| 예&#8288;약&nbsp;확&#8288;정 | `POST /api/reservations`<br>[BookingController.create](backend/src/main/java/kr/dmu/hospital/booking/BookingController.java) → [BookingService.create](backend/src/main/java/kr/dmu/hospital/booking/BookingService.java) |
+| 진&#8288;료&nbsp;완&#8288;료 | `POST /api/hospital/manage/reservations/{id}/complete`<br>[HospitalManagementController.completeReservation](backend/src/main/java/kr/dmu/hospital/booking/HospitalManagementController.java) → [BookingService.completeManagedReservation](backend/src/main/java/kr/dmu/hospital/booking/BookingService.java) |
+| 리&#8288;뷰&nbsp;작&#8288;성 | `POST /api/reservations/{id}/review`<br>[BookingController.submitReview](backend/src/main/java/kr/dmu/hospital/booking/BookingController.java) → [BookingService.submitReview](backend/src/main/java/kr/dmu/hospital/booking/BookingService.java) |
 
 예를 들어 비밀번호 불일치는 `401`, 마감된 시간의 예약이나 리뷰 작성 기한 초과는 `409`와 안내 문구를 반환합니다. 자세한 처리 지점은 [아키텍처](docs/architecture.md#요청-처리-구조), 요청·응답 필드는 [API 계약](docs/api-contract.md)에 정리했습니다.
 
