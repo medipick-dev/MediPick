@@ -14,6 +14,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import kr.dmu.hospital.auth.UserPrincipal;
+import kr.dmu.hospital.auth.HospitalName;
 import kr.dmu.hospital.booking.BookingService;
 import kr.dmu.hospital.common.ApiException;
 import org.bson.Document;
@@ -211,6 +212,7 @@ public class ChatTools {
     }
     private Map<String, Object> visit(Document row) {
         Map<String, Object> result = scalarView(row, List.of("hospitalId", "hospitalName", "departmentCode", "departmentName", "startAt", "completedAt"));
+        if (result.get("hospitalName") instanceof String name) result.put("hospitalName", HospitalName.displayName(name));
         result.put("reservationId", bounded(row.get("_id"), 200));
         return result;
     }

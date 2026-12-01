@@ -5,6 +5,7 @@ import com.mongodb.MongoException;
 import kr.dmu.hospital.common.ApiException;
 import kr.dmu.hospital.auth.CurrentUser;
 import kr.dmu.hospital.auth.HospitalAccountService;
+import kr.dmu.hospital.auth.HospitalName;
 import kr.dmu.hospital.auth.UserPrincipal;
 import kr.dmu.hospital.integration.Departments;
 import kr.dmu.hospital.integration.HospitalCatalog;
@@ -128,7 +129,7 @@ public class BookingService {
                     .append("publicId", UUID.randomUUID().toString())
                     .append("target", target.name())
                     .append("hospitalId", reservation.getString("hospitalId"))
-                    .append("hospitalName", reservation.getString("hospitalName"))
+                    .append("hospitalName", HospitalName.displayName(reservation.getString("hospitalName")))
                     .append("doctorId", reservation.getString("doctorId"))
                     .append("doctorName", reservation.getString("doctorName"))
                     .append(target.ratingField, input.rating())
@@ -766,12 +767,13 @@ public class BookingService {
         reservation.put("startAt", slot.getDate("startAt"));
         reservation.put("doctorId", doctor.getString("_id"));
         reservation.put("hospitalId", hospital.getString("_id"));
-        reservation.put("hospitalName", hospital.getString("name"));
+        String hospitalName = HospitalName.displayName(hospital.getString("name"));
+        reservation.put("hospitalName", hospitalName);
         reservation.put("departmentCode", doctor.getString("departmentCode"));
         reservation.put("departmentName", doctor.getString("departmentName"));
         reservation.put("doctorName", doctor.getString("name"));
         reservation.put("isVirtual", false);
-        reservation.put("snapshot", new Document("hospitalName", hospital.getString("name"))
+        reservation.put("snapshot", new Document("hospitalName", hospitalName)
                 .append("address", hospital.getString("address")).append("tel", hospital.getString("tel"))
                 .append("doctorName", doctor.getString("name")).append("isVirtual", false)
                 .append("source", hospital.getString("source")));
@@ -876,7 +878,7 @@ public class BookingService {
                 .append("startAt", reservation.getDate("startAt").toInstant().toString())
                 .append("slotId", reservation.getString("slotId")).append("doctorId", reservation.getString("doctorId"))
                 .append("hospitalId", reservation.getString("hospitalId"))
-                .append("hospitalName", reservation.getString("hospitalName"))
+                .append("hospitalName", HospitalName.displayName(reservation.getString("hospitalName")))
                 .append("departmentCode", reservation.getString("departmentCode"))
                 .append("departmentName", reservation.getString("departmentName"))
                 .append("doctorName", reservation.getString("doctorName"))

@@ -21,6 +21,19 @@ test('retains every API field, valid coordinates and sorted department membershi
   assert.deepEqual(doc.departments,[{code:'01',name:'내과'},{code:'05',name:'정형외과'}]);
   assert.deepEqual(doc.location,{latitude:37.21,longitude:127.01});
 });
+test('facility labels normalize without discarding official fields or changing the hospital identity',()=>{
+  const official='의료법인 자산의료재단 제천서울병원';
+  const normalized=normalizeRow(row({apiFields:{...raw,yadmNm:official}}));
+  assert.equal(normalized.name,'제천서울병원');
+  assert.equal(normalized.apiFields.yadmNm,official);
+  assert.equal(normalized._id,hospitalId(raw.ykiho));
+  const legacy={...normalized,name:official};
+  const update=updateFor(legacy,normalized,new Date()).updateOne.update;
+  assert.equal(update.$set.name,'제천서울병원');
+  assert.equal(Object.hasOwn(update.$set,'apiFields'),false);
+  assert.equal(Object.hasOwn(update.$set,'basicFetchedAt'),false);
+  assert.equal(updateFor(normalized,normalized,new Date()),null);
+});
 test('timestamps and original property order cannot create false content changes',()=>{
   const first=normalizeRow(row());
   const second=normalizeRow(row({apiFields:Object.fromEntries(Object.entries(raw).reverse()),fetchedAt:'2026-11-22T00:00:00Z'}));

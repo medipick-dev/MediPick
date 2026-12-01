@@ -391,6 +391,103 @@ class HospitalCacheMongoTest {
     }
 
     @Test
+    void provinceFilterRejectsHospitalAndRoadNamesOutsideTheAddressProvinceInEverySort() throws Exception {
+        for (int i = 0; i < 31; i++) insert(basic("seoul-" + i, "서울 병원 " + i, "서울특별시 종로구 대학로 " + i, "01"));
+        insert(basic("jecheon-seoul", "의료법인 자산의료재단 제천서울병원", "충청북도 제천시 숭문로 57-0, 서울병원", "01"));
+        insert(basic("seoul-road", "서울로 병원", "경기도 양주시 서울로 101", "01"));
+        insert(basic("seoul-prefix", "서울 접두 병원", "서울병원 건물 1층", "01"));
+        for (String external : List.of("jecheon-seoul", "seoul-road", "seoul-prefix")) {
+            for (int i = 0; i < 3; i++) insertRating(id(external), "doctor", 5, null);
+        }
+        var mvc = MockMvcBuilders.standaloneSetup(new HospitalController(service)).build();
+        for (String sort : List.of("RATING", "REVIEWS", "NAME")) {
+            mvc.perform(get("/api/hospitals").param("region", "서울").param("sort", sort))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.total").value(31))
+                    .andExpect(jsonPath("$.totalPages").value(3)).andExpect(jsonPath("$.items.length()").value(15));
+            List<Object> ids = new ArrayList<>();
+            for (int page = 1; page <= 3; page++) {
+                Map<String, Object> result = service.search("", "서울", "01", false, page, 15, sort);
+                assertEquals(31L, result.get("total"));
+                for (Object item : (List<?>) result.get("items")) {
+                    Map<?, ?> hospital = (Map<?, ?>) item;
+                    assertTrue(hospital.get("address").toString().startsWith("서울특별시 "));
+                    ids.add(hospital.get("id"));
+                }
+            }
+            assertEquals(31, new HashSet<>(ids).size());
+        }
+        // Name lookup still finds the real Jecheon hospital when the selected province is correct.
+        Map<String, Object> named = service.search("제천 서울 병원", "충북 제천", "01");
+        assertEquals(1L, named.get("total"));
+        assertEquals(id("jecheon-seoul"), ((Map<?, ?>) ((List<?>) named.get("items")).getFirst()).get("id"));
+        verifyNoInteractions(hira);
+    }
+
+    @Test
+    void allSeventeenProvinceAliasGroupsMatchOnlyACompleteLeadingAdministrativeToken() {
+        List<List<String>> groups = List.of(
+                List.of("서울", "서울시", "서울특별시"), List.of("부산", "부산시", "부산광역시"),
+                List.of("대구", "대구시", "대구광역시"), List.of("인천", "인천시", "인천광역시"),
+                List.of("광주", "광주광역시"), List.of("대전", "대전시", "대전광역시"),
+                List.of("울산", "울산시", "울산광역시"), List.of("세종", "세종시", "세종특별자치시"),
+                List.of("경기", "경기도"), List.of("강원", "강원도", "강원특별자치도"),
+                List.of("충북", "충청북도"), List.of("충남", "충청남도"),
+                List.of("전북", "전라북도", "전북특별자치도"), List.of("전남", "전라남도", "전남광주통합특별시"),
+                List.of("경북", "경상북도"), List.of("경남", "경상남도"),
+                List.of("제주", "제주도", "제주특별자치도"));
+        for (int group = 0; group < groups.size(); group++) {
+            String name = "지역검증" + String.format("%02d", group);
+            List<String> expected = new ArrayList<>();
+            for (String alias : groups.get(group)) {
+                String key = name + "-" + alias;
+                insert(basic(key, name, alias + " 검증구 검증로 1", "01"));
+                expected.add(id(key));
+                insert(basic(key + "-tail", name, "다른지역 검증구 검증로 1, " + alias + "병원", "01"));
+                insert(basic(key + "-prefix", name, alias + "병원 검증로 1", "01"));
+            }
+            for (String query : groups.get(group)) {
+                Map<String, Object> found = service.search(name, query, "01", true, 1, 100, "NAME");
+                assertEquals((long) expected.size(), found.get("total"), query);
+                assertEquals(new HashSet<>(expected), new HashSet<>(((List<?>) found.get("items")).stream()
+                        .map(item -> (String) ((Map<?, ?>) item).get("id")).toList()), query);
+            }
+        }
+        verifyNoInteractions(hira);
+    }
+
+    @Test
+    void provinceBoundaryPreservesGyeonggiGwangjuAndLocalFragmentsAndAddressWhitespace() {
+        insert(basic("gyeonggi-city", "경기 광주 병원", "경기도 광주시 중앙로 10", "01"));
+        insert(basic("gwangju-province", "광주 병원", "광주광역시 동구 제봉로 42", "01"));
+        insert(basic("jeonnam-current", "보성 병원", "전남광주통합특별시 보성군 미력면 가평길 36-17", "01"));
+        insert(basic("seoul-local", "종로 병원", "서울특별시 종로구 청운동 11", "01"));
+        insert(basic("suwon-local", "수원 병원", "경기도 수원시 영통구 12", "01"));
+        for (String region : List.of("경기 광주", "경기도 광주시", "광주시")) {
+            Map<String, Object> found = service.search("", region, "01");
+            assertEquals(1L, found.get("total"), region);
+            assertEquals(id("gyeonggi-city"), ((Map<?, ?>) ((List<?>) found.get("items")).getFirst()).get("id"));
+        }
+        for (String region : List.of("광주", "광주광역시")) {
+            Map<String, Object> found = service.search("", region, "01");
+            assertEquals(1L, found.get("total"));
+            assertEquals(id("gwangju-province"), ((Map<?, ?>) ((List<?>) found.get("items")).getFirst()).get("id"));
+        }
+        for (String region : List.of("전남", "전라남도", "전남광주통합특별시")) {
+            Map<String, Object> found = service.search("", region, "01");
+            assertEquals(1L, found.get("total"));
+            assertEquals(id("jeonnam-current"), ((Map<?, ?>) ((List<?>) found.get("items")).getFirst()).get("id"));
+        }
+        for (String region : List.of("서울 종로", " \t서울   종로  ", "종로구", "청운동", "수원시", "수원 영통"))
+            assertEquals(1L, service.search("", region, "01").get("total"), region);
+        for (String region : List.of("서울.*", "종로(구)")) assertEquals(0L, service.search("", region, "01").get("total"), region);
+        for (String prefix : List.of(" ", "\t", "\u00a0", "\u3000"))
+            insert(basic("whitespace-" + prefix, "공백 주소 병원", prefix + "서울특별시 종로구 대학로 5", "01"));
+        for (String region : List.of("서울", "서울시", "서울특별시"))
+            assertEquals(4L, service.search("공백 주소 병원", region, "01").get("total"), region);
+        verifyNoInteractions(hira);
+    }
+
+    @Test
     void firstDetailMaterializesOnlyThatHospitalAndRepeatedReadDoesNotRewriteIt() {
         Document originalBasic = basic("opened", "선택 병원", "서울", "01");
         insert(originalBasic);

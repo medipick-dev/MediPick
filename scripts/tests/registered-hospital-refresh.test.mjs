@@ -65,6 +65,16 @@ test('normalization never sets registration fields and missing optional facts pr
   assert.throws(() => basicUpdate({...row, '$unsafe': 'x'}, {externalId: row.ykiho}, {provinceCode: '110000'}, MONDAY.now), /fields/);
 });
 
+test('weekly refresh retains official legal name only in raw API fields', () => {
+  const row = {...raw('one'), yadmNm: '의료법인 자산의료재단 제천서울병원'};
+  const before = JSON.stringify(row);
+  const basic = basicUpdate(row, {externalId: row.ykiho}, {provinceCode: '110000'}, MONDAY.now);
+  assert.equal(basic.name, '제천서울병원');
+  assert.equal(basic.apiFields.yadmNm, row.yadmNm);
+  assert.equal(JSON.stringify(row), before);
+  assert.equal(basic.apiFields.ykiho, row.ykiho);
+});
+
 test('read-only plan creates no collections/indexes/state and contacts no API', mongo, () => fixture(async ({db, add, refresh, requests}) => {
   await add('one');
   const before = await db.collection('hospitalImportRuns').find({}).toArray();

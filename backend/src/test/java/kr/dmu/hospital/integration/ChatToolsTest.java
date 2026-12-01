@@ -94,6 +94,30 @@ class ChatToolsTest {
         verify(recommendations).previousHospital("h2", "01", null, null); verifyNoMoreInteractions(recommendations);
     }
 
+    @Test void visitToolsDisplayTheFacilityNameWithoutChangingStoredHistoryOrLinkedIds() {
+        Document stored = visit("r1", "h1", "01").append("hospitalName", "의료법인 자산의료재단 제천서울병원");
+        Document original = new Document(stored);
+        when(history.recent("own-member")).thenReturn(List.of(stored));
+        when(history.selected("own-member", "r1", "01")).thenReturn(stored);
+        when(recommendations.previousHospital("h1", "01", null, null)).thenReturn(hospital());
+        ChatTools.Result recent = tools.execute("get_recent_visits", mapper.createObjectNode().put("departmentCode", "01"), member);
+        ChatTools.Result previous = tools.execute("get_previous_hospital",
+                mapper.createObjectNode().put("reservationId", "r1").put("departmentCode", "01"), member);
+        for (Map<?, ?> visit : List.of((Map<?, ?>) list(recent.facts(), "visits").getFirst(),
+                (Map<?, ?>) list(recent.ui(), "previousVisits").getFirst(), (Map<?, ?>) previous.facts().get("visit"),
+                (Map<?, ?>) list(previous.ui(), "previousVisits").getFirst())) {
+            assertEquals("제천서울병원", visit.get("hospitalName"));
+            assertEquals("h1", visit.get("hospitalId"));
+            assertEquals("r1", visit.get("reservationId"));
+            assertEquals("01", visit.get("departmentCode"));
+            assertEquals("2026-11-01T01:00:00Z", visit.get("startAt"));
+        }
+        assertEquals(original, stored);
+        verify(history).recent("own-member");
+        verify(history).selected("own-member", "r1", "01");
+        verifyNoInteractions(booking);
+    }
+
     @Test void previousHospitalMustComeFromTheMembersRecentCompletedVisitInThatDepartment() {
         ObjectNode args = mapper.createObjectNode().put("reservationId", "other-reservation").put("departmentCode", "01");
         assertStatus(404, () -> tools.execute("get_previous_hospital", args, member));

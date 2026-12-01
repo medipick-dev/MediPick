@@ -281,6 +281,24 @@ class BookingMongoIntegrationTest {
     }
 
     @Test
+    void reservationSnapshotAndExistingHistoryUseFacilityNamesWithoutChangingIdentity() {
+        String official = "의료법인 자산의료재단 제천서울병원";
+        mongo.updateFirst(Query.query(Criteria.where("_id").is("test-hospital")),
+                new Update().set("name", official).set("apiFields.yadmNm", official), "hospitals");
+        Document created = booking.create("user-a", "facility-display", slot(0, 0));
+        assertEquals("제천서울병원", created.getString("hospitalName"));
+        assertEquals("test-hospital", created.getString("hospitalId"));
+        Document saved = mongo.findById(created.getString("id"), Document.class, "reservations");
+        assertEquals("제천서울병원", saved.get("snapshot", Document.class).getString("hospitalName"));
+        assertEquals(official, mongo.findById("test-hospital", Document.class, "hospitals")
+                .get("apiFields", Document.class).getString("yadmNm"));
+        mongo.updateFirst(Query.query(Criteria.where("_id").is(saved.getString("_id"))),
+                new Update().set("hospitalName", official), "reservations");
+        assertEquals("제천서울병원", booking.reservations("user-a").getFirst().getString("hospitalName"));
+        assertEquals(official, mongo.findById(saved.getString("_id"), Document.class, "reservations").getString("hospitalName"));
+    }
+
+    @Test
     void retirementBlocksNewBookingButPreservesExistingHistoryAndCancellation() {
         String first = slot(0, 0);
         String next = slot(0, 1);

@@ -1,6 +1,7 @@
 package kr.dmu.hospital.booking;
 
 import kr.dmu.hospital.integration.HospitalStorage;
+import kr.dmu.hospital.auth.HospitalName;
 import kr.dmu.hospital.common.ApiException;
 import org.bson.Document;
 import org.springframework.data.mongodb.core.MongoTemplate;
@@ -200,6 +201,7 @@ final class VisitReviews {
                 if (name == null && sample != null) name = sample.getString("name");
                 row.put("hospitalName", name == null ? "병원 정보 없음" : name);
             }
+            row.put("hospitalName", HospitalName.displayName(row.getString("hospitalName")));
         }
     }
 

@@ -4,6 +4,7 @@ import crypto from 'node:crypto';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { requireLegacyHospitalStorage } from './hospital-storage-guard.mjs';
+import { hospitalFacilityName } from './hospital-name.mjs';
 
 export const DEPARTMENTS = Object.freeze({'01':'내과','02':'신경과','03':'정신건강의학과','04':'외과',
   '05':'정형외과','06':'신경외과','10':'산부인과','11':'소아청소년과','12':'안과','13':'이비인후과',
@@ -61,7 +62,7 @@ export function normalizeRow(row) {
   const latitude=coordinate(raw.YPos,90),longitude=coordinate(raw.XPos,180);
   const location=latitude!==null&&longitude!==null?{latitude,longitude}:null;
   const basicSourceHash=sha(canonical(raw));
-  return {_id:hospitalId(raw.ykiho),provider:'HIRA',externalId:raw.ykiho,name:raw.yadmNm,
+  return {_id:hospitalId(raw.ykiho),provider:'HIRA',externalId:raw.ykiho,name:hospitalFacilityName(raw.yadmNm),
     address:raw.addr||'',tel:raw.telno||'',source:'LIVE',sourceUrl:SOURCE,active:true,
     location,...(location||{}),apiFields:raw,departmentCodes,
     departments:departmentCodes.map(code=>({code,name:DEPARTMENTS[code]})),
@@ -69,12 +70,13 @@ export function normalizeRow(row) {
     basicFetchedAt:fetchedAt,fetchedAt};
 }
 export function updateFor(previous,document,now) {
-  if(previous?.catalogHash===document.catalogHash&&previous.active!==false)return null;
+  if(previous?.catalogHash===document.catalogHash&&previous.active!==false&&previous.name===document.name)return null;
   const {_id,...values}=document;
   const update={$set:{...values,lastChangedAt:now},$setOnInsert:{firstImportedAt:now},$unset:{retiredAt:''}};
   if(previous?.basicSourceHash===document.basicSourceHash) {
     // A classification-only change does not rewrite unchanged basic fields or their observed time.
-    for(const key of ['provider','externalId','name','address','tel','source','sourceUrl','location','latitude','longitude','apiFields','basicSourceHash','basicFetchedAt','fetchedAt'])delete update.$set[key];
+    for(const key of ['provider','externalId','address','tel','source','sourceUrl','location','latitude','longitude','apiFields','basicSourceHash','basicFetchedAt','fetchedAt'])delete update.$set[key];
+    if(previous.name===document.name)delete update.$set.name;
   }
   if(!document.location&&previous?.basicSourceHash!==document.basicSourceHash)Object.assign(update.$unset,{latitude:'',longitude:''});
   return {updateOne:{filter:{_id},update,upsert:true}};
@@ -267,7 +269,7 @@ export async function applySnapshot(db,snapshot,{apply=false,now=new Date(),prog
     }
     for(const region of regions)checkRegion(regionalGeneration(manifest,region),region);
     const current=new Map();
-    for await(const row of catalog.find({},{projection:{_id:1,provider:1,active:1,basicSourceHash:1,catalogHash:1,'apiFields.sidoCd':1}})) {
+    for await(const row of catalog.find({},{projection:{_id:1,provider:1,name:1,active:1,basicSourceHash:1,catalogHash:1,'apiFields.sidoCd':1}})) {
       if(row.provider!=='HIRA'||typeof row.basicSourceHash!=='string'||typeof row.catalogHash!=='string')throw new SyncError('hospital_collection_migration_required');
       current.set(row._id,row);
     }
@@ -304,7 +306,7 @@ export async function applySnapshot(db,snapshot,{apply=false,now=new Date(),prog
       const previous=current.get(doc._id);
       if(!previous)totals.inserted++;
       else if(previous.active===false)totals.reactivated++;
-      else if(previous.catalogHash!==doc.catalogHash)totals.updated++;
+      else if(previous.catalogHash!==doc.catalogHash||previous.name!==doc.name)totals.updated++;
       else totals.unchanged++;
       approximateDocumentBytes+=BSON.calculateObjectSize({...doc,lastChangedAt:now,firstImportedAt:now});
     }

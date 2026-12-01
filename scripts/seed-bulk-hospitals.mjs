@@ -4,6 +4,8 @@ import { createHash } from 'node:crypto';
 import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { MongoClient } from 'mongodb';
+import { hospitalFacilityName } from './hospital-name.mjs';
+export { hospitalFacilityName } from './hospital-name.mjs';
 
 export const RECEIPTS = 'hospitalSeedReceipts';
 const BCRYPT = /^\$2[aby]\$1[0-6]\$[./A-Za-z0-9]{53}$/;
@@ -26,8 +28,6 @@ const MALE_GIVEN_NAMES = ('민준 서준 도윤 예준 태준 하준 지호 지�
   + '정우 승우 승현 지훈 수호 지환 준혁 은우 도현 태윤 유찬 성민 지한 태오 성준 재현').split(' ');
 const FEMALE_GIVEN_NAMES = ('서연 서윤 서현 민서 하은 하윤 윤서 채원 수아 지아 지윤 은서 다은 예은 수빈 소율 '
   + '예린 예원 소은 나은 하린 유나 아린 소민 다인 세아 예나 가은 서아 지은 소영 혜진').split(' ');
-const FORMS = '학교법인|의료법인|재단법인|사회복지법인|사단법인';
-const TYPES = new Set(['병원', '의원', '치과', '치과병원', '치과의원', '한의원', '한방병원', '종합병원', '상급종합병원', '요양병원', '정신병원', '보건소', '보건지소', '보건진료소']);
 
 function fail(code) { throw new Error(code); }
 function object(value) { return value !== null && typeof value === 'object' && !Array.isArray(value); }
@@ -69,26 +69,6 @@ export function syntheticDoctorName(seedBatchId, hospitalId, departmentCode, ord
   const index = NAME_DEPARTMENTS.indexOf(departmentCode) * 2 + Math.floor((ordinal - 1) / 2);
   const selected = (offset + step * index) % poolSize;
   return FAMILY_NAMES[Math.floor(selected / givenNames.length)] + givenNames[selected % givenNames.length];
-}
-
-/** Display-only port of HospitalName.parse: never replaces a facility with its legal operator. */
-export function hospitalFacilityName(value) {
-  const name = value.trim(), markers = name.replaceAll('（', '(').replaceAll('）', ')');
-  const prefix = new RegExp(`^(?:\\((${FORMS})([^()]*)\\)|\\(([학의재복사])\\)|(${FORMS})(?:\\s*\\))?)\\s*`, 'u').exec(markers);
-  if (!prefix) {
-    const suffix = new RegExp(`\\((${FORMS})([^()]*)\\)$`, 'u').exec(markers);
-    return suffix && suffix.index > 0 ? name.slice(0, suffix.index).trim() : name;
-  }
-  const remainder = name.slice(prefix[0].length).trim();
-  if (!remainder) return name;
-  if (prefix[2]?.trim()) return remainder;
-  const form = prefix[1] || prefix[4] || ({ 학: '학교법인', 의: '의료법인', 재: '재단법인', 복: '사회복지법인', 사: '사단법인' })[prefix[3]];
-  const boundary = (form === '학교법인' ? /^[\p{L}\p{N}·\s]+?(?:학원|교육재단)/u : /^[\p{L}\p{N}·\s]+?(?:재단|선교회|협회)/u).exec(remainder);
-  if (boundary) {
-    const facility = remainder.slice(boundary[0].length).trim(), key = facility.normalize('NFKC').replace(/\s/gu, '');
-    if (key && !TYPES.has(key)) return facility;
-  }
-  return remainder;
 }
 
 function provenance(value) {

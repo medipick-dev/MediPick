@@ -139,7 +139,8 @@ public class HospitalAccountService {
                         .append("businessNumber", number).append("hospitalId", hospitalId).append("name", basic.getString("name"))
                         .append("phone", basic.getString("tel")).append("passwordHash", hash).append("role", "HOSPITAL")
                         .append("authProvider", "LOCAL").append("profileComplete", true).append("tokenVersion", 0).append("createdAt", now);
-                mongo.insert(new Document(hospital).append("businessNumber", number).append("userId", userId)
+                mongo.insert(new Document(hospital).append("name", basic.getString("name"))
+                        .append("businessNumber", number).append("userId", userId)
                         .append("status", "ACTIVE").append("storageVersion", 2)
                         .append("departments", List.of()).append("departmentCodes", List.of())
                         .append("createdAt", now), HospitalStorage.collection(mongo));
@@ -236,7 +237,7 @@ public class HospitalAccountService {
     }
 
     public static Document basicInformation(Document hospital) {
-        return catalogInformation(hospital).append("name", HospitalName.parse(hospital.getString("name")).facility());
+        return catalogInformation(hospital).append("name", HospitalName.displayName(hospital.getString("name")));
     }
 
     // Keep the original API name in the server-owned proof, including the verified operator.

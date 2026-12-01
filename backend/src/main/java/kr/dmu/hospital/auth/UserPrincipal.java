@@ -32,7 +32,8 @@ public class UserPrincipal {
         loginId = signupPending ? "" : user.getString("loginId"); role = signupPending ? "USER" : user.getString("role");
         authProvider = user.getString("authProvider") == null ? "LOCAL" : user.getString("authProvider");
         profileComplete = !signupPending && ("LOCAL".equals(authProvider) || Boolean.TRUE.equals(user.getBoolean("profileComplete")));
-        name = profileComplete && user.getString("name") != null ? user.getString("name") : "";
+        String registeredName = profileComplete && user.getString("name") != null ? user.getString("name") : "";
+        name = "HOSPITAL".equals(role) ? HospitalName.displayName(registeredName) : registeredName;
         email = profileComplete ? user.getString("email") : null;
         phone = profileComplete ? user.getString("phone") : null;
         hospitalId = "HOSPITAL".equals(role) ? user.getString("hospitalId") : null;

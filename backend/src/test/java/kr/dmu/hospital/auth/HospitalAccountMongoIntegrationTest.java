@@ -659,6 +659,24 @@ class HospitalAccountMongoIntegrationTest {
         assertEquals(List.of("test-exact-name", "test-seoul-st-mary"), candidateIds(lookup));
     }
 
+    @Test void signupStoresFacilityNameWhileKeepingOfficialApiNameAndVerifiedSourceIntact() {
+        String official = "의료법인 샘물의료재단 풍동든든한365의원";
+        Document source = apiSources.get("test-hospital");
+        source.put("name", official);
+        source.get("apiFields", Document.class).put("yadmNm", official);
+        var lookup = accounts.lookup(Map.of("businessNumber", NUMBER));
+        accounts.register(registration(lookup));
+        Document saved = mongo.findById("test-hospital", Document.class, "hospitals");
+        assertEquals("풍동든든한365의원", saved.getString("name"));
+        assertEquals(official, saved.get("apiFields", Document.class).getString("yadmNm"));
+        assertEquals(official, source.getString("name"));
+        Document owner = mongo.findById(saved.getString("userId"), Document.class, "users");
+        assertEquals("풍동든든한365의원", owner.getString("name"));
+        assertEquals("test-hospital", owner.getString("hospitalId"));
+        var candidates = (List<Document>) accounts.loginHospitals(Map.of("businessNumber", NUMBER)).get("candidates");
+        assertEquals("풍동든든한365의원", candidates.getFirst().getString("name"));
+    }
+
     @Test void hospitalPasswordChangesInvalidateOldTokensAndRevokedRegistrationInvalidatesNewToken() {
         var session = accounts.register(registration(accounts.lookup(Map.of("businessNumber", NUMBER))));
         String oldToken = (String) session.get("token");

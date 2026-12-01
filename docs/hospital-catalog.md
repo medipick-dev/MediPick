@@ -11,6 +11,20 @@
 
 공개 검색·추천·예약은 활성 가입 병원의 정보를 읽는다. `hospitals`의 `departmentCodes`와 `departments`는 병원이 등록한 활성 의료진의 운영 진료과다. `hospitalDetails`는 상세 API 결과를 재사용하고 과거 예약·리뷰에 필요한 병원 표시 정보를 보존한다. [API 계약](api-contract.md) · [DB 필드](database.md#hospitals)
 
+## 병원명 저장과 표시
+
+`hospitals.name`과 공개 응답의 `name`에는 식별 가능한 운영 법인·재단을 제외한 시설명을 사용한다. `의료법인 자산의료재단 제천서울병원`은 `제천서울병원`, `대진의료재단 분당제생병원`은 `분당제생병원`으로 정리한다. 대학교·캠퍼스·분원 등 시설을 구별하는 이름과 표기는 유지한다. 법인명만 있거나 시설 경계가 불명확하면 임의로 새로운 이름을 만들지 않는다. 일반 규칙으로 분리할 수 없는 일부 이름은 공식 기관 자료로 확인한 정확한 이름 조합에만 별도 규칙을 적용한다.
+
+Java의 [HospitalName.displayName](../backend/src/main/java/kr/dmu/hospital/auth/HospitalName.java)과 스크립트의 [hospitalFacilityName](../scripts/hospital-name.mjs)이 같은 표시 규칙을 사용한다. 신규 가입은 `hospitals.name`과 병원 계정의 `users.name`에 시설명을 저장하고, 정기 기본정보 갱신·대량 병원 생성·기존 자료 입력도 저장 전에 정규화한다. 병원 로그인 후보·세션, 공개 병원 정보와 예약·리뷰 응답에도 적용한다. 전국 기본 목록 수집을 다시 활성화하는 변경은 아니다.
+
+심평원의 공식 명칭은 `apiFields.yadmNm`에 그대로 남긴다. 가입 확인 문서의 `hospitalSource`·후보 원본과 원문 비교 자료도 바꾸지 않으며, 사업자 대조용 `parse`·`matches` 규칙과 운영 법인 충돌 검사는 그대로 유지한다. 표시가 같다고 다른 법인의 병원을 같은 기관으로 인증하지 않는다.
+
+새 예약의 병원명과 사본은 시설명으로 기록한다. 기존 예약·리뷰 원본 및 예약 사본은 다시 쓰지 않고 조회 응답의 이름만 정규화한다. 병원 ID·외부 기관 ID·계정 소속·예약·의료진·리뷰·좋아요 참조는 이름 표시와 별개로 유지한다.
+
+기존 데이터 정리는 [등록 병원명 정규화 모듈](../scripts/normalize-registered-hospital-names.mjs)의 `planRegisteredHospitalNames` → `applyRegisteredHospitalNames` → `verifyRegisteredHospitalNames`로 계획·적용·검증을 구분한다. 독립 실행 CLI는 없으며 운영 도구에서 모듈을 호출한다. 대상은 `ACTIVE`·`HIRA`·`storageVersion:2` 병원이며 제외 건수도 보고한다. 변경 필드는 `hospitals.name`과 연결된 병원 소유 계정(`role:HOSPITAL`)의 `users.name`뿐이다. 병원·계정 식별값과 이전 이름, 원본 API를 포함한 나머지 필드의 BSON 해시가 계획과 일치하는지 확인하고 단일 트랜잭션으로 반영한다. 불일치·동시 변경 시 전체 적용을 중단하며 개인 회원 이름과 진료 데이터는 바꾸지 않는다.
+
+병원 검색의 시도 조건은 주소 시작 부분의 행정구역과 공식 명칭·별칭 뒤의 공백 경계를 대조한다. 주소 중간의 도로명·건물명에 같은 글자가 있어도 다른 시도로 검색되지 않는다. 첫 시도 뒤의 구·동 조건은 부분 검색을 유지한다. `광주`는 광주광역시, `경기 광주`는 경기도 광주시 조건이며 빈 지역은 전국 검색이다.
+
 ## 등록 병원 기본정보 정기 갱신
 
 전국 병원 목록을 수집·저장하던 작업은 종료했다. 현재 [Registered hospital basic refresh](../.github/workflows/hospital-catalog-sync.yml)는 가입된 병원만 대상으로 기존 파일명에서 새 작업을 실행한다. 한국시간 매일 **01:00**에 시작하도록 예약하며, UTC cron은 전날 **16:00**이다. 실제 시작은 GitHub Actions 실행 대기 상황에 따라 늦어질 수 있다.
@@ -33,7 +47,7 @@
 
 1. `hospitals`가 통합 저장 구조인지 확인한다. 대상은 `storageVersion:2`, `provider:HIRA`, `status:ACTIVE`이며 병원 계정과 병원 ID·사업자번호의 연결이 유효해야 한다.
 2. 저장된 병원명과 시도·가능한 시군구 코드로 심평원 기본정보를 조회한다. 요청당 100건, 병원당 최대 5페이지 범위에서 반환된 `ykiho`와 기존 `externalId`가 **정확히 일치하는 병원**을 찾는다. 기관 ID를 직접 요청 파라미터로 보내거나 지역 전체·전국 목록 조회로 확대하지 않는다. 다른 후보는 DB에 저장하지 않는다.
-3. 일치한 결과의 병원명·주소·전화번호·우편번호·좌표·기본 API 원본·출처·조회 시각만 반영한다. 응답에 전화번호·우편번호·유효 좌표가 없으면 해당 기존 값을 유지한다. 결과가 불완전하거나 기관·지역이 맞지 않으면 반영하지 않는다.
+3. 일치한 결과의 병원명·주소·전화번호·우편번호·좌표·기본 API 원본·출처·조회 시각만 반영한다. `name`에는 시설명을, `apiFields.yadmNm`에는 응답의 공식 명칭 원문을 저장한다. 응답에 전화번호·우편번호·유효 좌표가 없으면 해당 기존 값을 유지한다. 결과가 불완전하거나 기관·지역이 맞지 않으면 반영하지 않는다.
 4. 저장 직전 소유 계정·가입 시점·기본정보 조회 시각을 다시 확인한다. 중간에 탈퇴·재가입하거나 다른 갱신이 먼저 반영되면 이전 응답으로 덮어쓰지 않는다. 기본정보 반영과 처리 완료 기록은 같은 트랜잭션이다.
 
 병원 ID·사업자번호·소유 계정·등록 상태·운영 진료과는 변경하지 않는다. 회원, 의료진, 진료 일정, 예약·완료 이력, 리뷰, 좋아요와 기존 예약의 병원명 사본도 그대로 둔다. `hospitalDetails`·`hospitalEvidence`를 다시 쓰지 않으며 상세 3종은 기존 캐시 정책을 따른다. 공개 병원 응답은 `HospitalCatalog.combine`이 최신 `hospitals` 기본정보·조회 시각·기본정보 출처를 합쳐 표시한다. [갱신 실행 코드](../scripts/refresh-registered-hospitals.mjs) · [한 페이지 조회·검증 코드](../scripts/fetch-registered-hospital-basics.py) · [공개 정보 병합](../backend/src/main/java/kr/dmu/hospital/integration/HospitalCatalog.java)

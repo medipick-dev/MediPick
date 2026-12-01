@@ -6,6 +6,7 @@ import path from 'node:path';
 import {fileURLToPath, pathToFileURL} from 'node:url';
 import {MongoClient} from 'mongodb';
 import {PLANS} from './registered-hospital-schedule.mjs';
+import {hospitalFacilityName} from './hospital-name.mjs';
 
 const KIND = 'REGISTERED_BASIC_REFRESH', RUN_KIND = 'REGISTERED_BASIC_REFRESH_RUN';
 const MARKER = 'hospital-registered-storage-v2', DAY = 86_400_000, KST = 9 * 3_600_000;
@@ -97,7 +98,7 @@ export function basicUpdate(raw, snapshot, query, fetchedAt) {
     fail('invalid_basic_fields');
   const observed = new Date(fetchedAt);
   if (!Number.isFinite(observed.getTime())) fail('invalid_fetch_time');
-  const values = {name: raw.yadmNm, address: raw.addr, apiFields: raw,
+  const values = {name: hospitalFacilityName(raw.yadmNm), address: raw.addr, apiFields: raw,
     basicSourceHash: digest(Object.fromEntries(keys.sort().map(key => [key, raw[key]]))),
     basicFetchedAt: observed, source: 'LIVE', sourceUrl: SOURCE};
   // Missing optional values are unknown, not evidence that an existing contact/location was deleted.

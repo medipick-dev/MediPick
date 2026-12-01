@@ -27,6 +27,7 @@ import com.mongodb.MongoException;
 import java.util.function.Supplier;
 import kr.dmu.hospital.common.ApiException;
 import kr.dmu.hospital.booking.ReviewRatings;
+import kr.dmu.hospital.auth.HospitalName;
 
 @Service
 public class HospitalService {
@@ -136,7 +137,8 @@ public class HospitalService {
             }
         }
         if (!region.isBlank()) {
-            for (String token : region.split("\\s+")) filters.add(Criteria.where("address").regex(regionPattern(token), "i"));
+            String[] tokens = region.split("\\s+");
+            for (int i = 0; i < tokens.length; i++) filters.add(Criteria.where("address").regex(regionPattern(tokens[i], i == 0), "i"));
         }
         return filters;
     }
@@ -150,19 +152,31 @@ public class HospitalService {
         return pattern.toString();
     }
 
-    private String regionPattern(String token) {
+    private String regionPattern(String token, boolean firstToken) {
+        // A province leads the address. Later tokens remain local-area fragments (for example, 경기 광주).
+        if (!firstToken) return Pattern.quote(token);
         List<String> alternatives = switch (token) {
+            case "서울", "서울시", "서울특별시" -> List.of("서울", "서울시", "서울특별시");
+            case "부산", "부산시", "부산광역시" -> List.of("부산", "부산시", "부산광역시");
+            case "대구", "대구시", "대구광역시" -> List.of("대구", "대구시", "대구광역시");
+            case "인천", "인천시", "인천광역시" -> List.of("인천", "인천시", "인천광역시");
+            case "광주", "광주광역시" -> List.of("광주", "광주광역시");
+            case "대전", "대전시", "대전광역시" -> List.of("대전", "대전시", "대전광역시");
+            case "울산", "울산시", "울산광역시" -> List.of("울산", "울산시", "울산광역시");
+            case "세종", "세종시", "세종특별자치시" -> List.of("세종", "세종시", "세종특별자치시");
+            case "경기", "경기도" -> List.of("경기", "경기도");
             case "충북", "충청북도" -> List.of("충북", "충청북도");
             case "충남", "충청남도" -> List.of("충남", "충청남도");
-            case "전북", "전라북도", "전북특별자치도" -> List.of("전북", "전라북도");
-            case "전남", "전라남도" -> List.of("전남", "전라남도");
+            case "전북", "전라북도", "전북특별자치도" -> List.of("전북", "전라북도", "전북특별자치도");
+            case "전남", "전라남도", "전남광주통합특별시" -> List.of("전남", "전라남도", "전남광주통합특별시");
             case "경북", "경상북도" -> List.of("경북", "경상북도");
             case "경남", "경상남도" -> List.of("경남", "경상남도");
-            case "강원", "강원도", "강원특별자치도" -> List.of("강원");
-            case "제주", "제주도", "제주특별자치도" -> List.of("제주");
-            default -> List.of(token);
+            case "강원", "강원도", "강원특별자치도" -> List.of("강원", "강원도", "강원특별자치도");
+            case "제주", "제주도", "제주특별자치도" -> List.of("제주", "제주도", "제주특별자치도");
+            default -> List.of();
         };
-        return String.join("|", alternatives.stream().map(Pattern::quote).toList());
+        if (alternatives.isEmpty()) return Pattern.quote(token);
+        return "^[\\s\\p{Z}]*(?:" + String.join("|", alternatives.stream().map(Pattern::quote).toList()) + ")(?=[\\s\\p{Z}]|$)";
     }
 
     public Map<String, Object> detail(String id) {
@@ -304,6 +318,7 @@ public class HospitalService {
         for (String field : List.of("name", "address", "tel", "departmentCode", "departmentName", "departments", "evidence", "fetchedAt", "location", "latitude", "longitude")) {
             if (row.containsKey(field)) result.put(field, jsonValue(row.get(field)));
         }
+        if (row.get("name") instanceof String name) result.put("name", HospitalName.displayName(name));
         result.putIfAbsent("departments", List.of());
         result.putIfAbsent("evidence", List.of());
         result.put("source", source);

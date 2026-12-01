@@ -2,17 +2,20 @@ package kr.dmu.hospital.auth;
 
 import java.text.Normalizer;
 import java.util.Set;
+import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /** Keeps the facility's spelling for display and compares its full name, including any branch. */
-record HospitalName(String legalForm, String operator, String facility) {
+public record HospitalName(String legalForm, String operator, String facility) {
     private static final String FORM = "학교법인|의료법인|재단법인|사회복지법인|사단법인";
     private static final Pattern LEADING_FORM = Pattern.compile(
             "^(?:\\((" + FORM + ")([^()]*)\\)|\\(([학의재복사])\\)|(" + FORM + ")(?:\\s*\\))?)\\s*", Pattern.UNICODE_CHARACTER_CLASS);
     private static final Pattern TRAILING_OPERATOR = Pattern.compile("\\((" + FORM + ")([^()]*)\\)$");
     private static final Pattern SCHOOL_OPERATOR = Pattern.compile("^[\\p{L}\\p{N}·\\s]+?(?:학원|교육재단)");
     private static final Pattern OTHER_OPERATOR = Pattern.compile("^[\\p{L}\\p{N}·\\s]+?(?:재단|선교회|협회)");
+    private static final Pattern DISPLAY_FOUNDATION = Pattern.compile("^[\\p{L}\\p{N}·\\s]+?(?:사회복지재단|의료재단|교육재단|복지재단|장학재단)");
+    private static final Pattern DISPLAY_FACILITY = Pattern.compile(".*(?:병원|의원|보건소|보건지소|보건진료소)(?:\\s*\\([^()]+\\)|\\s+.*)?$");
     private static final Pattern OPERATOR_SUFFIX = Pattern.compile("(?:사회복지재단|의료재단|교육재단|복지재단|장학재단|재단|학원|선교회|협회|의료원)$");
     private static final Pattern UNIVERSITY = Pattern.compile("[\\p{L}\\p{N}·]+대학교");
     private static final Pattern UNIVERSITY_FACILITY = Pattern.compile(
@@ -20,6 +23,32 @@ record HospitalName(String legalForm, String operator, String facility) {
     private static final Pattern SPACES = Pattern.compile("[\\p{javaWhitespace}\\p{Zs}]+");
     private static final Set<String> FACILITY_TYPES = Set.of("병원", "의원", "치과", "치과병원", "치과의원", "한의원",
             "한방병원", "종합병원", "상급종합병원", "요양병원", "정신병원", "보건소", "보건지소", "보건진료소");
+    // Confirmed operator/facility boundaries, not a general rule for arbitrary religious names.
+    // Sources: sgbokji.or.kr; karm.or.kr/hospital/hospital_view.php?number=218;
+    // work24.go.kr listing K170052611160010 (천성원 / 신탄진한일병원).
+    private static final Map<String, String> DISPLAY_NAMES = Map.of(
+            "성가소비녀회성가복지병원", "성가복지병원",
+            "성화대전재활병원", "대전재활병원",
+            "천성원신탄진한일병원", "신탄진한일병원");
+
+    /** Display/storage label only. Official API names remain unchanged for operator matching. */
+    public static String displayName(String value) {
+        String name = value == null ? "" : value.strip();
+        HospitalName parsed = parse(name);
+        // A legal/operator name without a separately identified facility is not a new hospital name.
+        if (!parsed.legalForm.isEmpty() && parsed.operator.isEmpty()
+                && OPERATOR_SUFFIX.matcher(key(parsed.facility)).find()) return name;
+        String confirmedName = DISPLAY_NAMES.get(key(parsed.facility));
+        if (confirmedName != null) return confirmedName;
+        // Some official names omit the legal-form marker. Strip only an explicit foundation
+        // boundary followed by a distinctive facility; keep this out of identity matching.
+        Matcher foundation = DISPLAY_FOUNDATION.matcher(parsed.facility);
+        if (foundation.find()) {
+            String facility = parsed.facility.substring(foundation.end()).strip();
+            if (distinctive(key(facility)) && DISPLAY_FACILITY.matcher(facility).matches()) return facility;
+        }
+        return parsed.facility;
+    }
 
     static HospitalName parse(String value) {
         String name = value == null ? "" : value.strip();
