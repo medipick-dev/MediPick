@@ -1,7 +1,27 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {readFile} from 'node:fs/promises';
-import {PLANS, selectPlan} from '../registered-hospital-schedule.mjs';
+import {PLANS, selectPlan, refreshWorkflowRepository, requireRefreshRun} from '../registered-hospital-schedule.mjs';
+import {REPOSITORY_ID} from '../github-repository.mjs';
+
+test('renamed registered refresh keeps original-run checks and rejects different repository identities', () => {
+  const env = {GITHUB_REPOSITORY:'medipick-dev/MediPick', GITHUB_REPOSITORY_ID:REPOSITORY_ID,
+    GITHUB_REF:'refs/heads/main', GITHUB_RUN_ID:'123', GITHUB_SHA:'a'.repeat(40), GITHUB_EVENT_NAME:'schedule', GITHUB_TOKEN:'unit-test-only'};
+  const run = {id:123, head_branch:'main', head_sha:env.GITHUB_SHA, event:'schedule',
+    head_repository:{id:Number(REPOSITORY_ID), full_name:'medipick-dev/hospital-reservation'}};
+  for (const name of ['medipick-dev/MediPick', 'medipick-dev/MediPick-renamed-again']) {
+    assert.equal(refreshWorkflowRepository({...env, GITHUB_REPOSITORY:name}), name);
+    assert.doesNotThrow(() => requireRefreshRun({...env, GITHUB_REPOSITORY:name}, run));
+  }
+  for (const override of [{GITHUB_REPOSITORY_ID:undefined}, {GITHUB_REPOSITORY_ID:'999'},
+    {GITHUB_REPOSITORY:'owner/..'}, {GITHUB_REF:'refs/heads/develop'}, {GITHUB_RUN_ID:'bad'}, {GITHUB_TOKEN:''}]) {
+    assert.throws(() => refreshWorkflowRepository({...env, ...override}));
+  }
+  for (const override of [{id:124}, {head_sha:'b'.repeat(40)}, {event:'push'}, {head_branch:'develop'},
+    {head_repository:{id:999, full_name:env.GITHUB_REPOSITORY}}, {head_repository:{full_name:env.GITHUB_REPOSITORY}}]) {
+    assert.throws(() => requireRefreshRun(env, {...run, ...override}), /metadata_mismatch/);
+  }
+});
 
 test('each UTC16 trigger selects the same original KST01 weekday and exact old regional allocation', () => {
   const expected = [['110000'], ['310000'], ['210000','360000','380000'], ['230000','220000','370000'],
@@ -53,4 +73,6 @@ test('workflow only schedules registered refresh at 01KST and never invokes reti
   assert.match(workflow, /refresh-registered-hospitals\.mjs/);
   assert.doesNotMatch(workflow, /(?:run|collect|sync)-hospital-catalog\.(?:py|mjs)/);
   assert.doesNotMatch(workflow, /^  (?:push|pull_request):/m);
+  assert.match(workflow, /github\.repository_id == '1465066975'/);
+  assert.doesNotMatch(workflow, /github\.repository ==/);
 });

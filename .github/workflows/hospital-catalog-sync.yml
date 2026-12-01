@@ -39,7 +39,7 @@ concurrency:
 jobs:
   refresh:
     name: Refresh registered hospital basics
-    if: github.repository == 'medipick-dev/hospital-reservation' && github.ref == 'refs/heads/main'
+    if: github.repository_id == '1465066975' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 120
     steps:

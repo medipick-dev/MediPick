@@ -1,5 +1,6 @@
 import {readFile, appendFile} from 'node:fs/promises';
 import {pathToFileURL} from 'node:url';
+import {trustedRepository, isTrustedRepository} from './github-repository.mjs';
 
 export const PLANS = Object.freeze({
   monday: {label: '월요일 · 서울', regions: ['110000']},
@@ -13,7 +14,6 @@ export const PLANS = Object.freeze({
 
 const DAYS = Object.keys(PLANS);
 const SCHEDULES = new Map(DAYS.map((day, index) => [`0 16 * * ${index}`, day]));
-const REPOSITORY = 'medipick-dev/hospital-reservation';
 const DAY_MS = 86_400_000;
 const KST_MS = 9 * 3_600_000;
 
@@ -46,21 +46,32 @@ export function selectPlan(eventName, event, runCreatedAt) {
   };
 }
 
+export function refreshWorkflowRepository(env) {
+  const repository = trustedRepository(env);
+  if (env.GITHUB_REF !== 'refs/heads/main'
+      || !/^\d+$/.test(env.GITHUB_RUN_ID ?? '') || !env.GITHUB_TOKEN) throw new Error('invalid_refresh_workflow_context');
+  return repository;
+}
+
+export function requireRefreshRun(env, run) {
+  refreshWorkflowRepository(env);
+  if (String(run?.id) !== env.GITHUB_RUN_ID || run.head_branch !== 'main' || run.head_sha !== env.GITHUB_SHA
+      || !isTrustedRepository(run.head_repository) || run.event !== env.GITHUB_EVENT_NAME) {
+    throw new Error('refresh_run_metadata_mismatch');
+  }
+}
+
 async function main() {
   const env = process.env;
-  if (env.GITHUB_REPOSITORY !== REPOSITORY || env.GITHUB_REF !== 'refs/heads/main'
-      || !/^\d+$/.test(env.GITHUB_RUN_ID ?? '') || !env.GITHUB_TOKEN) throw new Error('invalid_refresh_workflow_context');
-  const response = await fetch(`https://api.github.com/repos/${REPOSITORY}/actions/runs/${env.GITHUB_RUN_ID}`, {
+  const repository = refreshWorkflowRepository(env);
+  const response = await fetch(`https://api.github.com/repos/${repository}/actions/runs/${env.GITHUB_RUN_ID}`, {
     headers: {Authorization: `Bearer ${env.GITHUB_TOKEN}`, Accept: 'application/vnd.github+json',
       'X-GitHub-Api-Version': '2022-11-28', 'User-Agent': 'MediPick-registered-hospital-refresh'},
     redirect: 'error', signal: AbortSignal.timeout(30_000),
   });
   if (!response.ok) throw new Error('refresh_run_metadata_unavailable');
   const run = await response.json();
-  if (String(run.id) !== env.GITHUB_RUN_ID || run.head_branch !== 'main' || run.head_sha !== env.GITHUB_SHA
-      || run.head_repository?.full_name !== REPOSITORY || run.event !== env.GITHUB_EVENT_NAME) {
-    throw new Error('refresh_run_metadata_mismatch');
-  }
+  requireRefreshRun(env, run);
   const event = JSON.parse(await readFile(env.GITHUB_EVENT_PATH, 'utf8'));
   const plan = selectPlan(env.GITHUB_EVENT_NAME, event, run.created_at);
   await appendFile(env.GITHUB_OUTPUT, [

@@ -150,7 +150,7 @@ flowchart LR
 ## 9. 폴더와 시작 방법
 
 ```text
-hospital-reservation/
+MediPick/
 ├── .github/                                    # PR 템플릿과 GitHub 자동화 설정
 │   └── workflows/                              # 검사·배포 워크플로
 │       ├── repository-checks.yml               # 문서·파일·저장소 규칙 검사
@@ -225,8 +225,8 @@ hospital-reservation/
 Java 21·Node.js 22를 준비하고 의존성을 설치합니다.
 
 ```bash
-git clone https://github.com/medipick-dev/hospital-reservation.git
-cd hospital-reservation
+git clone https://github.com/medipick-dev/MediPick.git
+cd MediPick
 npm ci
 npm --prefix frontend ci
 ```

@@ -28,7 +28,7 @@ def archive(files):
 
 def source(run_id, **changes):
     return {'id': run_id, 'path': runner.WORKFLOW, 'head_branch': 'main', 'status': 'completed',
-            'event': 'schedule', 'head_repository': {'full_name': runner.REPOSITORY},
+            'event': 'schedule', 'head_repository': {'id': runner.REPOSITORY_ID, 'full_name': runner.REPOSITORY},
             'created_at': '2026-11-23T00:00:00Z', **changes}
 
 
@@ -43,6 +43,7 @@ def checkpoint(run_id, mode='collect', failed=True, week=WEEK):
 
 class GitHubMock:
     def __init__(self, runs, archives):
+        self.repository = runner.REPOSITORY
         self.entries = runs
         self.archives = archives
         self.artifact_reads = []
@@ -62,6 +63,42 @@ class GitHubMock:
 
 
 class RunnerTests(unittest.TestCase):
+    def test_repository_rename_keeps_identity_and_uses_current_api_name(self):
+        for name in ['medipick-dev/hospital-reservation', 'medipick-dev/MediPick', 'medipick-dev/Future-Name']:
+            env = {'GITHUB_ACTIONS': 'true', 'GITHUB_REPOSITORY': name,
+                   'GITHUB_REPOSITORY_ID': str(runner.REPOSITORY_ID),
+                   'GITHUB_REF': 'refs/heads/main', 'GITHUB_RUN_ID': '77'}
+            with self.subTest(name=name), patch.dict('os.environ', env, clear=True):
+                self.assertEqual(runner.require_workflow_context(env), name)
+                github = runner.GitHub('unit-test-token')
+                with patch.object(github, 'request', return_value={'workflow_runs': []}) as request:
+                    self.assertEqual(github.runs(WEEK), [])
+                    self.assertTrue(request.call_args.args[0].startswith(f'/repos/{name}/actions/workflows/'))
+                with patch.object(github, 'request', return_value={'artifacts': [], 'total_count': 0}) as request:
+                    self.assertEqual(github.artifacts(77), [])
+                    self.assertEqual(request.call_args.args[0], f'/repos/{name}/actions/runs/77/artifacts?per_page=100')
+                # A checkpoint created before the rename is trusted by its stable ID.
+                self.assertTrue(runner.trusted_run(source(1, head_repository={
+                    'id': runner.REPOSITORY_ID, 'full_name': 'medipick-dev/hospital-reservation'}), WEEK))
+
+    def test_cli_rejects_missing_identity_forks_and_invalid_repository_paths(self):
+        env = {'GITHUB_ACTIONS': 'true', 'GITHUB_REPOSITORY': runner.REPOSITORY,
+               'GITHUB_REPOSITORY_ID': str(runner.REPOSITORY_ID),
+               'GITHUB_REF': 'refs/heads/main', 'GITHUB_RUN_ID': '77'}
+        for changes in [{'GITHUB_REPOSITORY_ID': ''}, {'GITHUB_REPOSITORY_ID': '123'},
+                        {'GITHUB_REPOSITORY': 'someone/fork', 'GITHUB_REPOSITORY_ID': '123'},
+                        {'GITHUB_REPOSITORY': ''}, {'GITHUB_REPOSITORY': 'owner/..'},
+                        {'GITHUB_REPOSITORY': 'owner/repo?token=bad'}, {'GITHUB_REPOSITORY': 'owner/repo/extra'},
+                        {'GITHUB_REF': 'refs/heads/develop'}, {'GITHUB_ACTIONS': ''}, {'GITHUB_RUN_ID': '0'}]:
+            with self.subTest(changes=changes), self.assertRaises(runner.RunError):
+                runner.require_workflow_context({**env, **changes})
+        self.assertEqual(runner.repository_name({}), runner.REPOSITORY)
+        with self.assertRaises(runner.RunError):
+            runner.repository_name({}, required=True)
+        for identity in [{'full_name': runner.REPOSITORY}, {'id': 123, 'full_name': runner.REPOSITORY},
+                         {'id': str(runner.REPOSITORY_ID), 'full_name': runner.REPOSITORY}]:
+            self.assertFalse(runner.trusted_run(source(1, head_repository=identity), WEEK))
+
     def test_actual_kst_day_gate_prevents_late_sunday_or_weekday_replay(self):
         with tempfile.TemporaryDirectory() as temporary:
             def forbidden(*args):

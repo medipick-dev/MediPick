@@ -18,7 +18,8 @@ import zipfile
 
 
 ROOT = Path(__file__).resolve().parents[1]
-REPOSITORY = 'medipick-dev/hospital-reservation'
+REPOSITORY = 'medipick-dev/MediPick'
+REPOSITORY_ID = 1465066975
 WORKFLOW = '.github/workflows/hospital-catalog-sync.yml'
 KST = dt.timezone(dt.timedelta(hours=9))
 MAX_ARCHIVE_BYTES = 250 * 1024 * 1024
@@ -31,6 +32,27 @@ DAYS = tuple(day for day in schedule.PLANS if day != 'sunday')
 
 class RunError(Exception):
     """Only fixed, credential-free diagnostic codes belong here."""
+
+
+def repository_name(env=None, required=False):
+    env = os.environ if env is None else env
+    name = env.get('GITHUB_REPOSITORY')
+    # Imported test helpers may run outside Actions; the CLI always requires identity.
+    if name is None and not required:
+        return REPOSITORY
+    if (env.get('GITHUB_REPOSITORY_ID') != str(REPOSITORY_ID)
+            or not isinstance(name, str)
+            or not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9_.-]+', name)
+            or name.split('/')[1] in ('.', '..')):
+        raise RunError('unexpected_github_repository')
+    return name
+
+
+def require_workflow_context(env):
+    if (env.get('GITHUB_ACTIONS') != 'true' or env.get('GITHUB_REF') != 'refs/heads/main'
+            or not re.fullmatch(r'[1-9][0-9]*', env.get('GITHUB_RUN_ID', ''))):
+        raise RunError('scheduled_main_workflow_required')
+    return repository_name(env, required=True)
 
 
 def emit(event, **fields):
@@ -75,9 +97,10 @@ class GitHub:
         if not token:
             raise RunError('missing_github_token')
         self.token = token
+        self.repository = repository_name()
 
     def request(self, path, binary=False):
-        if not path.startswith(f'/repos/{REPOSITORY}/'):
+        if not path.startswith(f'/repos/{self.repository}/'):
             raise RunError('unexpected_github_repository')
         request = urllib.request.Request('https://api.github.com' + path, headers={
             'Authorization': 'Bearer ' + self.token,
@@ -106,7 +129,7 @@ class GitHub:
         result = []
         for page in range(1, 21):
             query = urllib.parse.urlencode({'branch': 'main', 'created': interval, 'per_page': 100, 'page': page})
-            runs = self.request(f'/repos/{REPOSITORY}/actions/workflows/hospital-catalog-sync.yml/runs?{query}').get('workflow_runs')
+            runs = self.request(f'/repos/{self.repository}/actions/workflows/hospital-catalog-sync.yml/runs?{query}').get('workflow_runs')
             if not isinstance(runs, list):
                 raise RunError('invalid_github_run_list')
             result.extend(runs)
@@ -115,7 +138,7 @@ class GitHub:
         raise RunError('too_many_catalog_runs')
 
     def artifacts(self, run_id):
-        result = self.request(f'/repos/{REPOSITORY}/actions/runs/{run_id}/artifacts?per_page=100')
+        result = self.request(f'/repos/{self.repository}/actions/runs/{run_id}/artifacts?per_page=100')
         artifacts = result.get('artifacts')
         if not isinstance(artifacts, list) or result.get('total_count', len(artifacts)) > 100:
             raise RunError('invalid_github_artifact_list')
@@ -126,7 +149,9 @@ def trusted_run(run, week):
     if not (isinstance(run, dict) and isinstance(run.get('id'), int) and run['id'] > 0
             and run.get('path') == WORKFLOW and run.get('head_branch') == 'main'
             and run.get('status') == 'completed' and run.get('event') in ('schedule', 'workflow_dispatch')
-            and (run.get('head_repository') or {}).get('full_name') == REPOSITORY):
+            and isinstance(run.get('head_repository'), dict)
+            and type(run['head_repository'].get('id')) is int
+            and run['head_repository']['id'] == REPOSITORY_ID):
         return False
     try:
         created = dt.datetime.fromisoformat(run['created_at'].replace('Z', '+00:00'))
@@ -177,7 +202,7 @@ def recovery_sources(github, week, destination):
             if not (artifact.get('name') == f'hospital-catalog-checkpoint-{run_id}'
                     and artifact.get('expired') is False and isinstance(artifact.get('id'), int)):
                 continue
-            payload = github.request(f"/repos/{REPOSITORY}/actions/artifacts/{artifact['id']}/zip", binary=True)
+            payload = github.request(f"/repos/{github.repository}/actions/artifacts/{artifact['id']}/zip", binary=True)
             folder = destination / f'artifact-{artifact["id"]}'
             extract_checkpoint(payload, folder, artifact.get('digest'))
             if not (folder / 'run.json').is_file():
@@ -300,10 +325,7 @@ def main():
     parser.add_argument('--directory', type=Path, required=True)
     parser.add_argument('--day', choices=(*DAYS, 'sunday'), required=True)
     args = parser.parse_args()
-    if (os.environ.get('GITHUB_ACTIONS') != 'true' or os.environ.get('GITHUB_REPOSITORY') != REPOSITORY
-            or os.environ.get('GITHUB_REF') != 'refs/heads/main'
-            or not re.fullmatch(r'[1-9][0-9]*', os.environ.get('GITHUB_RUN_ID', ''))):
-        raise RunError('scheduled_main_workflow_required')
+    require_workflow_context(os.environ)
     run(args.directory.resolve(), args.day)
 
 

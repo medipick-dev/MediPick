@@ -27,7 +27,7 @@
 - CORS 필터의 우선 처리, JWT·역할별 접근 제어, 컨트롤러 메서드 AOP 실행 시간·성공/오류 기록, 공통 API 예외 응답
 - MongoDB replica set 기반 정합성 테스트 및 프론트 테스트·빌드 CI 구성
 
-릴리스별 CI와 운영 반영 이력은 [GitHub Actions](https://github.com/medipick-dev/hospital-reservation/actions)에서 확인합니다.
+릴리스별 CI와 운영 반영 이력은 [GitHub Actions](https://github.com/medipick-dev/MediPick/actions)에서 확인합니다.
 
 ## 자동 검증
 
@@ -49,7 +49,7 @@
 
 Vercel 프로젝트 `0381kdh-8885/medipick`에서 React 프런트엔드와 Spring API를 함께 운영합니다. 병원 조회와 모의 예약에는 MongoDB Atlas의 `MediPick` 데이터베이스를 사용합니다. [메디픽 운영 사이트](https://medi-pick.vercel.app)
 
-2026-11-29 [PR #89](https://github.com/medipick-dev/hospital-reservation/pull/89)에서 병원 상세 복원·검색 복귀, 홈 기본 병원, 비밀번호 오류 안내의 운영 배포를 확인했습니다. 당시 공개 GET 검사로 새 화면 코드, API 상태 `UP`, 서울대학교병원 정확명 검색을 확인했고 로그인 POST·운영 DB 변경은 하지 않았습니다. 이후 변경의 배포 완료는 각 PR·Actions 실행 결과를 따릅니다.
+2026-11-29 [PR #89](https://github.com/medipick-dev/MediPick/pull/89)에서 병원 상세 복원·검색 복귀, 홈 기본 병원, 비밀번호 오류 안내의 운영 배포를 확인했습니다. 당시 공개 GET 검사로 새 화면 코드, API 상태 `UP`, 서울대학교병원 정확명 검색을 확인했고 로그인 POST·운영 DB 변경은 하지 않았습니다. 이후 변경의 배포 완료는 각 PR·Actions 실행 결과를 따릅니다.
 
 `main`의 `Repository checks`와 `Application checks`가 성공하면 `Vercel production`이 `develop`을 같은 커밋으로 맞추고 운영 배포합니다. Vercel 기본 Git 자동 배포는 `git.deploymentEnabled=false`로 중지합니다. 실제 배포 단계가 성공했는지 확인하며, 워크플로가 성공했어도 배포 단계가 생략된 실행은 배포 완료로 계산하지 않습니다. 동작과 재배포·토큰 교체 방법은 [배포 안내](../infra/README.md)를 따릅니다.
 

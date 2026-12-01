@@ -1,17 +1,17 @@
 import { appendFileSync, readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
+import { trustedRepository, isTrustedRepository } from './github-repository.mjs';
 
-const repository = 'medipick-dev/hospital-reservation';
 const workflows = ['application-checks.yml', 'repository-checks.yml'];
 const shaPattern = /^[0-9a-f]{40}$/;
 
 export function deploymentSha(eventName, event, env) {
-  if (env.GITHUB_REPOSITORY !== repository) throw new Error('Unexpected repository');
+  trustedRepository(env);
   let sha;
   if (eventName === 'workflow_run') {
     const run = event.workflow_run;
     if (run?.event !== 'push' || run.head_branch !== 'main'
-        || run.head_repository?.full_name !== repository || run.conclusion !== 'success') {
+        || !isTrustedRepository(run.head_repository) || run.conclusion !== 'success') {
       throw new Error('Only successful checks for a main push may deploy');
     }
     sha = run.head_sha;
@@ -26,7 +26,7 @@ export function deploymentSha(eventName, event, env) {
 
 export function latestCheck(runs, sha) {
   return runs.filter(run => run.head_sha === sha && run.head_branch === 'main'
-    && run.event === 'push' && run.head_repository?.full_name === repository)
+    && run.event === 'push' && isTrustedRepository(run.head_repository))
     .sort((a, b) => Date.parse(b.run_started_at || b.created_at) - Date.parse(a.run_started_at || a.created_at)
       || b.id - a.id)[0];
 }
@@ -35,7 +35,7 @@ export async function hasSuccessfulDeployment(api, sha) {
   const result = await api(`/actions/workflows/vercel-production.yml/runs?branch=main&head_sha=${sha}&per_page=100`);
   for (const run of result.workflow_runs) {
     if (run.head_sha !== sha || run.head_branch !== 'main' || run.conclusion !== 'success'
-        || run.head_repository?.full_name !== repository
+        || !isTrustedRepository(run.head_repository)
         || !['workflow_run', 'workflow_dispatch'].includes(run.event)) continue;
     const jobs = await api(`/actions/runs/${run.id}/jobs?per_page=100`);
     if (jobs.jobs.some(job => job.conclusion === 'success'
@@ -77,6 +77,7 @@ export async function prepareProduction({ api, sha, synchronize = true, deduplic
 }
 
 async function main() {
+  const repository = trustedRepository(process.env);
   const event = JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH, 'utf8'));
   const sha = deploymentSha(process.env.GITHUB_EVENT_NAME, event, process.env);
   const token = process.env.GH_TOKEN;

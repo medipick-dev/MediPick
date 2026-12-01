@@ -1,6 +1,6 @@
 # 배포와 운영
 
-GitHub 저장소 `medipick-dev/hospital-reservation`을 사용하고, **김도형의 Vercel 프로젝트에서 프론트와 Java 백엔드를 함께 운영**합니다. 운영 대상은 [medi-pick.vercel.app](https://medi-pick.vercel.app)입니다. 저장소는 2026-11-25 확인 기준 `medipick-dev` 조직으로 이전했으며 커밋·PR 이력은 유지됩니다.
+GitHub 저장소 `medipick-dev/MediPick`을 사용하고, **김도형의 Vercel 프로젝트에서 프론트와 Java 백엔드를 함께 운영**합니다. 운영 대상은 [medi-pick.vercel.app](https://medi-pick.vercel.app)입니다. 저장소는 조직 이전과 이름 변경 후에도 같은 ID와 커밋·PR 이력을 유지합니다.
 
 2026-11-21 첫 운영 배포에서 화면·병원 검색·MongoDB 연결과 소셜 인증 시작 주소를 확인했습니다. Production 환경변수와 GitHub Actions 비밀값 3개를 등록했습니다. 버전별 운영 반영은 해당 PR·Actions·Vercel 배포 결과로 확인하며, Google/Kakao 운영 callback 등록과 실계정 로그인 검증은 사용자가 직접 진행합니다.
 
@@ -9,7 +9,7 @@ GitHub 저장소 `medipick-dev/hospital-reservation`을 사용하고, **김도�
 | 항목 | 적용 값 |
 | --- | --- |
 | 소유 scope / 프로젝트 | `0381kdh-8885` / `medipick` |
-| 소스 저장소 | `medipick-dev/hospital-reservation` |
+| 소스 저장소 | `medipick-dev/MediPick` |
 | 운영 브랜치·배포 방식 | `main`에서 검증한 커밋을 `develop`에 동기화하고 GitHub Actions에서 Vercel CLI로 배포 |
 | Root Directory | 기존 `frontend` 대신 저장소 루트: 입력란 비우기 |
 | 프로젝트 Build / Install / Output | 기존 정적 사이트 override를 해제하고 저장소 설정 사용 |
