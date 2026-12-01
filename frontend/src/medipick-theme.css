@@ -18,7 +18,12 @@
 }
 #main-content:focus { outline: 0; }
 .site-header { height: var(--medipick-header-height); background: #ffffff; border-color: var(--line); z-index: 15; }
-.site-header.home-header { position: fixed; inset: 0 0 auto; transform: translateY(var(--medipick-header-offset, 0%)); }
+.site-header.home-header {
+  position: fixed;
+  inset: 0 0 auto;
+  border-bottom: 0;
+  transform: translateY(calc((var(--medipick-header-visible, 1) - 1) * 100%));
+}
 .header-inner { max-width: 1240px; }
 .brand, .brand:hover { color: var(--ink); font-size: 1.23rem; letter-spacing: -.065em; gap: 7px; }
 .brand-mark { display: block; width: 30px; height: 30px; background: transparent; border-radius: 0; object-fit: contain; }

@@ -116,7 +116,7 @@ export default function MedipickHome({ onBooking, onAccount, onLogin, user, reco
     const touch = matchMedia('(hover: none) and (pointer: coarse)')
     let frame = 0
     let headerHidden = false
-    let headerOffset = ''
+    let headerVisibleFraction = ''
     let geometryDirty = true
     let snap = true
     let previousTime = 0
@@ -150,10 +150,10 @@ export default function MedipickHome({ onBooking, onAccount, onLogin, user, reco
         ? previous : { opening, progress, consultTravel })
       const pastFilm = y >= height - 1
       const slide = pastFilm ? 0 : smooth(0, .34, opening)
-      const offset = (-100 * slide).toFixed(2) + '%'
-      if (offset !== headerOffset) {
-        root.style.setProperty('--medipick-header-offset', offset)
-        headerOffset = offset
+      const visibleFraction = (1 - slide).toFixed(4)
+      if (visibleFraction !== headerVisibleFraction) {
+        root.style.setProperty('--medipick-header-visible', visibleFraction)
+        headerVisibleFraction = visibleFraction
       }
       const hidden = slide === 1
       if (hidden !== headerHidden) {
@@ -195,7 +195,7 @@ export default function MedipickHome({ onBooking, onAccount, onLogin, user, reco
       window.removeEventListener('scroll', schedule); window.removeEventListener('resize', resize)
       window.removeEventListener('pageshow', restore); document.removeEventListener('visibilitychange', restore)
       motion.removeEventListener('change', restore)
-      root.style.removeProperty('--medipick-header-offset')
+      root.style.removeProperty('--medipick-header-visible')
       if (headerHidden) window.dispatchEvent(new CustomEvent('medipick-header-visibility', { detail: false }))
     }
   }, [])

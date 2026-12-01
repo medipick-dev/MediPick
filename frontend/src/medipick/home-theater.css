@@ -72,6 +72,12 @@
 @media (max-width: 760px) {
   .medipick-home .film-screen { --intro-art-fit: min(78vw, 53svh); }
 }
+@media (max-width: 760px) and (orientation: portrait) {
+  .medipick-home .film-visual {
+    /* Align the rotating pin's cross with the title and the camera moving through it. */
+    --pin-offset-x: calc((.5 - var(--hole-u)) * var(--pin-film-width));
+  }
+}
 @media (max-height: 560px) and (orientation: landscape) {
   .medipick-home .film-screen { --intro-art-fit: min(49vw, 52svh); }
 }

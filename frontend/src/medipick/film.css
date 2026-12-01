@@ -30,7 +30,7 @@
   --film-controls-bottom: clamp(16px, 3.75svh, 44px);
   --map-nav-bleed: 8px;
   position: absolute;
-  top: calc((var(--medipick-header-height, 70px) + var(--poster-gutter)) * var(--poster-inset));
+  top: calc(var(--medipick-header-height, 70px) * var(--medipick-header-visible, 1));
   inset-inline: calc(var(--poster-gutter) * var(--poster-inset));
   bottom: calc(var(--poster-gutter) * var(--poster-inset));
   border-radius: calc(var(--poster-radius) * var(--poster-inset));
