@@ -1,7 +1,7 @@
 import {useState} from 'react'
 import type {FormEvent} from 'react'
 import {useQuery} from '@tanstack/react-query'
-import {ArrowRight, CalendarDays, Check, ChevronRight, ExternalLink, LoaderCircle, MapPin, Search, Send, Sparkles} from 'lucide-react'
+import {ArrowRight, CalendarDays, Check, ChevronRight, ExternalLink, LoaderCircle, MapPin, Search, Send} from 'lucide-react'
 import {api, DEPARTMENTS, fetchedLabel, queryString, timeLabel, today} from '../api'
 import {go} from '../navigation'
 import {fetchAllHospitalPages} from '../hospitalSearch'
@@ -11,10 +11,13 @@ import HospitalLocation from '../HospitalLocation'
 import {observeFilmHeight} from './filmLayout'
 import {DoctorPortrait} from './FilmVisual'
 import VisitReviewScenes from './VisitReviewScenes'
+import FoldedAtlas from './FoldedAtlas'
+import ChatPreviewConversation from './ChatPreviewConversation'
 import {HOME_HOSPITAL_FILTERS, homeHospitalCandidates, type HomeProps} from './flow'
 import './live-scenes.css'
+import './map-journey.css'
 
-type LiveProps = Pick<HomeProps,'onBooking'|'onAccount'|'recommendation'|'user'|'onLogin'> & {phase:number;goToChapter:(phase:number)=>void}
+type LiveProps = Pick<HomeProps,'onBooking'|'onAccount'|'recommendation'|'user'|'onLogin'> & {phase:number;reviewControlsReady:boolean;goToChapter:(phase:number)=>void}
 
 // Measure the card's content and fixed padding independently of its final frame height.
 function observeSplitContent(content: HTMLDivElement | null) {
@@ -39,22 +42,39 @@ function observeSplitContent(content: HTMLDivElement | null) {
   }
 }
 
-function ConsultScene() {
+function observeConsultFocus(camera: HTMLDivElement | null) {
+  const panel = camera?.querySelector<HTMLElement>('.ls-chat')
+  const question = panel?.querySelector<HTMLElement>('.cp-question')
+  if (!camera || !panel || !question) return
+  // Use layout coordinates so the pin stays aimed at the same words while
+  // the parent camera moves and the question wraps on smaller screens.
+  const observer = new ResizeObserver(() => {
+    const x = question.offsetLeft + question.offsetWidth * .32 - panel.offsetWidth / 2
+    const y = question.offsetTop + question.offsetHeight / 2
+    camera.style.setProperty('--question-x', x + 'px')
+    camera.style.setProperty('--question-y', y + 'px')
+  })
+  observer.observe(panel)
+  observer.observe(question)
+  return () => observer.disconnect()
+}
+
+function ConsultScene({onstage}: {onstage: boolean}) {
   const [message,setMessage] = useState('')
+  const [editing,setEditing] = useState(false)
   function start(event:FormEvent) {
     event.preventDefault()
     const content = message.trim()
     go(content ? '/chat?message=' + encodeURIComponent(content) : '/chat')
   }
   return <div className="ls-stack ls-chat" ref={observeFilmHeight} data-film-measure="chat-panel">
-    <div className="ls-demo-bubble">내 증상에는 어느 진료과가 맞을까?</div>
-    <div className="ls-chat-reply"><span className="ls-avatar" data-film-anchor="chat"><Sparkles/></span><p>불편한 곳이나 찾고 있는 진료 분야를 알려주세요.</p></div>
-    <form className="ls-compose" onSubmit={start}>
+    <ChatPreviewConversation onstage={onstage} paused={editing}/>
+    <form className="ls-compose" onSubmit={start} onFocus={()=>setEditing(true)}>
       <label htmlFor="medipick-chat" className="sr-only">상담에 가져갈 증상이나 진료 목적</label>
       <textarea id="medipick-chat" rows={2} value={message} maxLength={CHAT_MESSAGE_LIMIT} onChange={e=>setMessage(e.target.value)} placeholder="예) 서울에서 무릎 진료를 받고 싶어요."/>
-      <button type="submit">상담으로 이동 <Send size={16}/></button>
+      <button type="submit"><span>상담으로 이동</span><Send size={16} aria-hidden="true"/></button>
     </form>
-    <div className="ls-prompts" role="group" aria-label="상담 질문 예시">{['목이 붓고 아파요','허리가 불편해요','피부가 가려워요'].map(text=><button type="button" key={text} onClick={()=>setMessage(text)}>{text}</button>)}</div>
+    <div className="ls-prompts" role="group" aria-label="상담 질문 예시">{['목이 붓고 아파요','허리가 불편해요','피부가 가려워요'].map(text=><button type="button" key={text} onClick={()=>{setEditing(true);setMessage(text)}}>{text}</button>)}</div>
   </div>
 }
 
@@ -62,7 +82,7 @@ function QueryStatus({loading,error,message,retry}:{loading?:boolean;error?:Erro
   return <div className="ls-status" role="status">{loading&&<LoaderCircle className="spin" size={17}/>}<span>{error?.message||message}</span>{error&&retry&&<button type="button" className="ls-link" onClick={retry}>다시 시도</button>}</div>
 }
 
-function ClinicStages({hospital,department,phase,goToChapter,onBooking,onAccount,user,onLogin}:Omit<LiveProps,'recommendation'>&{hospital?:Hospital;department:string}) {
+function ClinicStages({hospital,department,phase,reviewControlsReady,goToChapter,onBooking,onAccount,user,onLogin}:Omit<LiveProps,'recommendation'>&{hospital?:Hospital;department:string}) {
   const [selectedDoctor,setDoctor] = useState('')
   const [date,setDate] = useState(()=>{
     const tomorrow = today(1)
@@ -96,7 +116,10 @@ function ClinicStages({hospital,department,phase,goToChapter,onBooking,onAccount
           <div className="ls-doctors" role="group" aria-label="의료진 선택">
             {staff.map((item,i)=><button type="button" key={item.id} aria-pressed={item.id===doctor.id} onClick={()=>{setDoctor(item.id);setSelection('')}}>
               <span className="ls-portrait"><DoctorPortrait index={i}/></span>
-              <strong>{item.name} <small>의사</small></strong><span>{item.specialty}</span>
+              <span className="ls-doctor-caption">
+                <strong><span>{item.name}</span> <small>의사</small></strong>
+                {item.specialty && <span className="ls-doctor-specialty">{item.specialty}</span>}
+              </span>
               {item.id===doctor.id&&<i data-film-anchor="doctors"><Check size={16}/></i>}
             </button>)}
           </div>
@@ -125,11 +148,11 @@ function ClinicStages({hospital,department,phase,goToChapter,onBooking,onAccount
         </div></div>
       </div>
     </section>
-    <VisitReviewScenes hospital={hospital} doctor={doctor} phase={phase} user={user} onLogin={onLogin} goToChapter={goToChapter}/>
+    <VisitReviewScenes hospital={hospital} doctor={doctor} phase={phase} controlsReady={reviewControlsReady} user={user} onLogin={onLogin} goToChapter={goToChapter}/>
   </>
 }
 
-export default function LiveScenes({phase,goToChapter,onBooking,onAccount,recommendation,user,onLogin}:LiveProps) {
+export default function LiveScenes({phase,goToChapter,onBooking,onAccount,recommendation,user,onLogin,mapControlsReady=true,reviewControlsReady}:LiveProps & {mapControlsReady?:boolean}) {
   const [browseFilters,setBrowseFilters] = useState<{query:string;region:string;department:string}>()
   const filters = browseFilters || HOME_HOSPITAL_FILTERS
   const [region,setRegion] = useState(HOME_HOSPITAL_FILTERS.region)
@@ -163,7 +186,9 @@ export default function LiveScenes({phase,goToChapter,onBooking,onAccount,recomm
   }
   const statusText = pending?'병원 정보를 불러오고 있어요.':'조건에 맞는 등록 병원이 없어요. 다른 조건으로 검색하거나 병원 등록을 진행해 주세요.'
   return <div className="film-panes sc-root">
-    <section className="sc-pane sc-chat-stage" data-film-page="chat" inert={phase!==1} aria-label="AI 상담"><ConsultScene/></section>
+    <section className="sc-pane sc-chat-stage" data-film-page="chat" inert={phase!==1} aria-label="AI 상담">
+      <div className="fv-consult-camera" ref={observeConsultFocus}><ConsultScene onstage={phase===1}/></div>
+    </section>
     <section className="sc-pane sc-reasons-stage" data-film-page="reasons" inert={phase!==2} aria-label="병원과 추천 근거">
       <div className="ls-stack sc-reason-sheet">
         <div className="split-panel-content" data-split-content="reasons" ref={observeSplitContent}>
@@ -188,8 +213,9 @@ export default function LiveScenes({phase,goToChapter,onBooking,onAccount,recomm
         </div>
       </div>
     </section>
-    <section className="sc-pane sc-map-stage" data-film-page="map" inert={phase!==3} aria-label="선택한 병원의 지도와 길찾기">
+    <section className="sc-pane sc-map-stage" data-film-page="map" inert={phase!==3 || !mapControlsReady} aria-label="선택한 병원의 지도와 길찾기">
       <div className="ls-map">
+        {phase >= 2 && phase <= 4 && <FoldedAtlas/>}
         <div className="ls-map-panel" ref={observeFilmHeight} data-film-measure="map-panel">
         {hospital ? <>
           {phase>=2 && phase<=4 && <HospitalLocation hospital={hospital}/>}
@@ -198,6 +224,6 @@ export default function LiveScenes({phase,goToChapter,onBooking,onAccount,recomm
         </div>
       </div>
     </section>
-    <ClinicStages key={(hospital?.id||'none')+'-'+department} phase={phase} hospital={hospital} department={department} goToChapter={goToChapter} onBooking={onBooking} onAccount={onAccount} user={user} onLogin={onLogin}/>
+    <ClinicStages key={(hospital?.id||'none')+'-'+department} phase={phase} reviewControlsReady={reviewControlsReady} hospital={hospital} department={department} goToChapter={goToChapter} onBooking={onBooking} onAccount={onAccount} user={user} onLogin={onLogin}/>
   </div>
 }

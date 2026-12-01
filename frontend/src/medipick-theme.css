@@ -21,8 +21,7 @@
 .site-header.home-header { position: fixed; inset: 0 0 auto; transform: translateY(var(--medipick-header-offset, 0%)); }
 .header-inner { max-width: 1240px; }
 .brand, .brand:hover { color: var(--ink); font-size: 1.23rem; letter-spacing: -.065em; gap: 7px; }
-.brand-mark { width: 30px; height: 30px; background: transparent; color: var(--accent); transform: rotate(-9deg); }
-.brand-mark svg { width: 30px; height: 30px; }
+.brand-mark { display: block; width: 30px; height: 30px; background: transparent; border-radius: 0; object-fit: contain; }
 .nav > a { color: #505a65; }
 .nav > a.active, .nav > a:hover { color: var(--accent-strong); }
 .nav > a.active::after { height: 2px; }

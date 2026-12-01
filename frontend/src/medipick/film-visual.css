@@ -5,72 +5,86 @@
   width: 100%;
   height: 100%;
 }
-.film-visual { isolation: isolate; }
+.film-visual {
+  isolation: isolate;
+  /* The video and the scene behind its opening use the same per-frame center. */
+  --portal-x: calc(50cqw + (var(--pin-offset-x) + (var(--hole-u) - .5) * var(--pin-film-width)) * (1 - var(--fv-aim)));
+  --portal-y: calc(50cqh + (var(--pin-film-top) + var(--hole-v) * var(--pin-film-height) - 50cqh) * (1 - var(--fv-aim)));
+}
 .fv-frame { z-index: 2; pointer-events: none; }
 .fv-backdrops { z-index: 0; overflow: hidden; pointer-events: none; }
 .fv-sheet { overflow: hidden; }
 
-/* The hero sits above the backgrounds and passes through the camera into the first chapter. */
-.fv-flight {
+/* Both the moving pin and its poster have a transparent cutout and shadow. */
+.fv-sculpture-stage {
   position: absolute;
-  z-index: 1;
-  left: 50%;
-  top: 35%;
-  width: min(58vw, 62svh, 650px);
-  aspect-ratio: 1;
+  z-index: 3;
+  left: 73%;
+  top: 47%;
+  width: min(52vw, 76svh, 830px);
+  aspect-ratio: 3 / 2;
   transform: translate(-50%, -50%);
-  opacity: var(--fv-pass);
   pointer-events: none;
   user-select: none;
 }
-.fv-flight[hidden] { display: none; }
-.fv-crown, .fv-art, .fv-orbit { position: absolute; }
-.fv-crown {
-  inset: -23%;
-  background: radial-gradient(ellipse at 47% 54%, #c6d0e146, #f6f8fa26 36%, transparent 66%);
-  transform: scale(var(--fv-crown-scale));
-}
-.fv-orbit {
-  left: 50%;
-  top: 48%;
-  width: 137%;
-  height: 48%;
-  transform: translate(-50%, -50%) rotate(var(--fv-orbit-tilt)) scale(var(--fv-orbit-scale));
-}
-.fv-orbit i {
+.fv-sculpture-stage[hidden] { display: none; }
+.fv-sculpture-film {
   position: absolute;
   inset: 0;
-  border: 1px solid #9ba9bb85;
-  border-radius: 50%;
-  mask-image: conic-gradient(from 24deg, transparent 0 8%, #000 28%, #0005 46%, transparent 60% 69%, #000 90%, transparent);
+  --hole-x: calc(100% * var(--hole-u));
+  --hole-y: calc(100% * var(--hole-v));
+  transform-origin: var(--hole-x) var(--hole-y);
+  transform: translate(
+    calc((50% - var(--pin-offset-x) - var(--hole-x)) * var(--fv-aim)),
+    calc((50cqh - var(--pin-film-top) - var(--hole-y)) * var(--fv-aim))
+  ) rotate(var(--fv-roll)) scale(var(--fv-art-scale));
 }
-.fv-orbit b {
+.film-visual[data-through-pin] :is(.fv-chat, .sc-chat-stage) {
+  /* This radius sits between the cross's outermost arm (9.9% of film width)
+     and the nearest outside edge (14.4%) in all 175 frames. The pin covers it. */
+  clip-path: circle(calc(.12 * var(--pin-film-width) * var(--fv-art-scale)) at var(--portal-x) var(--portal-y));
+}
+.fv-consult-camera { position: absolute; inset: 0; }
+.film-visual[data-through-pin] .fv-consult-camera {
+  --chat-focus-x: calc(50cqw + var(--question-x, 0px));
+  --chat-focus-y: calc(var(--scene-available-height) - var(--outer) - var(--panel-height) + var(--question-y, 0px));
+  transform-origin: var(--chat-focus-x) var(--chat-focus-y);
+  transform: translate(
+    calc((var(--portal-x) - var(--chat-focus-x)) * var(--consult-offset)),
+    calc((var(--portal-y) - var(--chat-focus-y)) * var(--consult-offset))
+  ) scale(var(--consult-scale));
+}
+.fv-sculpture-film :is(img, video) {
   position: absolute;
-  top: var(--fv-bead-y);
-  left: var(--fv-bead-x);
-  width: clamp(4px, .8vw, 10px);
-  aspect-ratio: 1;
-  border-radius: 50%;
-  background: radial-gradient(circle at 29% 26%, #fff, #f9fafb 22%, #b2c0d2 56%, #8797ab);
-  box-shadow: 0 0 12px #94a3b33d;
-  transform: translate(-50%, -50%);
-}
-.fv-art {
-  left: 50%;
-  top: 50%;
-  width: 100%;
-  height: auto;
-  max-width: none;
+  inset: 0;
   display: block;
-  filter: saturate(.29) brightness(1.14) drop-shadow(0 12px 14px #67768e22);
-  transform: translate(calc(-50% + var(--fv-art-x)), calc(-50% + var(--fv-art-y)))
-    perspective(850px) rotateX(var(--fv-pitch)) rotateY(var(--fv-yaw)) rotateZ(var(--fv-roll)) scale(var(--fv-art-scale));
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
 }
+.fv-sculpture-film video { opacity: 0; }
+.fv-sculpture-film canvas {
+  position: absolute;
+  inset: 0 25%;
+  width: 50%;
+  height: 100%;
+  opacity: 0;
+}
+.fv-sculpture-film canvas[data-painted] { opacity: 1; }
+.fv-sculpture-film canvas[data-painted] + img { opacity: 0; }
+.fv-sculpture-film .fv-pin-detail {
+  inset: calc(6.25% + var(--pin-register-y, 0%)) auto auto calc(25% + var(--pin-register-x, 0%));
+  width: 50%;
+  height: 87.5%;
+  visibility: hidden;
+}
+.fv-sculpture-film[data-detail] .fv-pin-detail { visibility: visible; }
+.fv-sculpture-film[data-detail] canvas, .fv-sculpture-film[data-detail] canvas + img { visibility: hidden; }
 
 .fv-chat {
   background: radial-gradient(ellipse at 70% 38%, #f1f3f6, transparent 54%), linear-gradient(120deg, #ffffff 4%, #f7f8fa 84%);
   clip-path: var(--chat-mask, inset(0));
-  opacity: var(--fv-chat-fade);
+  opacity: var(--consult-reveal);
 }
 .fv-chat-frequency {
   position: absolute;
@@ -113,19 +127,10 @@
 }
 .fv-map {
   background: linear-gradient(133deg, #f6f7f9, #f1f3f6 63%, #e9edf1);
-  clip-path: var(--map-mask, circle(0% at 70% 50%));
+  opacity: var(--map-opening, 0);
+  clip-path: var(--map-mask, inset(100%));
 }
-.fv-map-water {
-  position: absolute;
-  width: 120%;
-  height: 49%;
-  bottom: -35%;
-  left: 2%;
-  background: #cbd5e1;
-  border-radius: 50%;
-  transform: translateX(var(--fv-map-parallax)) rotate(-12deg);
-}
-/* The small symbol and the travelling cutout share the same geometry. */
+/* The address pin keeps its silhouette while the map opens underneath it. */
 .fv-pin-source {
   position: relative;
   display: inline-block;
@@ -138,29 +143,21 @@
   position: absolute;
   inset: 7%;
   border-radius: 50% 50% 50% var(--pin-corner,8%);
-  background: var(--pin-paint,#43638d);
+  background: #245dcc;
   transform: rotate(-45deg);
   mask-image: radial-gradient(circle closest-side, transparent var(--pin-hole,34%), #000 calc(var(--pin-hole,34%) + 2%));
 }
 .film-visual[data-pin-in-flight] .fv-pin-source { opacity: 0; }
 .fv-pin-transfer {
-  --iris: var(--map-opening, var(--fv-local-aperture));
-  --pin-corner: calc(8% + 42% * var(--iris));
-  --pin-hole: calc(34% + 51% * var(--iris));
-  --pin-paint: color-mix(in srgb, #43638d, #a8b9cb var(--fv-pin-wash));
   position: absolute;
   z-index: 3;
-  left: var(--fv-pin-x);
-  top: var(--fv-pin-y);
-  width: var(--fv-pin-size);
-  height: var(--fv-pin-size);
+  left: var(--atlas-center-x);
+  top: var(--atlas-center-y);
+  width: var(--atlas-origin-size);
+  height: var(--atlas-origin-size);
   opacity: var(--fv-pin-opacity);
   pointer-events: none;
-  transform: translate(-50%, -50%) rotate(var(--fv-pin-twist))
-    scale(calc(var(--fv-pin-scale) * (1 - var(--iris)) + var(--fv-iris-scale) * var(--iris) / (.34 + .51 * var(--iris))));
-}
-.fv-pin-transfer i {
-  background: linear-gradient(135deg, var(--pin-paint) 28%, color-mix(in srgb, var(--pin-paint), #5d7897 var(--fv-pin-wash)) 74%, var(--pin-paint));
+  transform: translate(-50%, -50%) scale(var(--fv-pin-scale));
 }
 .fv-pin-transfer[hidden] { display: none; }
 .fv-doctors {
@@ -178,8 +175,10 @@
   background: linear-gradient(125deg, #ffffff74, #a3acb826);
 }
 .fv-portrait { display: block; width: 100%; height: 100%; object-fit: contain; object-position: 50% 100%; }
-.fv-booking {
+.fv-booking, .fv-reviews, .fv-likes {
   background: linear-gradient(128deg, #edf2f6, #f7f8fa 60%, #eff2f5);
+}
+.fv-booking {
   clip-path: var(--book-mask, inset(0 0 100%));
 }
 .fv-paper-stage {
@@ -226,30 +225,24 @@
 
 .fv-reviews {
   opacity: var(--fv-reviews-fade);
-  background:
-    radial-gradient(ellipse at 50% 38%, #fffaf2, transparent 68%),
-    linear-gradient(145deg, #f3e5cb, #faf4e9 45%, #e9d8bc);
 }
 .fv-likes {
   opacity: var(--fv-likes-fade);
-  background:
-    radial-gradient(ellipse at 48% 45%, #fffaf8, transparent 70%),
-    linear-gradient(136deg, #ecdde0, #f8efed 58%, #e8d7db);
 }
 
 @media (max-width: 760px) {
-  .fv-flight { top: 37%; width: min(78vw, 53svh); }
+  .fv-sculpture-stage { left: 50%; top: 27%; width: min(88vw, 46svh); }
   .fv-optic { width: 104vw; right: -53%; top: 24%; }
 }
 @media (max-height: 550px) and (orientation: landscape) {
-  .fv-flight { top: 35%; width: min(49vw, 60svh); }
+  .fv-sculpture-stage { left: 73%; top: 44%; width: min(49vw, 74svh); }
 }
 @media (prefers-reduced-motion: reduce) {
   .fv-pin-transfer { display: none; }
   .film-visual[data-pin-in-flight] .fv-pin-source { opacity: 1; }
-  .fv-art { transform: translate(-50%, -50%); }
-  .fv-orbit { display: none; }
-  .fv-crown, .fv-optic, .fv-paper, .fv-map-water, .fv-clinic-light, .fv-chat-frequency { transform: none; }
+  .fv-sculpture-film, .fv-optic, .fv-paper, .fv-clinic-light, .fv-chat-frequency { transform: none; }
+  .fv-sculpture-film canvas[data-painted] { opacity: 0; }
+  .fv-sculpture-film canvas[data-painted] + img { opacity: 1; }
   .fv-paper i { transform: translate(var(--paper-x), var(--paper-y)) rotate(var(--paper-angle)); }
   .fv-chat { clip-path: none; }
   .fv-reasons { clip-path: none; opacity: var(--fv-reasons-fade); }

@@ -77,13 +77,37 @@
 .medipick-home .ls-map-controls .ls-link { flex-shrink:0; }
 .medipick-home .ls-map-empty { width:min(49%,610px); padding:22px; border-radius:18px; }
 .medipick-home .ls-doctors { display:grid; grid-template-columns:repeat(auto-fit,minmax(0,1fr)); gap:clamp(6px,1vw,17px); }
-.medipick-home .ls-doctors button { position:relative; min-width:0; display:flex; flex-direction:column; align-items:flex-start; text-align:left; color:var(--ink); border:0; background:transparent; padding:0 0 5px; }
+.medipick-home .ls-doctors button { position:relative; min-width:0; display:flex; flex-direction:column; align-items:flex-start; text-align:left; color:var(--ink); border:0; background:transparent; padding:0; }
 .medipick-home .ls-portrait { width:100%; display:block; aspect-ratio:.8; max-height:26svh; overflow:hidden; border-radius:46% 46% 5px 5px; background:#e6eaf0; }
 .medipick-home .ls-doctors button:nth-child(2n) .ls-portrait { background:#eeeae7; }
 .medipick-home .ls-doctors button:nth-child(3n) .ls-portrait { background:#edf0f2; }
 .medipick-home .ls-doctors button:nth-child(3n) .fv-portrait { transform:scaleX(-1); }
-.medipick-home .ls-doctors strong { margin-top:8px; font-size:clamp(1rem,1.7vw,1.6rem); letter-spacing:-.06em; }
-.medipick-home .ls-doctors strong small,.medipick-home .ls-doctors button>span:last-of-type { font-size:.8rem; font-weight:530; color:var(--muted); }
+.medipick-home .ls-doctor-caption {
+  display: grid;
+  width: 100%;
+  box-sizing: border-box;
+  gap: 2px;
+  padding: 9px clamp(10px, 1vw, 14px) 12px;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+.medipick-home .ls-doctor-caption strong {
+  display: flex;
+  align-items: baseline;
+  gap: .3rem;
+  font-size: clamp(1rem,1.7vw,1.6rem);
+  line-height: 1.3;
+  letter-spacing: -.04em;
+}
+.medipick-home .ls-doctor-caption strong > span { min-width: 0; }
+.medipick-home .ls-doctor-caption small { flex: none; }
+.medipick-home .ls-doctor-caption small, .medipick-home .ls-doctor-specialty {
+  font-size: .8rem;
+  font-weight: 530;
+  line-height: 1.4;
+  letter-spacing: -.02em;
+  color: var(--muted);
+}
 .medipick-home .ls-doctors i { position:absolute; right:3px; top:2px; width:23px; height:23px; display:grid; place-items:center; border-radius:50%; color:white; background:var(--accent); }
 .medipick-home .ls-ticket { flex-direction:row; justify-content:initial; align-items:safe center; gap:0; background:#fff; border-radius:12px; box-shadow:0 0 0 1px #a9b8c8, 0 12px 30px -14px #354e6a55; }
 .medipick-home .ls-ticket-stub,.medipick-home .ls-ticket-body { align-self:auto; min-height:220px; background:#ffffff; border-top:5px solid #527397; }

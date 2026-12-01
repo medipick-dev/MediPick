@@ -1,5 +1,5 @@
 import {useEffect, useId, useRef, useState} from 'react';
-import type {FormEvent} from 'react';
+import type {FormEvent, ReactNode} from 'react';
 import {createPortal} from 'react-dom';
 import {useMutation, useQuery, useQueryClient} from '@tanstack/react-query';
 import type {InfiniteData} from '@tanstack/react-query';
@@ -265,13 +265,16 @@ function ReviewLikeButton({review, user, onLogin}: {review: VisitReview; user: U
 type PublishedReviewItemProps = {
   review: VisitReview; user: User | null; onLogin?: () => void; showContext?: boolean; hideDate?: boolean; hideAuthor?: boolean; withinHospital?: boolean;
   onShowDoctor?: (id: string, name: string) => void;
+  commentContent?: ReactNode;
+  renderLike?: (button: ReactNode) => ReactNode;
 };
 
-export function PublishedReviewItem({review, user, onLogin, showContext, hideDate = false, hideAuthor = false, withinHospital = false, onShowDoctor}: PublishedReviewItemProps) {
+export function PublishedReviewItem({review, user, onLogin, showContext, hideDate = false, hideAuthor = false, withinHospital = false, onShowDoctor, commentContent, renderLike}: PublishedReviewItemProps) {
   const {doctorId} = review;
   const doctorName = review.target === 'DOCTOR' ? review.doctorName : undefined;
   const likedAt = showContext ? review.likedAt : undefined;
   const displayDate = likedAt || review.createdAt;
+  const likeButton = <ReviewLikeButton key={user?.id ?? 'guest'} review={review} user={user} onLogin={onLogin}/>;
   return (
     <li>
       {showContext && <div className="published-review-context">
@@ -293,8 +296,8 @@ export function PublishedReviewItem({review, user, onLogin, showContext, hideDat
         {!hideDate && <time dateTime={displayDate}>{likedAt && '좋아요한 날 · '}{dateFormat.format(new Date(displayDate))}</time>}
       </div>
       {review.isCombinedReview && <small className="muted">병원·의료진 통합 리뷰</small>}
-      {review.comment && <p className="published-review-comment">{review.comment}</p>}
-      <ReviewLikeButton key={user?.id ?? 'guest'} review={review} user={user} onLogin={onLogin}/>
+      {review.comment && <p className="published-review-comment">{commentContent ?? review.comment}</p>}
+      {renderLike ? renderLike(likeButton) : likeButton}
     </li>
   );
 }

@@ -12,6 +12,10 @@ import { observeFilmHeight } from './filmLayout'
 import './film-composition.css'
 import './film-split-spacing.css'
 import './film-map-spacing.css'
+import './home-theater.css'
+import './scene-surfaces.css'
+import './review-score-motion.css'
+import './review-like-motion.css'
 
 type FrameStyle = CSSProperties & Record<string, string | number>
 const Scenes = memo(ScenePanes)
@@ -37,19 +41,13 @@ function exposure(distance: number) { return 1 - smooth(.18, .52, Math.abs(dista
 function chapterWipe(key: string, amount: number) {
   const open = 'inset(0)', shut = 'inset(100%)'
   if (amount <= 0) return { enter: shut, leave: open, cutout: 'none' }
+  // The map grows from inside the previous card. Let its own opacity retire the card.
+  if (key === 'map') return { enter: open, leave: open, cutout: 'none' }
   if (amount >= 1) return { enter: open, leave: shut, cutout: 'none' }
   const percent = (n: number) => n.toFixed(2) + '%'
-  if (key === 'reviews') {
-    // The rating cards rise from the lower edge of the appointment ticket.
-    const left = percent(116 - 116 * amount), right = percent(100 - 116 * amount)
-    return {
-      enter: `polygon(0 ${left}, 100% ${right}, 100% 100%, 0 100%)`,
-      leave: `polygon(0 0, 100% 0, 100% ${right}, 0 ${left})`, cutout: 'none',
-    }
-  }
-  if (key === 'likes') {
-    const edge = percent(100 * (1 - amount))
-    return { enter: `inset(0 0 0 ${edge})`, leave: `inset(0 ${percent(100 * amount)} 0 0)`, cutout: 'none' }
+  if (key === 'reviews' || key === 'likes') {
+    // Let the folded objects remain visible throughout their travel.
+    return { enter: open, leave: open, cutout: 'none' }
   }
   if (key === 'reasons') {
     const top = percent(136 * amount), bottom = percent(136 * amount - 36)
@@ -57,13 +55,6 @@ function chapterWipe(key: string, amount: number) {
       enter: `polygon(0 0, ${top} 0, ${bottom} 100%, 0 100%)`,
       leave: `polygon(${top} 0, 100% 0, 100% 100%, ${bottom} 100%)`, cutout: 'none',
     }
-  }
-  if (key === 'map') {
-    const radius = percent(145 * amount)
-    // A percentage circle uses the normalized diagonal. Match that radius for the outgoing content.
-    const length = `calc(hypot(100cqw, 100cqh) * ${(1.45 * amount / Math.SQRT2).toFixed(5)})`
-    return { enter: `circle(${radius} at 70% 45%)`, leave: open,
-      cutout: `radial-gradient(circle at 70% 45%, transparent ${length}, black calc(${length} + 1px))` }
   }
   if (key === 'doctors') {
     const axes = percent(35 + 85 * amount) + ' ' + percent(155 * amount) + ' at 54% 104%'
@@ -102,7 +93,7 @@ function HomeSearch() {
 }
 
 export default function MedipickHome({ onBooking, onAccount, onLogin, user, recommendation, initialScene }: HomeProps) {
-  const [{ opening, progress }, setPosition] = useState({ opening: 0, progress: 0 })
+  const [{ opening, progress, consultTravel }, setPosition] = useState({ opening: 0, progress: 0, consultTravel: 0 })
   const track = useRef<HTMLElement>(null)
   const stage = useRef<HTMLDivElement>(null)
   const openingEnd = useRef<HTMLSpanElement>(null)
@@ -153,7 +144,10 @@ export default function MedipickHome({ onBooking, onAccount, onLogin, user, reco
       const chapterPosition = clamp((displayedY - lead) / journey * lastChapter, lastChapter)
       const opening = motion.matches ? Math.round(openingRatio) : openingRatio
       const progress = motion.matches ? Math.round(chapterPosition) : chapterPosition
-      setPosition(previous => previous.opening === opening && previous.progress === progress ? previous : { opening, progress })
+      // Include the opening poster's scroll distance in the trip to the consultation anchor.
+      const consultTravel = motion.matches ? clamp(progress) : clamp(displayedY / (lead + journey / lastChapter))
+      setPosition(previous => previous.opening === opening && previous.progress === progress && previous.consultTravel === consultTravel
+        ? previous : { opening, progress, consultTravel })
       const pastFilm = y >= height - 1
       const slide = pastFilm ? 0 : smooth(0, .34, opening)
       const offset = (-100 * slide).toFixed(2) + '%'
@@ -217,13 +211,22 @@ export default function MedipickHome({ onBooking, onAccount, onLogin, user, reco
   }, [initialScene])
 
   const expanded = smooth(0, 1, opening)
-  const mapOpening = smooth(2.30, 2.84, progress)
+  const consultReveal = smooth(.24, .36, consultTravel)
+  const introOpacity = 1 - smooth(.12, .27, consultTravel)
+  const mapOpening = smooth(2, 2.13, progress)
+  const mapFlight = clamp(progress - 2)
+  // The pre-rendered map has eight columns and six rows.
+  const mapFrame = Math.round(mapFlight * 47)
   const vars: FrameStyle = {
     '--opening': expanded, '--poster-inset': 1 - expanded,
-    '--intro': 1 - smooth(.05, .58, progress),
+    '--intro': introOpacity,
+    '--consult-reveal': consultReveal,
     '--track-progress': (opening * .4 + progress) / (lastChapter + .4),
     '--intro-rise': (-90 * smooth(0, .75, progress)) + 'px',
     '--map-opening': mapOpening,
+    '--map-flight': mapFlight,
+    '--map-frame-x': (mapFrame % 8) * 100 / 7 + '%',
+    '--map-frame-y': Math.floor(mapFrame / 8) * 20 + '%',
   }
   const masks = chapters.map((chapter, index) => chapterWipe(chapter.pane,
     chapter.pane === 'map' ? mapOpening : smooth(index - .79, index - .12, progress)))
@@ -231,12 +234,20 @@ export default function MedipickHome({ onBooking, onAccount, onLogin, user, reco
     const key = chapter.pane
     if (!key) continue
     const delta = progress - index
+    const depth = Math.max(-1, Math.min(1, delta))
+    vars['--' + key + '-depth'] = key === 'chat' && delta < 0
+      ? depth * smooth(.47, .79, consultTravel) : depth
     const outgoing = delta > 0 ? masks[index + 1] : undefined
     vars['--' + key + '-mask'] = masks[index].enter
     vars['--' + key + '-ui-mask'] = outgoing ? outgoing.leave : masks[index].enter
     vars['--' + key + '-cutout'] = outgoing?.cutout ?? 'none'
-    const arrival = key === 'chat' ? smooth(-.72, -.12, delta) : 1
-    vars['--' + key + '-opacity'] = arrival * (index === lastChapter ? 1 : 1 - smooth(.53, .88, delta))
+    let arrival = 1, departure = smooth(.53, .88, delta)
+    if (key === 'chat') arrival = consultReveal
+    if (key === 'map') arrival = mapOpening
+    if (key === 'reviews' || key === 'likes') arrival = smooth(-.79, -.43, delta)
+    if (key === 'reasons') departure = smooth(.07, .44, delta)
+    if (key === 'book' || key === 'reviews') departure = smooth(.17, .55, delta)
+    vars['--' + key + '-opacity'] = arrival * (index === lastChapter ? 1 : 1 - departure)
     vars['--' + key + '-reveal'] = smooth(-.66, -.025, delta)
   }
   vars['--map-controls-opacity'] = mapOpening * Number(vars['--map-opacity'])
@@ -249,11 +260,11 @@ export default function MedipickHome({ onBooking, onAccount, onLogin, user, reco
       <div className="film-stage" ref={stage} style={vars} data-phase={phase} data-opening={opening.toFixed(4)} data-progress={progress.toFixed(4)}>
         <div className="film-screen">
         <div className="film-layout">
-          <div className="film-camera"><FilmVisual phase={phase} progress={progress} opening={opening}>
-            <Scenes phase={phase} onBooking={onBooking} onAccount={onAccount} onLogin={onLogin} user={user} goToChapter={goToChapter} recommendation={recommendation}/>
+          <div className="film-camera"><FilmVisual phase={phase} progress={progress} opening={opening} consultTravel={consultTravel}>
+            <Scenes phase={phase} mapControlsReady={mapFlight >= .92} reviewControlsReady={Math.abs(progress - phase) < .16} onBooking={onBooking} onAccount={onAccount} onLogin={onLogin} user={user} goToChapter={goToChapter} recommendation={recommendation}/>
           </FilmVisual></div>
         </div>
-        <div className="film-intro" ref={observeFilmHeight} data-film-measure="intro-caption" aria-hidden={progress > .44} inert={progress > .44}>
+        <div className="film-intro" ref={observeFilmHeight} data-film-measure="intro-caption" aria-hidden={introOpacity === 0} inert={introOpacity === 0}>
           <h1><span>내게 맞는 병원,</span>{' '}<br className="intro-break"/><span>여기서 찾아요.</span></h1>
           <p>첫 상담부터 진료 후 남긴 별점까지.</p>
           <div className="film-intro-actions">
@@ -265,12 +276,16 @@ export default function MedipickHome({ onBooking, onAccount, onLogin, user, reco
             {chapters.slice(1).map((chapter, i) => {
               const index = i + 1, delta = progress - index
               // Clear the recommendation caption before the travelling map pin reaches it.
-              const opacity = chapter.pane === 'reasons' && delta > 0 ? 1 - smooth(.04, .21, delta) : exposure(delta)
+              let opacity = exposure(delta)
+              const enteringConsult = chapter.pane === 'chat' && delta < 0
+              if (enteringConsult) opacity = smooth(.64, .84, consultTravel)
+              if (chapter.pane === 'reasons' && delta > 0) opacity = 1 - smooth(.04, .21, delta)
+              if (chapter.pane === 'map' && delta < 0) opacity = smooth(-.28, -.08, delta)
               const inactive = phase !== index || opacity === 0
               return <div className="film-word-frame" key={chapter.id} ref={observeFilmHeight} data-pane={chapter.pane} data-film-measure={chapter.pane + '-caption'} aria-hidden={inactive} inert={inactive}
-                style={{ opacity, transform: 'translate3d(0,' + (-Math.max(-1, Math.min(1, delta)) * 54) + 'px,0)',
-                  '--word-lift': (1 - smooth(-.67, -.09, delta)) * 65 + '%',
-                  '--word-trail': (1 - smooth(-.49, -.01, delta)) * 75 + '%',
+                style={{ opacity, transform: 'translate3d(0,' + (enteringConsult ? 22 * (1 - opacity) : -Math.max(-1, Math.min(1, delta)) * 54) + 'px,0)',
+                  '--word-lift': (1 - (enteringConsult ? opacity : smooth(-.67, -.09, delta))) * 65 + '%',
+                  '--word-trail': (1 - (enteringConsult ? opacity : smooth(-.49, -.01, delta))) * 75 + '%',
                 } as FrameStyle}>
                 <p className="film-kicker">{chapter.name}</p>
                 <h2><span><b>{chapter.title[0]}</b></span><br/>{' '}<span><b>{chapter.title[1]}</b></span></h2>

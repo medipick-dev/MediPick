@@ -38,8 +38,7 @@
   line-height: 1.25;
 }
 
-.auth-dialog .auth-brand .brand-mark,
-.auth-dialog .auth-brand svg {
+.auth-dialog .auth-brand .brand-mark {
   width: 21px;
   height: 21px;
 }

@@ -1,8 +1,12 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { CSSProperties, ReactNode, RefObject } from 'react'
+import { attachCarePin } from './paint-care-pin'
+import OpeningMap from './OpeningMap'
+import pinAperture from './care-pin-aperture.json'
+import pinZoom from './care-pin-zoom.json'
 import './film-visual.css'
 
-type Props = { phase: number; progress: number; opening?: number; children: ReactNode }
+type Props = { phase: number; progress: number; opening: number; consultTravel: number; children: ReactNode }
 type Variables = CSSProperties & Record<`--${string}`, number | string>
 
 function smooth(value: number) {
@@ -86,7 +90,7 @@ const chapters = ['chat', 'reasons', 'map', 'doctors', 'booking'] as const
 
 // Coordinates of the location pin, including mobile layout and an alternate recommendation.
 function useMapOrigin(scene: RefObject<HTMLDivElement | null>, phase: number, reasonsSettled: boolean) {
-  const [origin, setOrigin] = useState({ x: .53, y: .66, diameter: 17, screen: 1280, irisScale: 3 })
+  const [origin, setOrigin] = useState({ x: .53, y: .66, diameter: 17 })
   useLayoutEffect(() => {
     if (phase !== 2 && phase !== 3) return
     const root = scene.current
@@ -96,17 +100,13 @@ function useMapOrigin(scene: RefObject<HTMLDivElement | null>, phase: number, re
       if (!root || !marker) return
       const area = root.getBoundingClientRect(), icon = marker.getBoundingClientRect()
       if (!area.width || !area.height || !icon.width) return
-      const screen = Math.max(area.width, area.height)
       const measured = {
         x: (icon.x + icon.width / 2 - area.x) / area.width,
         y: (icon.y + icon.height / 2 - area.y) / area.height,
-        diameter: icon.width,
-        screen,
-        // CSS circle percentages use the normalized diagonal of the reference box.
-        irisScale: 1.45 * Math.hypot(area.width, area.height) / (Math.SQRT2 * screen * .43),
+        diameter: icon.width * root.clientWidth / area.width,
       }
       setOrigin(last => Math.abs(last.x-measured.x) + Math.abs(last.y-measured.y) < .0004 &&
-        last.diameter === measured.diameter && last.irisScale === measured.irisScale && last.screen === measured.screen ? last : measured)
+        last.diameter === measured.diameter ? last : measured)
     }
     const resize = new ResizeObserver(measure)
     resize.observe(root)
@@ -116,6 +116,8 @@ function useMapOrigin(scene: RefObject<HTMLDivElement | null>, phase: number, re
     const content = new MutationObserver(measure)
     if (sheet) {
       resize.observe(sheet)
+      if (sheet.firstElementChild) resize.observe(sheet.firstElementChild)
+      if (marker.parentElement) resize.observe(marker.parentElement)
       content.observe(sheet, { childList: true, characterData: true, subtree: true })
     }
     root.addEventListener('scroll', measure, true)
@@ -125,62 +127,194 @@ function useMapOrigin(scene: RefObject<HTMLDivElement | null>, phase: number, re
   return origin
 }
 
-export default function FilmVisual({ phase, progress, opening = 1, children }: Props) {
+function IntroSculpture({ visible, zooming, visual }: { visible: boolean; zooming: boolean; visual: RefObject<HTMLDivElement | null> }) {
+  const videoRef = useRef<HTMLVideoElement>(null)
+  const canvasRef = useRef<HTMLCanvasElement>(null)
+  const filmRef = useRef<HTMLDivElement>(null)
+  const detailRef = useRef<HTMLImageElement>(null)
+  const parked = useRef<number | null>(null)
+  const parkedCenter = useRef<number[] | null>(null)
+  const zoom = useRef(zooming)
+  const sync = useRef<(() => void) | null>(null)
+  useLayoutEffect(() => {
+    zoom.current = zooming
+    sync.current?.()
+  }, [zooming])
+  useEffect(() => {
+    const video = videoRef.current
+    const canvas = canvasRef.current
+    const film = filmRef.current
+    const detail = detailRef.current
+    const stage = film?.parentElement
+    if (!video || !canvas || !film || !stage || !detail || !visible) return
+    const visualStyle = visual.current?.style
+    const motion = matchMedia('(prefers-reduced-motion: reduce)')
+    let onScreen = false
+    let failed = false
+    let active = true
+    let lastFrame = -1
+    let nextPose: number | null = null
+    let detach: (() => void) | null = null
+    function centerOn([x, y]: number[]) {
+      visualStyle?.setProperty('--hole-u', String(x / 100))
+      visualStyle?.setProperty('--hole-v', String(y / 100))
+    }
+    function loadPose(index: number) {
+      const source = '/medipick/pin-zoom/' + index + '.webp'
+      if (detail && detail.getAttribute('src') !== source) detail.src = source
+    }
+    function parkAt(index: number) {
+      if (!video || !detail || !film) return
+      nextPose = null
+      if (parked.current !== index || !parkedCenter.current) {
+        parkedCenter.current = failed || lastFrame < 0 ? pinAperture.poster : pinAperture.frames[index]
+      }
+      const [x, y] = parkedCenter.current
+      const [detailX, detailY] = pinZoom.centers[index / pinZoom.step]
+      parked.current = index
+      video.pause()
+      const frameTime = index / pinAperture.fps
+      if (video.readyState >= HTMLMediaElement.HAVE_METADATA && Math.abs(video.currentTime - frameTime) > .005) {
+        video.currentTime = frameTime
+      }
+      loadPose(index)
+      function showDetail() {
+        if (!active || !zoom.current || parked.current !== index || motion.matches) return
+        if (!film) return
+        // Register both renders by the cross, including the lower-resolution poster fallback.
+        film.style.setProperty('--pin-register-x', (x - detailX) + '%')
+        film.style.setProperty('--pin-register-y', (y - detailY) + '%')
+        centerOn([x, y])
+        film.dataset.detail = 'true'
+      }
+      if (detail.complete && detail.naturalWidth) showDetail()
+      else void detail.decode().then(showDetail).catch(() => {}) // The matching video frame or poster remains visible.
+    }
+    function followAperture(time: number) {
+      const index = Math.round(time * pinAperture.fps) % pinAperture.frames.length
+      const previous = lastFrame
+      lastFrame = index
+      if (parked.current !== null && zoom.current) return
+      if (film) delete film.dataset.detail
+      parked.current = null
+      centerOn(pinAperture.frames[index])
+      if (nextPose !== null && zoom.current && previous >= 0) {
+        const count = pinAperture.frames.length
+        if ((index - previous + count) % count >= (nextPose - previous + count) % count) {
+          parkAt(nextPose)
+        }
+      }
+    }
+    function showPoster() {
+      failed = true
+      video?.pause()
+      if (film) delete film.dataset.detail
+      parked.current = null
+      centerOn(pinAperture.poster)
+      if (zoom.current && !motion.matches) parkAt(0)
+    }
+    function syncPlayback() {
+      if (!video || !canvas || !film) return
+      if (motion.matches || !onScreen || document.hidden) {
+        video.pause()
+        if (motion.matches) { delete film.dataset.detail; centerOn(pinAperture.poster) }
+        return
+      }
+      if (zoom.current) {
+        if (parked.current !== null || failed || lastFrame < 0) {
+          parkAt(parked.current ?? 0)
+          return
+        }
+        nextPose = (Math.ceil(lastFrame / pinZoom.step) * pinZoom.step) % pinAperture.frames.length
+        loadPose(nextPose)
+        if (nextPose === lastFrame) { parkAt(lastFrame); return }
+      } else {
+        nextPose = null
+        if (failed) { delete film.dataset.detail; parked.current = null; centerOn(pinAperture.poster); return }
+      }
+      if (!detach) {
+        detach = attachCarePin(canvas, video, followAperture, showPoster)
+        if (!detach) { showPoster(); return }
+      }
+      if (!video.getAttribute('src')) video.src = '/medipick/medipick-care-pin-alpha.mp4'
+      // Some mobile power-saving modes keep the first-frame poster in place.
+      void video.play().catch(() => { if (active && zoom.current && video.paused && parked.current === null) parkAt(0) })
+    }
+    sync.current = syncPlayback
+    const observer = new IntersectionObserver(([entry]) => {
+      onScreen = entry.isIntersecting
+      syncPlayback()
+    })
+    observer.observe(stage)
+    motion.addEventListener('change', syncPlayback)
+    document.addEventListener('visibilitychange', syncPlayback)
+    return () => {
+      active = false
+      sync.current = null
+      observer.disconnect()
+      motion.removeEventListener('change', syncPlayback)
+      document.removeEventListener('visibilitychange', syncPlayback)
+      video.pause()
+      detach?.()
+      centerOn(pinAperture.poster)
+    }
+  }, [visible, visual])
+  return <div className="fv-sculpture-stage" aria-hidden="true" hidden={!visible}>
+    <div className="fv-sculpture-film" ref={filmRef}>
+      <canvas ref={canvasRef} width="480" height="640"/>
+      <img src="/medipick/medipick-care-pin.webp?v=alpha" alt="" width="1200" height="800" fetchPriority="high" draggable="false"/>
+      <video ref={videoRef} width="960" height="640" muted playsInline loop preload="none" disablePictureInPicture/>
+      <img className="fv-pin-detail" ref={detailRef} alt="" width="3072" height="3584" draggable="false"/>
+    </div>
+  </div>
+}
+
+export default function FilmVisual({ phase, progress, opening, consultTravel, children }: Props) {
   const visual = useRef<HTMLDivElement>(null)
   const origin = useMapOrigin(visual, phase, progress >= 1.96)
   const open = smooth(opening)
-  const flight = smooth(progress / .75)
-  const orbitAngle = (-151 + 231 * open + 79 * flight) * Math.PI / 180
-  const travel = smooth((progress - 2.015) / .285)
-  const through = smooth((progress - 2.30) / .54)
-  const pinInFlight = progress > 2.005 && progress < 2.86
-  const pinWidth = origin.diameter + travel * Math.min(74, origin.screen * .073)
+  const approach = smooth(progress / .34)
+  const enteringPin = consultTravel >= .24
+  const throughPin = enteringPin && progress < .83
+  // The pin passes in front of a nearly life-size conversation. After the opening
+  // clears the bubble, ease from that line of text to the full consultation shot.
+  const frameConsult = smooth((consultTravel - .47) / .32)
+  const travel = smooth((progress - 2) / .83)
+  const pinInFlight = progress > 2.001 && progress < 2.65
   const style: Variables = {
+    '--hole-u': pinAperture.poster[0] / 100,
+    '--hole-v': pinAperture.poster[1] / 100,
+    '--consult-scale': .86 + .14 * frameConsult,
+    '--consult-offset': 1 - frameConsult,
     '--fv-reviews-fade': smooth((progress - 5.18) / .64),
     '--fv-likes-fade': smooth((progress - 6.18) / .64),
-    '--fv-art-scale': .72 + .36 * open + 3.8 * flight ** 2,
-    '--fv-art-y': (4 - 6 * open - 27 * flight) + '%',
-    '--fv-art-x': (-4 + 4 * open - 30 * flight) + '%',
-    '--fv-roll': (-34 + 43 * open + 54 * flight) + 'deg',
-    '--fv-pitch': (17 - 26 * open - 12 * flight) + 'deg',
-    '--fv-yaw': (-32 + 45 * open + 22 * flight) + 'deg',
-    '--fv-pass': 1 - smooth((progress - .29) / .45),
-    '--fv-orbit-tilt': (-32 + 49 * open + 34 * flight) + 'deg',
-    '--fv-orbit-scale': .82 + .23 * open + 2.4 * flight,
-    '--fv-bead-x': (50 + 50 * Math.cos(orbitAngle)) + '%',
-    '--fv-bead-y': (50 + 50 * Math.sin(orbitAngle)) + '%',
-    '--fv-crown-scale': .82 + .26 * open + 1.4 * flight,
-    '--fv-pin-x': (100 * (origin.x + (.7 - origin.x) * travel)) + '%',
-    '--fv-pin-y': (100 * (origin.y + (.45 - origin.y) * travel - .055 * Math.sin(travel * Math.PI))) + '%',
-    '--fv-pin-scale': pinWidth / origin.screen,
-    '--fv-pin-size': origin.screen + 'px',
-    '--fv-iris-scale': origin.irisScale,
-    '--fv-pin-twist': (-16 * Math.sin(Math.PI * travel)) + 'deg',
-    '--fv-pin-wash': 100 * smooth(travel * 1.5) + '%',
-    '--fv-local-aperture': through,
-    '--fv-pin-opacity': 1 - smooth((progress - 2.49) / .34),
+    '--fv-art-scale': (1 + .11 * open) * 160 ** smooth(progress / .83),
+    '--fv-aim': approach,
+    '--fv-roll': (5 * open * (1 - approach)) + 'deg',
+    '--fv-ground-exit': 1 - smooth((progress - .55) / .18),
+    '--atlas-center-x': (100 * (origin.x + (.5 - origin.x) * travel)) + '%',
+    '--atlas-center-y': (100 * (origin.y + (.5 - origin.y) * travel)) + '%',
+    '--atlas-origin-size': origin.diameter + 'px',
+    '--fv-pin-scale': 1 + .48 * travel,
+    '--fv-pin-opacity': 1 - smooth((progress - 2.15) / .38),
   }
   for (const [i, name] of chapters.entries()) {
-    const reveal = smooth((progress - i - .24) / .54)
-    style[`--fv-${name}-fade`] = reveal
+    if (name !== 'chat') style[`--fv-${name}-fade`] = smooth((progress - i - .24) / .54)
     style[`--fv-${name}-parallax`] = (Math.max(-1, Math.min(1, progress - i - 1)) * -8) + '%'
   }
-  return <div ref={visual} className="film-visual" style={style} data-pin-in-flight={pinInFlight || undefined}>
+  return <div ref={visual} className="film-visual" style={style} data-pin-in-flight={pinInFlight || undefined} data-through-pin={throughPin || undefined}>
     <div className="fv-backdrops" aria-hidden="true">
+      <OpeningMap visible={progress < .73}/>
       <div className="fv-sheet fv-chat"><i className="fv-chat-frequency"/></div>
       <div className="fv-sheet fv-reasons"><div className="fv-optic"><i/><i/><i/><b/></div></div>
-      <div className="fv-sheet fv-map"><i className="fv-map-water"/></div>
+      <div className="fv-sheet fv-map"/>
       <div className="fv-sheet fv-doctors"><i className="fv-clinic-light"/></div>
       <div className="fv-sheet fv-booking"><div className="fv-paper-stage"><div className="fv-paper"><i/><i/><i/></div></div></div>
       <div className="fv-sheet fv-reviews"/>
       <div className="fv-sheet fv-likes"/>
     </div>
-    <div className="fv-flight" aria-hidden="true" hidden={progress >= .75}>
-      <div className="fv-crown"/>
-      <div className="fv-orbit"><i/><b/></div>
-      <img className="fv-art" src="/medipick/hero.webp" width="1200" height="1043" alt="" fetchPriority="high" draggable="false"/>
-    </div>
-    <div className="fv-frame" inert={phase === 0} aria-hidden={phase === 0 || undefined}>{children}</div>
+    <IntroSculpture visible={progress < .83} zooming={enteringPin} visual={visual}/>
+    <div className="fv-frame" inert={progress < .75} aria-hidden={progress < .75 || undefined}>{children}</div>
     <div className="fv-pin-transfer" aria-hidden="true" hidden={!pinInFlight}><i/></div>
   </div>
 }

@@ -1,0 +1,62 @@
+.medipick-home .vr-preview-unwritten { visibility: hidden; }
+.medipick-home .vr-preview-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  margin-top: 7px;
+}
+.medipick-home .vr-preview-actions .review-like { margin: 0; }
+.medipick-home .vr-preview-switch {
+  display: inline-flex;
+  align-items: center;
+}
+.medipick-home .vr-preview-switch[data-preview="filled"] .review-like-button:enabled[aria-pressed="false"] svg {
+  fill: currentColor;
+  color: var(--surface-blue);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .medipick-home .vr-preview-switch[data-preview="filled"] .review-like-button:enabled[aria-pressed="false"] svg { animation: vr-heart-stamp .45s ease-out; }
+  @keyframes vr-heart-stamp {
+    0% { transform: scale(.8); }
+    50% { transform: scale(1.28); }
+    100% { transform: scale(1); }
+  }
+  .medipick-home .sc-likes-stage {
+    --like-time: clamp(0, calc(1 + var(--likes-depth, 0)), 1);
+    --sheet-turn: clamp(0, calc((.88 - var(--like-time)) / .57), 1);
+    --paper-ink: clamp(0, calc((var(--like-time) - .65) / .22), 1);
+  }
+  .medipick-home .sc-likes-stage .vr-stage {
+    transform-origin: 50% 60%;
+    transform: perspective(1280px)
+      translate3d(calc(var(--sheet-turn) * 6vw), calc(var(--sheet-turn) * 13svh), 0)
+      rotateX(calc(var(--sheet-turn) * 31deg)) rotateY(calc(var(--sheet-turn) * -29deg))
+      rotateZ(calc(var(--sheet-turn) * -9deg));
+  }
+  .medipick-home .sc-likes-stage .vr-reader {
+    transform: none;
+    isolation: isolate;
+    background: var(--surface-paper);
+  }
+  .medipick-home .sc-likes-stage .vr-reader::before {
+    content: '';
+    position: absolute;
+    z-index: -1;
+    inset: 0;
+    border-radius: inherit;
+    pointer-events: none;
+    opacity: var(--sheet-turn);
+    background: linear-gradient(110deg, #cdd7e3, #f5f8fc 24%, #fff 44%, #e7ecf2 70%, #c6d0de);
+    background-size: 135% 100%;
+    background-position: calc(var(--sheet-turn) * 100%) 0;
+  }
+  .medipick-home .sc-likes-stage :is(.vr-reader-header, .vr-targets, .vr-library-links, .vr-status, .vr-status-button) {
+    opacity: var(--paper-ink);
+  }
+  .medipick-home .sc-likes-stage .vr-published {
+    opacity: var(--paper-ink);
+    translate: 0 calc((1 - var(--paper-ink)) * 19px);
+  }
+}

@@ -41,6 +41,8 @@ import {fetchAllHospitalPages,HOSPITAL_SEARCH_PAGE_SIZE,hospitalPageNumbers} fro
 import './hospitalSearch.css';
 import {currentPath, currentRoute, go, NAVIGATION_EVENT, replaceRoute} from './navigation';
 
+const brandMarkUrl = '/medipick-mark.svg?v=pin';
+
 function clearMemberQueries(client: QueryClient) {
   for (const key of ['reservations', 'admin-members', 'hospital-manage', 'my-reviews', 'hospital-reviews']) {
     client.removeQueries({queryKey: [key]});
@@ -241,7 +243,7 @@ export default function App(){
     : isSearchRoute(route) || hospitalDetail || pagePath === '/booking' ? 'search'
     : 'home';
   return <><a className="skip-link" href="#main-content" onClick={e=>{e.preventDefault();document.getElementById('main-content')?.focus();}}>본문으로 이동</a><header className={homeVisible?'site-header home-header':'site-header'} inert={homeVisible&&headerHidden} aria-hidden={homeVisible&&headerHidden||undefined}><div className="header-inner">
-    <a href="/" className="brand" aria-label="메디픽 홈"><span className="brand-mark" aria-hidden="true"><Plus size={26} strokeWidth={4}/></span><span>메디픽</span></a>
+    <a href="/" className="brand" aria-label="메디픽 홈"><img className="brand-mark" src={brandMarkUrl} width="30" height="30" alt=""/><span>메디픽</span></a>
     <nav className={mobileMenu?'nav open':'nav'} aria-label="주 메뉴">{profilePending?<a href="/complete-profile" className="active">가입 정보 입력</a>:<>
       <a href="/search" className={active==='search'?'active':''}>병원 찾기</a><a href="/chat" className={active==='chat'?'active':''}>AI 상담</a>{user?.role!=='HOSPITAL'&&<a href="/reservations" className={active==='reservations'?'active':''}>내 예약</a>}
       {user?.role==='HOSPITAL'?<a href="/hospital" className={active==='hospital'?'active':''}>우리 병원 관리</a>:user&&<a href="/mypage" className={active==='mypage'?'active':''}>마이페이지</a>}{user?.role==='ADMIN'&&<><a href="/admin" className={active==='admin'?'active':''}>일정 관리</a><a href="/admin/members" className={active==='members'?'active':''}>회원목록</a></>}
@@ -278,7 +280,7 @@ export default function App(){
       {!isHome&&!personalReviewScope&&!hospitalDetail&&!['/hospital','/booking','/reservations','/mypage','/admin','/admin/members','/login','/auth/social/callback','/complete-profile'].includes(pagePath)&&!isSearchRoute(route)&&!(pagePath==='/chat')&&<EmptyPage icon={<Search/>} title="페이지를 찾을 수 없어요" body="홈에서 다시 시작해 주세요." action="홈으로" onAction={()=>go('/')}/>}
       </>}
     </main>
-    <footer className="site-footer"><div className="footer-inner"><div><strong><img src="/medipick-mark.svg" width="22" height="22" alt="" aria-hidden="true"/> 메디픽</strong><p>내 증상과 진료 목적에 맞는 병원 찾기</p></div><div className="footer-note"><span>백엔드 실무 프로젝트 · 김도형 · 박다윗</span><p>등록한 병원의 의료진과 진료 일정으로 예약을 관리합니다.</p></div></div></footer>
+    <footer className="site-footer"><div className="footer-inner"><div><strong><img src={brandMarkUrl} width="22" height="22" alt=""/> 메디픽</strong><p>내 증상과 진료 목적에 맞는 병원 찾기</p></div><div className="footer-note"><span>백엔드 실무 프로젝트 · 김도형 · 박다윗</span><p>등록한 병원의 의료진과 진료 일정으로 예약을 관리합니다.</p></div></div></footer>
     {toast&&<div className="toast" role="status"><CheckCircle2 size={19}/>{toast}<button className="icon-button" onClick={()=>setToast('')} aria-label="알림 닫기"><X size={16}/></button></div>}
     {authMode&&authReady&&!profilePending&&<AuthDialog mode={authMode} setMode={setAuthMode} close={()=>{setAuthMode(null);setPreferredLogin(undefined);}} onSuccess={result=>completeLogin(result)} beforeSocialLogin={beforeSocialLogin} socialError={socialError} initialPreferredProvider={preferredLogin}/>}
     <div className="sr-only">AI 모델: {meta.data?.model || 'gpt-6.1-sol'}</div>
@@ -769,7 +771,7 @@ function AuthDialog({mode,setMode,close,onSuccess,beforeSocialLogin,socialError,
   const formClass=recovery?'recovery':registering?'register':'login';
 
   return <Dialog title={formTitle} className={'auth-dialog auth-dialog--'+formClass+(registering&&!recovery?' auth-dialog--stepped-signup':'')}
-    headingBrand={<span className="auth-brand"><span className="brand-mark" aria-hidden="true"><Plus size={17} strokeWidth={4}/></span>메디픽</span>}
+    headingBrand={<span className="auth-brand"><img className="brand-mark" src={brandMarkUrl} width="21" height="21" alt=""/>메디픽</span>}
     close={()=>{if(!busy)close();}}>
     {!recovery&&<div className="auth-account-tabs" role="tablist" aria-label="회원 유형"
       onKeyDown={event=>{

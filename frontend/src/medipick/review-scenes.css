@@ -10,7 +10,7 @@
   color: #213449;
   border: 1px solid #e3e5e5;
   border-radius: clamp(16px, 2vw, 28px);
-  background: #fffdf9;
+  background: #fff;
   box-shadow: 0 8px 22px -19px #21344985;
 }
 .vr-rating-card {
@@ -21,7 +21,6 @@
   padding: clamp(14px, 2vw, 30px);
   text-align: left;
 }
-.vr-rating-card:nth-child(2) { background: #fdf8f4; }
 .vr-card-type {
   color: #5b6573;
   font-size: .8rem;
@@ -42,7 +41,7 @@
   line-height: 1;
   white-space: nowrap;
 }
-.vr-score svg { align-self: center; width: clamp(18px, 2vw, 32px); height: auto; color: #ad701b; fill: #f6ca80; }
+.vr-score svg { align-self: center; width: clamp(18px, 2vw, 32px); height: auto; color: #3c6496; }
 .vr-score strong { font-size: clamp(2.25rem, 4.5vw, 5rem); letter-spacing: -.07em; }
 .vr-score small { color: #657283; font-size: .85rem; font-weight: 600; }
 .vr-card-foot {
