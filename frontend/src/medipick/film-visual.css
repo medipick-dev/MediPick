@@ -62,6 +62,11 @@
   height: 100%;
   object-fit: contain;
 }
+.fv-sculpture-film :is(canvas, img) {
+  /* Grade the film, poster and zoom stills together. Their lit blue midtone
+     (#2c65c8) becomes the interface accent (#365f96), keeping the highlights. */
+  filter: hue-rotate(-5deg) saturate(.64) brightness(.94);
+}
 .fv-sculpture-film video { opacity: 0; }
 .fv-sculpture-film canvas {
   position: absolute;

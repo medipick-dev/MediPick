@@ -121,8 +121,8 @@ def render_row(field, rotation, size, rgba, row):
         strip = softbox(rx,ry,rz,-.56,.78,.28,18.,.76)
         side = softbox(rx,ry,rz,.79,.40,-.38,12.,1.56)
         lower = softbox(rx,ry,rz,.85,-.42,.21,5.,.73)
-        # Keep the lacquer the same hue as the #2963CA web icon. The lighter
-        # edges come from neutral studio reflections, not a second pigment.
+        # Render the blue lacquer with neutral studio reflections. The opening
+        # applies the same brand color grade to the film, poster and zoom stills.
         spec = .47*strip + .21*side + .12*(1-view)**3
         diffuse = bright * (1. + .017*y - .009*x)
         color = (WEB_BLUE[0]*diffuse+.034*gloss+.025*lower+spec,

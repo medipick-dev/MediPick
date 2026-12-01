@@ -60,10 +60,6 @@
 .medipick-home .film-intro {
   top: calc(var(--intro-caption-top) + var(--intro-trim));
 }
-.medipick-home .film-intro-actions a:first-child {
-  background: #2963ca;
-  border-color: #2963ca;
-}
 .medipick-home .film-word-frame h2 { color: #17293e; }
 .medipick-home .film-search form {
   border-color: #c6d3e0; box-shadow: 0 9px 30px #23394d0c;

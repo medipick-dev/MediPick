@@ -41,7 +41,7 @@ import {fetchAllHospitalPages,HOSPITAL_SEARCH_PAGE_SIZE,hospitalPageNumbers} fro
 import './hospitalSearch.css';
 import {currentPath, currentRoute, go, NAVIGATION_EVENT, replaceRoute} from './navigation';
 
-const brandMarkUrl = '/medipick-mark.svg?v=pin';
+const brandMarkUrl = '/medipick-mark.svg?v=365f96';
 
 function clearMemberQueries(client: QueryClient) {
   for (const key of ['reservations', 'admin-members', 'hospital-manage', 'my-reviews', 'hospital-reviews']) {
