@@ -16,6 +16,31 @@
 .my-review-heading a { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; color: var(--accent-strong); font-size: .85rem; font-weight: 570; }
 .my-review-toolbar { display: flex; justify-content: flex-end; padding-bottom: 12px; border-bottom: 1px solid var(--line); margin-bottom: 4px; }
 .my-review-page .my-review-list > li { padding-block: 18px; }
+.my-review-date-guide { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 6px 16px; margin: -8px 0 22px; color: var(--muted); font-size: .88rem; }
+.my-review-date-guide > span { font-size: .79rem; white-space: nowrap; }
+.my-review-days { display: grid; gap: 22px; }
+.review-day { min-width: 0; border: 1px solid var(--line); border-radius: 18px; background: #fff; overflow: hidden; }
+.review-day-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px 16px; padding: 15px 22px; background: #f5f8fc; border-bottom: 1px solid var(--line); }
+.review-day-heading h2 { display: flex; align-items: center; gap: 9px; margin: 0; font-size: .96rem; font-weight: 650; line-height: 1.5; color: #314c6b; }
+.review-day-heading h2 svg { flex-shrink: 0; color: #6b83a1; }
+.review-day-heading > span { flex-shrink: 0; color: var(--muted); font-size: .78rem; }
+.review-day-hospitals { padding: 0 22px; }
+.review-hospital-group { min-width: 0; padding: 4px 0; }
+.review-hospital-group + .review-hospital-group { border-top: 1px solid #cbd6e3; margin-top: 6px; padding-top: 10px; }
+.review-hospital-name { margin: 14px 0 0; color: #586e88; font-size: .88rem; font-weight: 600; line-height: 1.6; overflow-wrap: anywhere; }
+.review-day .review-day-items > li { display: grid; grid-template-columns: minmax(0, 1fr) max-content max-content; align-items: center; gap: 10px 20px; min-width: 0; padding: 17px 0; border-top: 0; }
+.review-day .review-day-items > li + li { border-top: 1px solid #edf1f6; }
+.review-day .published-review-context { grid-column: 1; grid-row: 1; flex-direction: row; align-items: baseline; gap: 4px 9px; margin-bottom: 0; }
+.review-day .published-review-context strong { font-size: 1rem; }
+.review-day .published-review-context span { color: #586e88; font-weight: 550; white-space: nowrap; }
+.review-day .published-review-heading { grid-column: 2; grid-row: 1; }
+.review-day .published-review-comment { grid-column: 1 / -1; margin: 0; font-size: .91rem; line-height: 1.75; }
+.review-day .review-day-items > li > .muted { grid-column: 1 / -1; }
+.review-day .review-like { display: contents; }
+.review-day .review-like-button { grid-column: 3; grid-row: 1; justify-self: end; }
+.review-day .review-like-error { grid-column: 1 / -1; overflow-wrap: anywhere; }
+.my-review-load-more { display: flex; flex-direction: column; align-items: center; gap: 10px; margin-top: 24px; }
+.my-review-load-more > p { margin: 0; color: var(--muted); font-size: .85rem; text-align: center; }
 .my-reviews-empty { padding: clamp(32px, 6vw, 64px) 10px; text-align: center; }
 .my-reviews-empty > svg { color: #758aa3; }
 .my-reviews-empty h2 { font-size: 1.12rem; margin: 9px 0 4px; }
@@ -24,4 +49,14 @@
   .page-wrap.my-review-page { width: calc(100% - 32px); padding: 16px 0 42px; }
   .my-review-heading { margin: 10px 0 15px; }
   .my-review-links { grid-template-columns: 1fr; gap: 6px; }
+  .my-review-date-guide { margin: 0 0 18px; font-size: .82rem; }
+  .my-review-days { gap: 16px; }
+  .review-day-heading { padding: 13px 16px; gap: 8px; }
+  .review-day-heading h2 { gap: 7px; font-size: .87rem; }
+  .review-day-heading > span { font-size: .74rem; }
+  .review-day-hospitals { padding: 0 16px; }
+  .review-day .review-day-items > li { grid-template-columns: minmax(0, 1fr) auto; gap: 10px 12px; padding: 15px 0; }
+  .review-day .published-review-context { grid-column: 1 / -1; }
+  .review-day .published-review-heading { grid-column: 1; grid-row: 2; align-self: center; }
+  .review-day .review-like-button { grid-column: 2; grid-row: 2; }
 }

@@ -2,6 +2,7 @@ import {useEffect, useId, useRef, useState} from 'react';
 import type {FormEvent} from 'react';
 import {createPortal} from 'react-dom';
 import {useMutation, useQuery, useQueryClient} from '@tanstack/react-query';
+import type {InfiniteData} from '@tanstack/react-query';
 import {CheckCircle2, ChevronLeft, ChevronRight, CircleX, Heart, LoaderCircle, PenLine, Star} from 'lucide-react';
 import {api, ApiError, dateLabel, timeLabel} from './api';
 import type {Reservation, ReviewLike, ReviewPage, ReviewSort, ReviewTarget, User, VisitReview} from './api';
@@ -210,7 +211,10 @@ function ReviewLikeButton({review, user, onLogin}: {review: VisitReview; user: U
       queryClient.setQueriesData<ReviewPage>({
         predicate: ({queryKey}) => queryKey[0] === 'hospital-reviews' && queryKey[2] === user.id,
       }, update);
-      queryClient.setQueriesData<ReviewPage>({queryKey: ['my-reviews', user.id]}, update);
+      queryClient.setQueriesData<ReviewPage | InfiniteData<ReviewPage>>({queryKey: ['my-reviews', user.id]}, data => {
+        if (!data) return data;
+        return 'pages' in data ? {...data, pages: data.pages.map(page => update(page)!)} : update(data);
+      });
       if (!state.likedByMe) {
         queryClient.setQueriesData<ReviewPage>({queryKey: ['my-reviews', user.id, 'LIKED']}, page =>
           page?.items.some(matches) ? {...page, items: page.items.filter(item => !matches(item))} : page,
@@ -259,11 +263,11 @@ function ReviewLikeButton({review, user, onLogin}: {review: VisitReview; user: U
 }
 
 type PublishedReviewItemProps = {
-  review: VisitReview; user: User | null; onLogin?: () => void; showContext?: boolean;
+  review: VisitReview; user: User | null; onLogin?: () => void; showContext?: boolean; hideDate?: boolean; hideAuthor?: boolean; withinHospital?: boolean;
   onShowDoctor?: (id: string, name: string) => void;
 };
 
-export function PublishedReviewItem({review, user, onLogin, showContext, onShowDoctor}: PublishedReviewItemProps) {
+export function PublishedReviewItem({review, user, onLogin, showContext, hideDate = false, hideAuthor = false, withinHospital = false, onShowDoctor}: PublishedReviewItemProps) {
   const {doctorId} = review;
   const doctorName = review.target === 'DOCTOR' ? review.doctorName : undefined;
   const likedAt = showContext ? review.likedAt : undefined;
@@ -271,7 +275,8 @@ export function PublishedReviewItem({review, user, onLogin, showContext, onShowD
   return (
     <li>
       {showContext && <div className="published-review-context">
-        <strong>{review.hospitalName}</strong><span>{doctorName ? doctorName + ' 의료진 리뷰' : targetName[review.target] + ' 리뷰'}</span>
+        <strong>{withinHospital && review.target === 'DOCTOR' ? doctorName || '의료진' : review.hospitalName}</strong>
+        <span>{doctorName && !withinHospital ? doctorName + ' 의료진 리뷰' : targetName[review.target] + ' 리뷰'}</span>
         {review.hospitalAvailable === false && <small>병원 상세 정보 없음</small>}
       </div>}
       {doctorName && onShowDoctor && <div className="published-review-context">
@@ -282,10 +287,10 @@ export function PublishedReviewItem({review, user, onLogin, showContext, onShowD
       </div>}
       <div className="published-review-heading">
         <div className="published-review-byline">
-          <strong className="review-author"><span className="sr-only">작성자 </span>{review.authorNameMasked || '익명'}</strong>
+          {!hideAuthor && <strong className="review-author"><span className="sr-only">작성자 </span>{review.authorNameMasked || '익명'}</strong>}
           <PublishedScore label={targetName[review.target]} score={review.rating}/>
         </div>
-        <time dateTime={displayDate}>{likedAt && '좋아요한 날 · '}{dateFormat.format(new Date(displayDate))}</time>
+        {!hideDate && <time dateTime={displayDate}>{likedAt && '좋아요한 날 · '}{dateFormat.format(new Date(displayDate))}</time>}
       </div>
       {review.isCombinedReview && <small className="muted">병원·의료진 통합 리뷰</small>}
       {review.comment && <p className="published-review-comment">{review.comment}</p>}
