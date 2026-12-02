@@ -54,6 +54,7 @@ import MyReviewsPage, { MyReviewLinks } from './MyReviewsPage';
 import ReviewRatingSummary from './ReviewRatingSummary';
 import ServicePageHeading from './ServicePageHeading';
 import Dialog from './Dialog';
+import MotionSettingsNotice from './MotionSettingsNotice';
 import { CompletedReviewAction } from './HospitalReviews';
 import PhoneInput from './PhoneInput';
 import PasswordChange from './PasswordChange';
@@ -987,6 +988,7 @@ export default function App() {
                     initialPreferredProvider={preferredLogin}
                 />
             )}
+            <MotionSettingsNotice enabled={homeVisible && !authMode} />
             <div className="sr-only">AI 모델: {meta.data?.model || 'gpt-6.1-sol'}</div>
         </>
     );

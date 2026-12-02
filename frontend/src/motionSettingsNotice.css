@@ -1,0 +1,159 @@
+.dialog-overlay:has(.motion-settings-notice) {
+    z-index: 150;
+    background: rgba(32, 48, 66, 0.28);
+    backdrop-filter: blur(9px);
+    -webkit-backdrop-filter: blur(9px);
+}
+
+.dialog.motion-settings-notice {
+    width: 540px;
+    padding: 32px;
+    border-radius: 24px;
+}
+
+.motion-settings-notice .dialog-heading {
+    position: relative;
+    align-items: flex-start;
+    gap: 12px;
+    margin-bottom: 16px;
+}
+
+.motion-settings-notice .dialog-heading > .icon-button {
+    position: absolute;
+    top: 0;
+    right: 0;
+}
+
+.motion-settings-notice .dialog-heading h2 {
+    margin-top: 18px;
+    font-size: clamp(21px, 2.1vw, 25px);
+    line-height: 1.45;
+    letter-spacing: -0.05em;
+    word-break: keep-all;
+}
+
+.motion-settings-icon {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 54px;
+    height: 54px;
+    border-radius: 16px;
+    color: #365f96;
+    background: #edf2f8;
+}
+
+.motion-settings-intro {
+    color: #586572;
+    font-size: 15px;
+    line-height: 1.8;
+    word-break: keep-all;
+}
+
+.motion-settings-guide {
+    margin-block: 24px;
+    padding: 20px;
+    border: 1px solid #dce4ed;
+    border-radius: 16px;
+    background: #f6f8fb;
+}
+
+.motion-settings-platform {
+    margin: 0 0 8px;
+    font-size: 13px;
+    font-weight: 700;
+    color: #365f96;
+}
+
+.motion-settings-path {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    padding: 0;
+    margin: 0;
+    list-style: none;
+    color: #586572;
+    font-size: 13px;
+}
+
+.motion-settings-path li {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.motion-settings-option {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin: 18px 0 0;
+    padding-top: 16px;
+    border-top: 1px solid #dce4ed;
+    font-size: 17px;
+}
+
+.motion-settings-option > span {
+    color: #365f96;
+    font-weight: 700;
+    white-space: nowrap;
+}
+
+.motion-settings-open {
+    width: 100%;
+    min-height: 48px;
+    gap: 8px;
+}
+
+.motion-settings-return {
+    margin: 12px 0 20px;
+    color: #64748b;
+    font-size: 12px;
+    line-height: 1.6;
+    text-align: center;
+}
+
+.motion-settings-help {
+    font-size: 13px;
+    line-height: 1.7;
+    color: #586572;
+}
+
+.motion-settings-help summary {
+    cursor: pointer;
+}
+
+.motion-settings-help p {
+    margin-block: 10px;
+}
+
+.motion-settings-help a {
+    display: inline-block;
+    color: #365f96;
+    text-decoration: underline;
+    text-underline-offset: 3px;
+}
+
+.motion-settings-dismiss {
+    display: block;
+    min-height: 40px;
+    margin: 18px auto 0;
+    padding: 6px 12px;
+    border: 0;
+    background: transparent;
+    color: #586572;
+    font: inherit;
+    font-size: 13px;
+    cursor: pointer;
+}
+
+@media (max-width: 600px) {
+    .dialog.motion-settings-notice {
+        padding: 22px;
+        border-radius: 20px;
+    }
+
+    .motion-settings-guide {
+        padding: 16px;
+    }
+}
