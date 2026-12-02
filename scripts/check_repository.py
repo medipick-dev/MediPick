@@ -36,17 +36,23 @@ def check_pr(pr):
 def main():
     errors = []
     for name in [
-        'README.md', 'CONTRIBUTING.md', 'backend/README.md', 'frontend/README.md',
-        'backend/.env.example', 'frontend/.env.example', 'docs/branch-strategy.md',
-        'docs/api-contract.md', 'docs/database.md', 'docs/repository-settings.md',
-        '.github/pull_request_template.md', '.github/ISSUE_TEMPLATE/task.yml',
+        'README.md',
+        'CONTRIBUTING.md',
+        'backend/README.md',
+        'frontend/README.md',
+        'backend/.env.example',
+        'frontend/.env.example',
+        'docs/branch-strategy.md',
+        'docs/api-contract.md',
+        'docs/database.md',
+        'docs/repository-settings.md',
+        '.github/pull_request_template.md',
+        '.github/ISSUE_TEMPLATE/task.yml',
     ]:
         if not (ROOT / name).is_file():
             errors.append(f'필수 파일 누락: {name}')
 
-    tracked = subprocess.check_output(
-        ['git', 'ls-files', '-z'], cwd=ROOT
-    ).decode().split('\0')
+    tracked = subprocess.check_output(['git', 'ls-files', '-z'], cwd=ROOT).decode().split('\0')
     for name in filter(None, tracked):
         path = ROOT / name
         if (path.name == '.env' or path.name.startswith('.env.')) and path.name != '.env.example':

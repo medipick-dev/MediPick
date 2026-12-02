@@ -13,13 +13,18 @@ import org.springframework.web.bind.annotation.RestController;
 
 @RestController
 public class ChatController {
+
     private final ChatService chat;
-    public ChatController(ChatService chat) { this.chat = chat; }
+
+    public ChatController(ChatService chat) {
+        this.chat = chat;
+    }
+
     @PostMapping("/api/chat")
     public ResponseEntity<Map<String, Object>> chat(@RequestBody Map<String, Object> body, HttpServletRequest request) {
         Authentication auth = SecurityContextHolder.getContext().getAuthentication();
-        UserPrincipal member = auth != null && auth.isAuthenticated()
-            && auth.getPrincipal() instanceof UserPrincipal user ? user : null;
+        UserPrincipal member =
+            auth != null && auth.isAuthenticated() && auth.getPrincipal() instanceof UserPrincipal user ? user : null;
         ChatService.requireMember(member);
         return ResponseEntity.ok().cacheControl(CacheControl.noStore().cachePrivate()).body(chat.chat(body, member));
     }

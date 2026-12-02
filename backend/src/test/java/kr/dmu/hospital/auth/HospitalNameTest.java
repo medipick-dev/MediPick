@@ -4,10 +4,10 @@ import org.bson.Document;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
-
 import static org.junit.jupiter.api.Assertions.*;
 
 class HospitalNameTest {
+
     @ParameterizedTest
     @CsvSource({
         "의료법인 자산의료재단 제천서울병원, 제천서울병원",
@@ -57,7 +57,8 @@ class HospitalNameTest {
         assertEquals(expected, HospitalName.displayName(expected));
     }
 
-    @Test void displayDoesNotWeakenLegalOperatorMatching() {
+    @Test
+    void displayDoesNotWeakenLegalOperatorMatching() {
         String first = "의료법인 샘물의료재단 새봄의원";
         String second = "의료법인 다른의료재단 새봄의원";
         assertEquals(HospitalName.displayName(first), HospitalName.displayName(second));
@@ -68,10 +69,14 @@ class HospitalNameTest {
         assertEquals("", HospitalName.displayName("  "));
     }
 
-    @Test void hospitalSessionDisplayDoesNotChangePersonalNamesOrIdentity() {
-        Document raw = new Document("_id", "owner-id").append("name", "대진의료재단 분당제생병원")
-                .append("loginId", "hospital-account").append("role", "HOSPITAL")
-                .append("hospitalId", "hospital-id").append("businessNumber", "1234567890");
+    @Test
+    void hospitalSessionDisplayDoesNotChangePersonalNamesOrIdentity() {
+        Document raw = new Document("_id", "owner-id")
+            .append("name", "대진의료재단 분당제생병원")
+            .append("loginId", "hospital-account")
+            .append("role", "HOSPITAL")
+            .append("hospitalId", "hospital-id")
+            .append("businessNumber", "1234567890");
         UserPrincipal hospital = new UserPrincipal(raw);
         assertEquals("분당제생병원", hospital.getName());
         assertEquals("분당제생병원", hospital.toPublic().get("name"));

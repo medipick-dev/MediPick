@@ -1,65 +1,74 @@
-.medipick-home .vr-score strong { font-variant-numeric: tabular-nums; }
+.medipick-home .vr-score strong {
+    font-variant-numeric: tabular-nums;
+}
 
 .medipick-home .vr-score .vr-score-star {
-  flex: none;
-  color: #3c6496;
-  filter: drop-shadow(0 2px 0 #7295c1) drop-shadow(0 3px 3px #466a922d);
+    flex: none;
+    color: #3c6496;
+    filter: drop-shadow(0 2px 0 #7295c1) drop-shadow(0 3px 3px #466a922d);
 }
-.medipick-home .vr-score .vr-score-star[data-rated="false"] { color: #718198; filter: none; }
+.medipick-home .vr-score .vr-score-star[data-rated='false'] {
+    color: #718198;
+    filter: none;
+}
 
 @media (prefers-reduced-motion: no-preference) {
-  .medipick-home .sc-reviews-stage .vr-ratings {
-    perspective: 1100px;
-    perspective-origin: 50% 54%;
-  }
+    .medipick-home .sc-reviews-stage .vr-ratings {
+        perspective: 1100px;
+        perspective-origin: 50% 54%;
+    }
 
-  /* Each sheet hinges around its inside edge. The second opens a beat later. */
-  .medipick-home .sc-reviews-stage .vr-rating-card {
-    --open: var(--reviews-reveal, 1);
-    --fold: calc(1 - var(--open));
-    --exit: clamp(0, calc((var(--reviews-depth, 0) - .12) / .64), 1);
-    --ink: clamp(0, calc((var(--open) - .26) / .67), 1);
-    --side: 1;
-    --lift: clamp(24px, 8svh, 85px);
-    transform-origin: 100% 75%;
-    transform:
-      translate3d(calc(var(--side) * (var(--fold) * 32% - var(--exit) * 13%)), calc(var(--fold) * var(--lift) - var(--exit) * 18px), calc(var(--fold) * -75px))
-      rotateY(calc(var(--side) * (var(--fold) * -74deg + var(--exit) * 19deg)))
-      rotateX(calc(var(--fold) * 17deg))
-      rotateZ(calc(var(--side) * var(--fold) * -9deg));
-  }
-  .medipick-home .sc-reviews-stage .vr-rating-card:nth-child(2) {
-    --open: clamp(0, calc((var(--second-rating-reveal, 1) - .10) / .90), 1);
-    --side: -1;
-    --lift: clamp(36px, 12svh, 118px);
-    transform-origin: 0 65%;
-  }
+    /* Each sheet hinges around its inside edge. The second opens a beat later. */
+    .medipick-home .sc-reviews-stage .vr-rating-card {
+        --open: var(--reviews-reveal, 1);
+        --fold: calc(1 - var(--open));
+        --exit: clamp(0, calc((var(--reviews-depth, 0) - 0.12) / 0.64), 1);
+        --ink: clamp(0, calc((var(--open) - 0.26) / 0.67), 1);
+        --side: 1;
+        --lift: clamp(24px, 8svh, 85px);
+        transform-origin: 100% 75%;
+        transform: translate3d(
+                calc(var(--side) * (var(--fold) * 32% - var(--exit) * 13%)),
+                calc(var(--fold) * var(--lift) - var(--exit) * 18px),
+                calc(var(--fold) * -75px)
+            )
+            rotateY(calc(var(--side) * (var(--fold) * -74deg + var(--exit) * 19deg)))
+            rotateX(calc(var(--fold) * 17deg)) rotateZ(calc(var(--side) * var(--fold) * -9deg));
+    }
+    .medipick-home .sc-reviews-stage .vr-rating-card:nth-child(2) {
+        --open: clamp(0, calc((var(--second-rating-reveal, 1) - 0.1) / 0.9), 1);
+        --side: -1;
+        --lift: clamp(36px, 12svh, 118px);
+        transform-origin: 0 65%;
+    }
 
-  /* Light crosses the paper only while it turns toward the viewer. */
-  .medipick-home .sc-reviews-stage .vr-rating-card::after {
-    content: '';
-    pointer-events: none;
-    position: absolute;
-    inset: 0;
-    border-radius: inherit;
-    background: linear-gradient(112deg, transparent 24%, #fff9 42%, #fff0 55%, #37507122 88%);
-    background-size: 180% 100%;
-    background-position: calc(var(--open) * 100%) 0;
-    opacity: calc(3 * var(--open) * var(--fold));
-  }
-  .medipick-home .sc-reviews-stage .vr-score-star[data-rated="true"] {
-    transform: perspective(320px) translateY(calc((1 - var(--ink)) * -12px))
-      rotateY(calc(var(--side) * (1 - var(--ink)) * 156deg))
-      rotateZ(calc(var(--side) * (1 - var(--ink)) * -24deg))
-      scale(calc(.67 + .33 * var(--ink)));
-  }
-  .medipick-home .sc-reviews-stage .vr-score :is(strong, small) {
-    opacity: var(--ink);
-    transform: translateY(calc((1 - var(--ink)) * 12px));
-  }
+    /* Light crosses the paper only while it turns toward the viewer. */
+    .medipick-home .sc-reviews-stage .vr-rating-card::after {
+        content: '';
+        pointer-events: none;
+        position: absolute;
+        inset: 0;
+        border-radius: inherit;
+        background: linear-gradient(112deg, transparent 24%, #fff9 42%, #fff0 55%, #37507122 88%);
+        background-size: 180% 100%;
+        background-position: calc(var(--open) * 100%) 0;
+        opacity: calc(3 * var(--open) * var(--fold));
+    }
+    .medipick-home .sc-reviews-stage .vr-score-star[data-rated='true'] {
+        transform: perspective(320px) translateY(calc((1 - var(--ink)) * -12px))
+            rotateY(calc(var(--side) * (1 - var(--ink)) * 156deg))
+            rotateZ(calc(var(--side) * (1 - var(--ink)) * -24deg))
+            scale(calc(0.67 + 0.33 * var(--ink)));
+    }
+    .medipick-home .sc-reviews-stage .vr-score :is(strong, small) {
+        opacity: var(--ink);
+        transform: translateY(calc((1 - var(--ink)) * 12px));
+    }
 }
 
 /* Give the paper room to turn, while compact landscape still scrolls internally. */
 @media (prefers-reduced-motion: no-preference) and (min-height: 600px) {
-  .medipick-home .sc-reviews-stage .vr-stage { overflow: visible; }
+    .medipick-home .sc-reviews-stage .vr-stage {
+        overflow: visible;
+    }
 }

@@ -9,11 +9,14 @@ import org.springframework.stereotype.Component;
 
 @Component
 public class VerificationMailSender {
+
     private final String username;
     private final JavaMailSenderImpl sender;
 
-    public VerificationMailSender(@Value("${app.verification.smtp-username:}") String username,
-            @Value("${app.verification.smtp-password:}") String password) {
+    public VerificationMailSender(
+        @Value("${app.verification.smtp-username:}") String username,
+        @Value("${app.verification.smtp-password:}") String password
+    ) {
         this.username = username.trim();
         sender = new JavaMailSenderImpl();
         sender.setHost("smtp.gmail.com");
@@ -36,14 +39,22 @@ public class VerificationMailSender {
     }
 
     public void sendCode(String email, String code) {
-        if (!enabled()) throw unavailable();
+        if (!enabled())
+            throw unavailable();
         SimpleMailMessage message = new SimpleMailMessage();
         message.setFrom(username);
         message.setTo(email);
         message.setSubject("메디픽 이메일 인증번호");
-        message.setText("메디픽 이메일 인증번호는 " + code + " 입니다.\n\n5분 안에 화면에 입력해 주세요.\n본인이 요청하지 않았다면 이 메일을 무시해 주세요.");
-        try { sender.send(message); }
-        catch (RuntimeException error) { throw unavailable(); }
+        message.setText(
+            "메디픽 이메일 인증번호는 " +
+                code +
+                " 입니다.\n\n5분 안에 화면에 입력해 주세요.\n본인이 요청하지 않았다면 이 메일을 무시해 주세요."
+        );
+        try {
+            sender.send(message);
+        } catch (RuntimeException error) {
+            throw unavailable();
+        }
     }
 
     private static ApiException unavailable() {

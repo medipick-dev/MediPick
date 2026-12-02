@@ -23,7 +23,6 @@ import org.springframework.data.mongodb.core.query.Update;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
-
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -34,6 +33,7 @@ import java.util.function.Supplier;
 
 @Service
 public class BookingService {
+
     private static final ZoneId SEOUL = ZoneId.of("Asia/Seoul");
     private static final int RETRIES = 8;
     private static final Duration REVIEW_WINDOW = Duration.ofDays(7);
@@ -50,10 +50,25 @@ public class BookingService {
 
     public List<Document> doctors(String hospitalId, String departmentCode) {
         requireRegisteredHospital(hospitalId);
-        if (!Departments.contains(departmentCode)) throw new ApiException(400, "지원하는 진료과를 선택해 주세요.");
-        Query selection = Query.query(Criteria.where("hospitalId").is(hospitalId)
-                .and("departmentCode").is(departmentCode).and("active").is(true).and("isVirtual").is(false).and("deleted").ne(true));
-        List<Document> result = mongo.find(selection.with(Sort.by("displayOrder", "name", "_id")), Document.class, "doctors");
+        if (!Departments.contains(departmentCode))
+            throw new ApiException(400, "지원하는 진료과를 선택해 주세요.");
+        Query selection = Query.query(
+            Criteria.where("hospitalId")
+                .is(hospitalId)
+                .and("departmentCode")
+                .is(departmentCode)
+                .and("active")
+                .is(true)
+                .and("isVirtual")
+                .is(false)
+                .and("deleted")
+                .ne(true)
+        );
+        List<Document> result = mongo.find(
+            selection.with(Sort.by("displayOrder", "name", "_id")),
+            Document.class,
+            "doctors"
+        );
         List<Document> views = new ArrayList<>();
         for (Document doctor : result) {
             views.add(doctorView(doctor));
@@ -75,13 +90,18 @@ public class BookingService {
         Criteria criteria = Criteria.where("doctorId").is(doctorId).and("startAt").gte(start).lt(end);
         List<Document> found = mongo.find(Query.query(criteria).with(Sort.by("startAt")), Document.class, "timeSlots");
         Map<Date, Document> byTime = new TreeMap<>();
-        for (Document planned : PlannedSchedules.slots(doctor, date)) byTime.put(planned.getDate("startAt"), planned);
+        for (Document planned : PlannedSchedules.slots(doctor, date))
+            byTime.put(planned.getDate("startAt"), planned);
         // Explicit rows, including closures and legacy virtual rows, always override the plan.
-        for (Document stored : found) byTime.put(stored.getDate("startAt"), stored);
+        for (Document stored : found)
+            byTime.put(stored.getDate("startAt"), stored);
         List<Document> result = new ArrayList<>();
         Date now = new Date();
         for (Document slot : byTime.values()) {
-            if ((admin || Boolean.FALSE.equals(slot.getBoolean("isVirtual"))) && (admin || slot.getDate("startAt").after(now))) {
+            if (
+                (admin || Boolean.FALSE.equals(slot.getBoolean("isVirtual"))) &&
+                (admin || slot.getDate("startAt").after(now))
+            ) {
                 result.add(slotView(slot));
             }
         }
@@ -89,8 +109,11 @@ public class BookingService {
     }
 
     public List<Document> reservations(String userId) {
-        List<Document> found = mongo.find(Query.query(Criteria.where("userId").is(userId))
-                .with(Sort.by(Sort.Direction.DESC, "startAt")), Document.class, "reservations");
+        List<Document> found = mongo.find(
+            Query.query(Criteria.where("userId").is(userId)).with(Sort.by(Sort.Direction.DESC, "startAt")),
+            Document.class,
+            "reservations"
+        );
         List<Document> result = new ArrayList<>();
         for (Document reservation : found) {
             Document view = reservationView(reservation);
@@ -116,7 +139,9 @@ public class BookingService {
                 throw new ApiException(409, "진료가 완료된 예약에만 리뷰를 작성할 수 있어요.");
             }
             VisitReviewInput.Target target = input.target();
-            if (reservation.getBoolean("reviewSubmitted", false) || reservation.getBoolean(target.submittedField, false)) {
+            if (
+                reservation.getBoolean("reviewSubmitted", false) || reservation.getBoolean(target.submittedField, false)
+            ) {
                 throw new ApiException(409, "이미 이 대상의 리뷰를 작성했어요.");
             }
             Date completedAt = reservation.getDate("completedAt");
@@ -126,18 +151,21 @@ public class BookingService {
             }
             // The private key allows each target once per visit. Only publicId is published.
             Document review = new Document("_id", reservationId + ":" + target.name())
-                    .append("publicId", UUID.randomUUID().toString())
-                    .append("target", target.name())
-                    .append("hospitalId", reservation.getString("hospitalId"))
-                    .append("hospitalName", HospitalName.displayName(reservation.getString("hospitalName")))
-                    .append("doctorId", reservation.getString("doctorId"))
-                    .append("doctorName", reservation.getString("doctorName"))
-                    .append(target.ratingField, input.rating())
-                    .append("comment", input.comment())
-                    .append("createdAt", Date.from(now));
+                .append("publicId", UUID.randomUUID().toString())
+                .append("target", target.name())
+                .append("hospitalId", reservation.getString("hospitalId"))
+                .append("hospitalName", HospitalName.displayName(reservation.getString("hospitalName")))
+                .append("doctorId", reservation.getString("doctorId"))
+                .append("doctorName", reservation.getString("doctorName"))
+                .append(target.ratingField, input.rating())
+                .append("comment", input.comment())
+                .append("createdAt", Date.from(now));
             mongo.insert(review, "reviews");
-            mongo.updateFirst(Query.query(Criteria.where("_id").is(reservationId)),
-                    new Update().set(target.submittedField, true), "reservations");
+            mongo.updateFirst(
+                Query.query(Criteria.where("_id").is(reservationId)),
+                new Update().set(target.submittedField, true),
+                "reservations"
+            );
             return VisitReviews.view(review, target, false, author.get("name"));
         });
     }
@@ -146,12 +174,25 @@ public class BookingService {
         return !now.isBefore(completedAt) && now.isBefore(completedAt.plus(REVIEW_WINDOW));
     }
 
-    public Document hospitalReviews(String hospitalId, VisitReviewInput.Target target, String doctorId, int page, int size) {
+    public Document hospitalReviews(
+        String hospitalId,
+        VisitReviewInput.Target target,
+        String doctorId,
+        int page,
+        int size
+    ) {
         return hospitalReviews(hospitalId, target, doctorId, "LIKES", page, size, null);
     }
 
-    public Document hospitalReviews(String hospitalId, VisitReviewInput.Target target, String doctorId,
-                                   String sort, int page, int size, String viewerId) {
+    public Document hospitalReviews(
+        String hospitalId,
+        VisitReviewInput.Target target,
+        String doctorId,
+        String sort,
+        int page,
+        int size,
+        String viewerId
+    ) {
         requireRegisteredHospital(hospitalId);
         return reviews.hospital(hospitalId, target, doctorId, sort, page, size, viewerId);
     }
@@ -166,7 +207,8 @@ public class BookingService {
             requireReviewMember(userId);
             lockPatient(userId);
             Document review = reviews.require(publicId, target);
-            if (liked) requireRegisteredHospital(review.getString("hospitalId"));
+            if (liked)
+                requireRegisteredHospital(review.getString("hospitalId"));
             return reviews.setLiked(userId, review, target, liked);
         });
     }
@@ -177,8 +219,11 @@ public class BookingService {
 
     private void requireReviewMember(String userId) {
         Document user = mongo.findById(userId, Document.class, "users");
-        if (user == null) throw new ApiException(401, "로그인이 필요합니다.");
-        if (!new UserPrincipal(user).isProfileComplete() || !List.of("USER", "ADMIN").contains(user.getString("role"))) {
+        if (user == null)
+            throw new ApiException(401, "로그인이 필요합니다.");
+        if (
+            !new UserPrincipal(user).isProfileComplete() || !List.of("USER", "ADMIN").contains(user.getString("role"))
+        ) {
             throw new ApiException(403, "가입을 완료한 개인 계정으로 로그인해 주세요.");
         }
     }
@@ -190,8 +235,10 @@ public class BookingService {
             Document doctor = bookingDoctor(slot.getString("doctorId"));
             Document hospital = requireRegisteredHospital(doctor.getString("hospitalId"));
             Document reservation = new Document("_id", UUID.randomUUID().toString())
-                    .append("userId", userId).append("status", "RESERVED")
-                    .append("createdAt", new Date()).append("updatedAt", new Date());
+                .append("userId", userId)
+                .append("status", "RESERVED")
+                .append("createdAt", new Date())
+                .append("updatedAt", new Date());
             setAppointment(reservation, slot, doctor, hospital);
             mongo.insert(reservation, "reservations");
             Document response = reservationView(reservation);
@@ -260,8 +307,11 @@ public class BookingService {
         List<String> doctorIds = mongo.findDistinct(doctors, "_id", "doctors", String.class);
         mongo.updateMulti(doctors, new Update().set("active", false).set("updatedAt", new Date()), "doctors");
         if (!doctorIds.isEmpty()) {
-            mongo.updateMulti(Query.query(Criteria.where("doctorId").in(doctorIds)),
-                    new Update().set("closed", true), "timeSlots");
+            mongo.updateMulti(
+                Query.query(Criteria.where("doctorId").in(doctorIds)),
+                new Update().set("closed", true),
+                "timeSlots"
+            );
         }
         return cancelReservations("hospitalId", hospitalId, adminId);
     }
@@ -270,15 +320,28 @@ public class BookingService {
         if (!TransactionSynchronizationManager.isActualTransactionActive()) {
             throw new IllegalStateException("Reservation cancellation requires a transaction.");
         }
-        List<Document> reservations = mongo.find(Query.query(Criteria.where(ownerField).is(ownerId)
-                .and("status").is("RESERVED")), Document.class, "reservations");
+        List<Document> reservations = mongo.find(
+            Query.query(Criteria.where(ownerField).is(ownerId).and("status").is("RESERVED")),
+            Document.class,
+            "reservations"
+        );
         int canceled = 0;
         for (Document reservation : reservations) {
             Document before = reservationView(reservation);
-            Document changed = mongo.findAndModify(Query.query(Criteria.where("_id").is(reservation.getString("_id"))
-                            .and(ownerField).is(ownerId).and("status").is("RESERVED")),
-                    new Update().set("status", "CANCELED").set("updatedAt", new Date()),
-                    FindAndModifyOptions.options().returnNew(true), Document.class, "reservations");
+            Document changed = mongo.findAndModify(
+                Query.query(
+                    Criteria.where("_id")
+                        .is(reservation.getString("_id"))
+                        .and(ownerField)
+                        .is(ownerId)
+                        .and("status")
+                        .is("RESERVED")
+                ),
+                new Update().set("status", "CANCELED").set("updatedAt", new Date()),
+                FindAndModifyOptions.options().returnNew(true),
+                Document.class,
+                "reservations"
+            );
             if (changed != null) {
                 releaseSlot(changed.getString("slotId"));
                 event(changed.getString("_id"), adminId, "CANCEL", before, reservationView(changed));
@@ -288,13 +351,27 @@ public class BookingService {
         return canceled;
     }
 
-    public List<Document> createSlots(String doctorId, String dateText, String startText, String endText,
-                                       int intervalMinutes, int capacity) {
-        return runWithRetry(() -> createSlotsInTransaction(doctorId, dateText, startText, endText, intervalMinutes, capacity));
+    public List<Document> createSlots(
+        String doctorId,
+        String dateText,
+        String startText,
+        String endText,
+        int intervalMinutes,
+        int capacity
+    ) {
+        return runWithRetry(() ->
+            createSlotsInTransaction(doctorId, dateText, startText, endText, intervalMinutes, capacity)
+        );
     }
 
-    private List<Document> createSlotsInTransaction(String doctorId, String dateText, String startText, String endText,
-                                       int intervalMinutes, int capacity) {
+    private List<Document> createSlotsInTransaction(
+        String doctorId,
+        String dateText,
+        String startText,
+        String endText,
+        int intervalMinutes,
+        int capacity
+    ) {
         Document doctor = requireDocument("doctors", doctorId, "의료진을 찾을 수 없습니다.");
         requireActiveDoctor(doctor);
         requireRegisteredHospital(doctor.getString("hospitalId"));
@@ -309,8 +386,15 @@ public class BookingService {
             throw new ApiException(400, "시간은 HH:mm 형식으로 입력해 주세요.");
         }
         LocalDate today = LocalDate.now(SEOUL);
-        if (date.isBefore(today) || date.isAfter(today.plusDays(365)) || !start.isBefore(end)
-                || intervalMinutes < 15 || intervalMinutes > 120 || capacity < 1 || capacity > 100) {
+        if (
+            date.isBefore(today) ||
+            date.isAfter(today.plusDays(365)) ||
+            !start.isBefore(end) ||
+            intervalMinutes < 15 ||
+            intervalMinutes > 120 ||
+            capacity < 1 ||
+            capacity > 100
+        ) {
             throw new ApiException(400, "날짜, 시간 범위, 간격(15~120분), 정원(1~100명)을 확인해 주세요.");
         }
         BulkOperations bulk = mongo.bulkOps(BulkOperations.BulkMode.UNORDERED, "timeSlots");
@@ -348,34 +432,58 @@ public class BookingService {
         requireNotDeletedDoctor(doctor);
         lockRegisteredHospital(doctor.getString("hospitalId"));
         ensureFuture(existing.getDate("startAt"));
-        Criteria criteria = Criteria.where("_id").is(slotId).and("startAt").gt(new Date()).and("reservedCount").lte(capacity);
+        Criteria criteria = Criteria.where("_id")
+            .is(slotId)
+            .and("startAt")
+            .gt(new Date())
+            .and("reservedCount")
+            .lte(capacity);
         if (closed) {
             criteria = Criteria.where("_id").is(slotId).and("startAt").gt(new Date()).and("reservedCount").is(0);
         }
-        Document changed = mongo.findAndModify(Query.query(criteria), new Update().set("capacity", capacity)
-                .set("closed", closed), FindAndModifyOptions.options().returnNew(true), Document.class, "timeSlots");
+        Document changed = mongo.findAndModify(
+            Query.query(criteria),
+            new Update().set("capacity", capacity).set("closed", closed),
+            FindAndModifyOptions.options().returnNew(true),
+            Document.class,
+            "timeSlots"
+        );
         if (changed == null) {
-            throw new ApiException(409, closed ? "예약이 있는 시간은 휴진 처리할 수 없습니다. 기존 예약을 먼저 확인해 주세요."
-                    : "현재 예약 수보다 정원을 줄일 수 없습니다.");
+            throw new ApiException(
+                409,
+                closed
+                    ? "예약이 있는 시간은 휴진 처리할 수 없습니다. 기존 예약을 먼저 확인해 주세요."
+                    : "현재 예약 수보다 정원을 줄일 수 없습니다."
+            );
         }
         return slotView(changed);
     }
 
     public Document managedHospital() {
         Document registration = requireHospitalManager(false);
-        Document hospital = requireDocument(HospitalStorage.collection(mongo), registration.getString("_id"), "병원 정보를 찾을 수 없습니다.");
+        Document hospital = requireDocument(
+            HospitalStorage.collection(mongo),
+            registration.getString("_id"),
+            "병원 정보를 찾을 수 없습니다."
+        );
         return HospitalAccountService.basicInformation(hospital)
-                .append("businessNumber", registration.getString("businessNumber"))
-                .append("departments", registration.getOrDefault("departments", List.of()))
-                .append("availableDepartments", Departments.items());
+            .append("businessNumber", registration.getString("businessNumber"))
+            .append("departments", registration.getOrDefault("departments", List.of()))
+            .append("availableDepartments", Departments.items());
     }
 
     public List<Document> managedDoctors() {
         String hospitalId = requireHospitalManager(false).getString("_id");
-        List<Document> found = mongo.find(Query.query(Criteria.where("hospitalId").is(hospitalId).and("isVirtual").is(false).and("deleted").ne(true))
-                .with(Sort.by("departmentCode", "displayOrder", "name", "_id")), Document.class, "doctors");
+        List<Document> found = mongo.find(
+            Query.query(
+                Criteria.where("hospitalId").is(hospitalId).and("isVirtual").is(false).and("deleted").ne(true)
+            ).with(Sort.by("departmentCode", "displayOrder", "name", "_id")),
+            Document.class,
+            "doctors"
+        );
         List<Document> result = new ArrayList<>();
-        for (Document doctor : found) result.add(doctorView(doctor));
+        for (Document doctor : found)
+            result.add(doctorView(doctor));
         return result;
     }
 
@@ -385,10 +493,16 @@ public class BookingService {
             String hospitalId = requireHospitalManager(true).getString("_id");
             requireRegisteredHospital(hospitalId);
             String id = UUID.randomUUID().toString();
-            Document doctor = new Document("_id", id).append("hospitalId", hospitalId)
-                    .append("departmentCode", departmentCode).append("departmentName", Departments.name(departmentCode))
-                    .append("name", name.trim()).append("specialty", specialty.trim()).append("active", true)
-                    .append("isVirtual", false).append("sampleCode", "managed-" + id).append("createdAt", new Date());
+            Document doctor = new Document("_id", id)
+                .append("hospitalId", hospitalId)
+                .append("departmentCode", departmentCode)
+                .append("departmentName", Departments.name(departmentCode))
+                .append("name", name.trim())
+                .append("specialty", specialty.trim())
+                .append("active", true)
+                .append("isVirtual", false)
+                .append("sampleCode", "managed-" + id)
+                .append("createdAt", new Date());
             mongo.insert(doctor, "doctors");
             refreshManagedDepartments(hospitalId);
             return doctorView(doctor);
@@ -400,13 +514,31 @@ public class BookingService {
         return runWithRetry(() -> {
             String hospitalId = requireHospitalManager(true).getString("_id");
             Document doctor = ownedDoctor(doctorId, hospitalId);
-            if (!departmentCode.equals(doctor.getString("departmentCode")) && mongo.exists(Query.query(
-                    Criteria.where("doctorId").is(doctorId).and("status").is("RESERVED").and("startAt").gt(new Date())), "reservations")) {
-                throw new ApiException(409, "예정된 예약이 있는 의료진의 진료과는 변경할 수 없습니다. 예약을 먼저 변경하거나 취소해 주세요.");
+            if (
+                !departmentCode.equals(doctor.getString("departmentCode")) &&
+                mongo.exists(
+                    Query.query(
+                        Criteria.where("doctorId")
+                            .is(doctorId)
+                            .and("status")
+                            .is("RESERVED")
+                            .and("startAt")
+                            .gt(new Date())
+                    ),
+                    "reservations"
+                )
+            ) {
+                throw new ApiException(
+                    409,
+                    "예정된 예약이 있는 의료진의 진료과는 변경할 수 없습니다. 예약을 먼저 변경하거나 취소해 주세요."
+                );
             }
-            doctor.put("name", name.trim()); doctor.put("departmentCode", departmentCode);
-            doctor.put("departmentName", Departments.name(departmentCode)); doctor.put("specialty", specialty.trim());
-            doctor.put("active", active); doctor.put("updatedAt", new Date());
+            doctor.put("name", name.trim());
+            doctor.put("departmentCode", departmentCode);
+            doctor.put("departmentName", Departments.name(departmentCode));
+            doctor.put("specialty", specialty.trim());
+            doctor.put("active", active);
+            doctor.put("updatedAt", new Date());
             mongo.save(doctor, "doctors");
             refreshManagedDepartments(hospitalId);
             return doctorView(doctor);
@@ -416,22 +548,43 @@ public class BookingService {
     public Document deleteDoctor(String doctorId) {
         return runWithRetry(() -> {
             String hospitalId = requireHospitalManager(true).getString("_id");
-            Document doctor = mongo.findOne(Query.query(Criteria.where("_id").is(doctorId).and("hospitalId").is(hospitalId)
-                    .and("isVirtual").is(false)), Document.class, "doctors");
-            if (doctor == null) throw new ApiException(404, "우리 병원에 등록된 의료진을 찾을 수 없습니다.");
+            Document doctor = mongo.findOne(
+                Query.query(
+                    Criteria.where("_id").is(doctorId).and("hospitalId").is(hospitalId).and("isVirtual").is(false)
+                ),
+                Document.class,
+                "doctors"
+            );
+            if (doctor == null)
+                throw new ApiException(404, "우리 병원에 등록된 의료진을 찾을 수 없습니다.");
             Document response = new Document("id", doctorId).append("deleted", true);
-            if (Boolean.TRUE.equals(doctor.getBoolean("deleted"))) return response;
+            if (Boolean.TRUE.equals(doctor.getBoolean("deleted")))
+                return response;
             Date now = new Date();
-            if (mongo.exists(Query.query(Criteria.where("doctorId").is(doctorId).and("status").is("RESERVED")
-                    .and("startAt").gt(now)), "reservations")) {
-                throw new ApiException(409, "예정된 예약이 있는 의료진은 삭제할 수 없습니다. 예약을 먼저 변경하거나 취소해 주세요.");
+            if (
+                mongo.exists(
+                    Query.query(
+                        Criteria.where("doctorId").is(doctorId).and("status").is("RESERVED").and("startAt").gt(now)
+                    ),
+                    "reservations"
+                )
+            ) {
+                throw new ApiException(
+                    409,
+                    "예정된 예약이 있는 의료진은 삭제할 수 없습니다. 예약을 먼저 변경하거나 취소해 주세요."
+                );
             }
             // Booking also writes this doctor, so deletion cannot commit alongside a new reservation.
-            doctor.put("active", false); doctor.put("deleted", true);
-            doctor.put("deletedAt", now); doctor.put("updatedAt", now);
+            doctor.put("active", false);
+            doctor.put("deleted", true);
+            doctor.put("deletedAt", now);
+            doctor.put("updatedAt", now);
             mongo.save(doctor, "doctors");
-            mongo.updateMulti(Query.query(Criteria.where("doctorId").is(doctorId).and("startAt").gt(now).and("reservedCount").is(0)),
-                    new Update().set("closed", true), "timeSlots");
+            mongo.updateMulti(
+                Query.query(Criteria.where("doctorId").is(doctorId).and("startAt").gt(now).and("reservedCount").is(0)),
+                new Update().set("closed", true),
+                "timeSlots"
+            );
             refreshManagedDepartments(hospitalId);
             return response;
         });
@@ -443,7 +596,14 @@ public class BookingService {
         return slots(doctorId, date, true);
     }
 
-    public List<Document> createManagedSlots(String doctorId, String date, String startTime, String endTime, int interval, int capacity) {
+    public List<Document> createManagedSlots(
+        String doctorId,
+        String date,
+        String startTime,
+        String endTime,
+        int interval,
+        int capacity
+    ) {
         return runWithRetry(() -> {
             String hospitalId = requireHospitalManager(true).getString("_id");
             ownedDoctor(doctorId, hospitalId);
@@ -470,25 +630,44 @@ public class BookingService {
         Criteria criteria = Criteria.where("hospitalId").is(hospitalId);
         if (date != null && !date.isBlank()) {
             LocalDate day = parseDate(date);
-            criteria.and("startAt").gte(atSeoul(day, LocalTime.MIN)).lt(atSeoul(day.plusDays(1), LocalTime.MIN));
+            criteria
+                .and("startAt")
+                .gte(atSeoul(day, LocalTime.MIN))
+                .lt(atSeoul(day.plusDays(1), LocalTime.MIN));
         }
         if (status != null && !status.isBlank()) {
-            if (!List.of("RESERVED", "COMPLETED", "CANCELED").contains(status)) throw new ApiException(400, "예약 상태를 확인해 주세요.");
+            if (!List.of("RESERVED", "COMPLETED", "CANCELED").contains(status))
+                throw new ApiException(
+                    400,
+                    "예약 상태를 확인해 주세요."
+                );
             criteria.and("status").is(status);
         }
-        List<Document> found = mongo.find(Query.query(criteria).with(Sort.by(Sort.Direction.DESC, "startAt")), Document.class, "reservations");
+        List<Document> found = mongo.find(
+            Query.query(criteria).with(Sort.by(Sort.Direction.DESC, "startAt")),
+            Document.class,
+            "reservations"
+        );
         List<Document> result = new ArrayList<>();
         Map<String, Document> patients = new HashMap<>();
-        List<String> patientIds = found.stream().map(item -> item.getString("userId")).distinct().toList();
+        List<String> patientIds = found
+            .stream()
+            .map(item -> item.getString("userId"))
+            .distinct()
+            .toList();
         if (!patientIds.isEmpty()) {
             Query members = Query.query(Criteria.where("_id").in(patientIds));
             members.fields().include("name").include("phone");
-            for (Document patient : mongo.find(members, Document.class, "users")) patients.put(patient.getString("_id"), patient);
+            for (Document patient : mongo.find(members, Document.class, "users"))
+                patients.put(patient.getString("_id"), patient);
         }
         for (Document reservation : found) {
             Document view = reservationView(reservation);
             Document patient = patients.get(reservation.getString("userId"));
-            view.put("patientName", patient == null ? "탈퇴한 회원" : Objects.requireNonNullElse(patient.getString("name"), ""));
+            view.put(
+                "patientName",
+                patient == null ? "탈퇴한 회원" : Objects.requireNonNullElse(patient.getString("name"), "")
+            );
             view.put("patientPhone", patient == null ? "" : Objects.requireNonNullElse(patient.getString("phone"), ""));
             result.add(view);
         }
@@ -501,9 +680,16 @@ public class BookingService {
         return mutate(actorId, key, "HOSPITAL_CHANGE\n" + hospitalId + "\n" + reservationId + "\n" + slotId, () -> {
             requireHospitalManager(true);
             Document reservation = hospitalReservation(reservationId, hospitalId);
-            if (!"RESERVED".equals(reservation.getString("status"))) throw new ApiException(409, "진료 완료되거나 취소된 예약은 변경할 수 없습니다.");
+            if (!"RESERVED".equals(reservation.getString("status")))
+                throw new ApiException(
+                    409,
+                    "진료 완료되거나 취소된 예약은 변경할 수 없습니다."
+                );
             ensureFuture(reservation.getDate("startAt"));
-            if (PlannedSchedules.canonicalId(slotId).equals(reservation.getString("slotId"))) return reservationView(reservation);
+            if (PlannedSchedules.canonicalId(slotId).equals(reservation.getString("slotId")))
+                return reservationView(
+                    reservation
+                );
             lockPatient(reservation.getString("userId"));
             Document nextSlot = acquireSlot(slotId);
             ownedDoctor(nextSlot.getString("doctorId"), hospitalId);
@@ -526,13 +712,19 @@ public class BookingService {
         return mutate(actorId, key, "HOSPITAL_CANCEL\n" + hospitalId + "\n" + reservationId, () -> {
             requireHospitalManager(true);
             Document reservation = hospitalReservation(reservationId, hospitalId);
-            if ("CANCELED".equals(reservation.getString("status"))) return reservationView(reservation);
-            if ("COMPLETED".equals(reservation.getString("status"))) throw new ApiException(409, "진료 완료된 예약은 취소할 수 없습니다.");
+            if ("CANCELED".equals(reservation.getString("status")))
+                return reservationView(reservation);
+            if ("COMPLETED".equals(reservation.getString("status")))
+                throw new ApiException(
+                    409,
+                    "진료 완료된 예약은 취소할 수 없습니다."
+                );
             ensureFuture(reservation.getDate("startAt"));
             lockPatient(reservation.getString("userId"));
             Document before = reservationView(reservation);
             releaseSlot(reservation.getString("slotId"));
-            reservation.put("status", "CANCELED"); reservation.put("updatedAt", new Date());
+            reservation.put("status", "CANCELED");
+            reservation.put("updatedAt", new Date());
             mongo.save(reservation, "reservations");
             Document response = reservationView(reservation);
             event(reservationId, actorId, "HOSPITAL_CANCEL", before, response);
@@ -546,8 +738,13 @@ public class BookingService {
         return mutate(actorId, key, "HOSPITAL_COMPLETE\n" + hospitalId + "\n" + reservationId, () -> {
             requireHospitalManager(true);
             Document reservation = hospitalReservation(reservationId, hospitalId);
-            if ("COMPLETED".equals(reservation.getString("status"))) return reservationView(reservation);
-            if (!"RESERVED".equals(reservation.getString("status"))) throw new ApiException(409, "취소된 예약은 진료 완료할 수 없습니다.");
+            if ("COMPLETED".equals(reservation.getString("status")))
+                return reservationView(reservation);
+            if (!"RESERVED".equals(reservation.getString("status")))
+                throw new ApiException(
+                    409,
+                    "취소된 예약은 진료 완료할 수 없습니다."
+                );
             lockPatient(reservation.getString("userId"));
             Document before = reservationView(reservation);
             Date completedAt = new Date();
@@ -568,48 +765,87 @@ public class BookingService {
         if (!"HOSPITAL".equals(user.getRole()) || user.getHospitalId() == null || !user.isProfileComplete()) {
             throw new ApiException(403, "병원 계정으로 로그인해 주세요.");
         }
-        Query query = Query.query(Criteria.where("_id").is(user.getHospitalId()).and("userId").is(user.getId()).and("status").is("ACTIVE"));
-        Document registration = lock ? mongo.findAndModify(query, new Update().inc("managementVersion", 1),
-                FindAndModifyOptions.options().returnNew(true), Document.class, HospitalStorage.collection(mongo))
-                : mongo.findOne(query, Document.class, HospitalStorage.collection(mongo));
-        if (registration == null) throw new ApiException(403, "관리 권한이 있는 병원 정보를 찾을 수 없습니다.");
+        Query query = Query.query(
+            Criteria.where("_id").is(user.getHospitalId()).and("userId").is(user.getId()).and("status").is("ACTIVE")
+        );
+        Document registration = lock
+            ? mongo.findAndModify(
+                  query,
+                  new Update().inc("managementVersion", 1),
+                  FindAndModifyOptions.options().returnNew(true),
+                  Document.class,
+                  HospitalStorage.collection(mongo)
+              )
+            : mongo.findOne(query, Document.class, HospitalStorage.collection(mongo));
+        if (registration == null)
+            throw new ApiException(403, "관리 권한이 있는 병원 정보를 찾을 수 없습니다.");
         return registration;
     }
 
     private Document ownedDoctor(String id, String hospitalId) {
-        Document doctor = mongo.findOne(Query.query(Criteria.where("_id").is(id).and("hospitalId").is(hospitalId).and("isVirtual").is(false)), Document.class, "doctors");
-        if (doctor == null) throw new ApiException(404, "우리 병원에 등록된 의료진을 찾을 수 없습니다.");
+        Document doctor = mongo.findOne(
+            Query.query(Criteria.where("_id").is(id).and("hospitalId").is(hospitalId).and("isVirtual").is(false)),
+            Document.class,
+            "doctors"
+        );
+        if (doctor == null)
+            throw new ApiException(404, "우리 병원에 등록된 의료진을 찾을 수 없습니다.");
         requireNotDeletedDoctor(doctor);
         return doctor;
     }
 
     private Document hospitalReservation(String id, String hospitalId) {
-        Document reservation = mongo.findOne(Query.query(Criteria.where("_id").is(id).and("hospitalId").is(hospitalId)), Document.class, "reservations");
-        if (reservation == null) throw new ApiException(404, "우리 병원의 예약을 찾을 수 없습니다.");
+        Document reservation = mongo.findOne(
+            Query.query(Criteria.where("_id").is(id).and("hospitalId").is(hospitalId)),
+            Document.class,
+            "reservations"
+        );
+        if (reservation == null)
+            throw new ApiException(404, "우리 병원의 예약을 찾을 수 없습니다.");
         return reservation;
     }
 
     private Document requireRegisteredHospital(String id) {
         Document hospital = HospitalCatalog.require(mongo, id);
-        if (!mongo.exists(Query.query(Criteria.where("_id").is(id).and("status").is("ACTIVE")), HospitalStorage.collection(mongo))) {
+        if (
+            !mongo.exists(
+                Query.query(Criteria.where("_id").is(id).and("status").is("ACTIVE")),
+                HospitalStorage.collection(mongo)
+            )
+        ) {
             throw new ApiException(404, "메디픽에 등록된 병원을 찾을 수 없습니다.");
         }
         return hospital;
     }
 
     private void lockRegisteredHospital(String id) {
-        if (mongo.updateFirst(Query.query(Criteria.where("_id").is(id).and("status").is("ACTIVE")),
-                new Update().inc("managementVersion", 1), HospitalStorage.collection(mongo)).getMatchedCount() != 1) {
+        if (
+            mongo
+                .updateFirst(
+                    Query.query(Criteria.where("_id").is(id).and("status").is("ACTIVE")),
+                    new Update().inc("managementVersion", 1),
+                    HospitalStorage.collection(mongo)
+                )
+                .getMatchedCount() != 1
+        ) {
             throw new ApiException(404, "메디픽에 등록된 병원을 찾을 수 없습니다.");
         }
     }
 
     private void requireNotDeletedDoctor(Document doctor) {
-        if (Boolean.TRUE.equals(doctor.getBoolean("deleted"))) throw new ApiException(404, "삭제된 의료진입니다. 의료진 목록을 다시 확인해 주세요.");
+        if (Boolean.TRUE.equals(doctor.getBoolean("deleted")))
+            throw new ApiException(
+                404,
+                "삭제된 의료진입니다. 의료진 목록을 다시 확인해 주세요."
+            );
     }
 
     private void requireActiveDoctor(Document doctor) {
-        if (Boolean.TRUE.equals(doctor.getBoolean("deleted")) || !Boolean.TRUE.equals(doctor.getBoolean("active")) || !Boolean.FALSE.equals(doctor.getBoolean("isVirtual"))) {
+        if (
+            Boolean.TRUE.equals(doctor.getBoolean("deleted")) ||
+            !Boolean.TRUE.equals(doctor.getBoolean("active")) ||
+            !Boolean.FALSE.equals(doctor.getBoolean("isVirtual"))
+        ) {
             throw new ApiException(409, "현재 예약을 받는 의료진이 아닙니다. 다른 의료진을 선택해 주세요.");
         }
     }
@@ -618,44 +854,83 @@ public class BookingService {
         Document doctor = requireDocument("doctors", id, "의료진을 찾을 수 없습니다.");
         requireActiveDoctor(doctor);
         // Updating this document makes concurrent department/availability edits conflict with this booking.
-        Document locked = mongo.findAndModify(Query.query(Criteria.where("_id").is(id).and("active").is(true).and("isVirtual").is(false).and("deleted").ne(true)),
-                new Update().inc("bookingVersion", 1), FindAndModifyOptions.options().returnNew(true), Document.class, "doctors");
-        if (locked == null) throw new ApiException(409, "의료진의 예약 설정이 변경되었습니다. 다시 확인해 주세요.");
+        Document locked = mongo.findAndModify(
+            Query.query(
+                Criteria.where("_id").is(id).and("active").is(true).and("isVirtual").is(false).and("deleted").ne(true)
+            ),
+            new Update().inc("bookingVersion", 1),
+            FindAndModifyOptions.options().returnNew(true),
+            Document.class,
+            "doctors"
+        );
+        if (locked == null)
+            throw new ApiException(409, "의료진의 예약 설정이 변경되었습니다. 다시 확인해 주세요.");
         return locked;
     }
 
     private Document requirePatientAccount(String userId) {
         Document user = mongo.findById(userId, Document.class, "users");
-        if (user == null) throw new ApiException(401, "로그인이 필요합니다.");
-        if ("HOSPITAL".equals(user.getString("role"))) throw new ApiException(403, "진료 예약은 개인 계정으로 로그인해 주세요.");
+        if (user == null)
+            throw new ApiException(401, "로그인이 필요합니다.");
+        if ("HOSPITAL".equals(user.getString("role")))
+            throw new ApiException(
+                403,
+                "진료 예약은 개인 계정으로 로그인해 주세요."
+            );
         return user;
     }
 
     private void lockPatient(String userId) {
-        if (mongo.updateFirst(Query.query(Criteria.where("_id").is(userId)), new Update().inc("bookingVersion", 1), "users").getMatchedCount() != 1) {
+        if (
+            mongo
+                .updateFirst(
+                    Query.query(Criteria.where("_id").is(userId)),
+                    new Update().inc("bookingVersion", 1),
+                    "users"
+                )
+                .getMatchedCount() != 1
+        ) {
             throw new ApiException(409, "예약한 회원의 정보가 변경되었습니다. 예약 목록을 다시 확인해 주세요.");
         }
     }
 
     private void validateDoctorInput(String name, String departmentCode, String specialty) {
-        if (name == null || name.isBlank() || name.length() > 50 || name.codePoints().anyMatch(Character::isISOControl)) {
+        if (
+            name == null || name.isBlank() || name.length() > 50 || name.codePoints().anyMatch(Character::isISOControl)
+        ) {
             throw new ApiException(400, "의료진 이름은 1~50자로 입력해 주세요.");
         }
-        if (!Departments.contains(departmentCode)) throw new ApiException(400, "지원하는 진료과를 선택해 주세요.");
+        if (!Departments.contains(departmentCode))
+            throw new ApiException(400, "지원하는 진료과를 선택해 주세요.");
         if (specialty == null || specialty.length() > 100 || specialty.codePoints().anyMatch(Character::isISOControl)) {
             throw new ApiException(400, "전문 분야는 100자 이내로 입력해 주세요.");
         }
     }
 
     private void refreshManagedDepartments(String hospitalId) {
-        Query query = Query.query(Criteria.where("hospitalId").is(hospitalId).and("active").is(true).and("isVirtual").is(false).and("deleted").ne(true));
+        Query query = Query.query(
+            Criteria.where("hospitalId")
+                .is(hospitalId)
+                .and("active")
+                .is(true)
+                .and("isVirtual")
+                .is(false)
+                .and("deleted")
+                .ne(true)
+        );
         query.fields().include("departmentCode");
         Set<String> uniqueCodes = new TreeSet<>();
-        for (Document doctor : mongo.find(query, Document.class, "doctors")) uniqueCodes.add(doctor.getString("departmentCode"));
+        for (Document doctor : mongo.find(query, Document.class, "doctors"))
+            uniqueCodes.add(doctor.getString("departmentCode"));
         List<String> codes = new ArrayList<>(uniqueCodes);
         List<Document> departments = new ArrayList<>();
-        for (String code : codes) departments.add(new Document("code", code).append("name", Departments.name(code)));
-        mongo.updateFirst(Query.query(Criteria.where("_id").is(hospitalId)), new Update().set("departments", departments).set("departmentCodes", codes), HospitalStorage.collection(mongo));
+        for (String code : codes)
+            departments.add(new Document("code", code).append("name", Departments.name(code)));
+        mongo.updateFirst(
+            Query.query(Criteria.where("_id").is(hospitalId)),
+            new Update().set("departments", departments).set("departmentCodes", codes),
+            HospitalStorage.collection(mongo)
+        );
     }
 
     private Document mutate(String userId, String key, String body, Supplier<Document> operation) {
@@ -671,8 +946,13 @@ public class BookingService {
             try {
                 return transaction.execute(status -> {
                     // Serialize booking changes with account deletion on the user document.
-                    long found = mongo.updateFirst(Query.query(Criteria.where("_id").is(userId)),
-                            new Update().inc("bookingVersion", 1), "users").getMatchedCount();
+                    long found = mongo
+                        .updateFirst(
+                            Query.query(Criteria.where("_id").is(userId)),
+                            new Update().inc("bookingVersion", 1),
+                            "users"
+                        )
+                        .getMatchedCount();
                     if (found != 1) {
                         throw new ApiException(401, "회원 정보를 찾을 수 없습니다. 다시 로그인해 주세요.");
                     }
@@ -681,9 +961,15 @@ public class BookingService {
                         return replay;
                     }
                     Document result = operation.get();
-                    mongo.insert(new Document("_id", UUID.randomUUID().toString()).append("userId", userId)
-                            .append("key", key).append("requestHash", hash).append("responseSnapshot", result)
-                            .append("createdAt", new Date()), "requests");
+                    mongo.insert(
+                        new Document("_id", UUID.randomUUID().toString())
+                            .append("userId", userId)
+                            .append("key", key)
+                            .append("requestHash", hash)
+                            .append("responseSnapshot", result)
+                            .append("createdAt", new Date()),
+                        "requests"
+                    );
                     return result;
                 });
             } catch (RuntimeException error) {
@@ -698,7 +984,10 @@ public class BookingService {
                     if (committed != null) {
                         return committed;
                     }
-                    throw new ApiException(409, "같은 시각의 예약이 있거나 다른 요청이 처리 중입니다. 예약 목록을 확인한 뒤 다시 시도해 주세요.");
+                    throw new ApiException(
+                        409,
+                        "같은 시각의 예약이 있거나 다른 요청이 처리 중입니다. 예약 목록을 확인한 뒤 다시 시도해 주세요."
+                    );
                 }
                 pause(attempt);
             }
@@ -707,8 +996,11 @@ public class BookingService {
     }
 
     private Document previousResponse(String userId, String key, String hash) {
-        Document existing = mongo.findOne(Query.query(Criteria.where("userId").is(userId).and("key").is(key)),
-                Document.class, "requests");
+        Document existing = mongo.findOne(
+            Query.query(Criteria.where("userId").is(userId).and("key").is(key)),
+            Document.class,
+            "requests"
+        );
         if (existing == null) {
             return null;
         }
@@ -720,11 +1012,18 @@ public class BookingService {
 
     private Document acquireSlot(String slotId) {
         slotId = materializePlannedSlot(slotId, true);
-        Document filter = new Document("_id", slotId).append("closed", false).append("isVirtual", false)
-                .append("startAt", new Document("$gt", new Date()))
-                .append("$expr", new Document("$lt", List.of("$reservedCount", "$capacity")));
-        Document slot = mongo.findAndModify(new BasicQuery(filter), new Update().inc("reservedCount", 1),
-                FindAndModifyOptions.options().returnNew(true), Document.class, "timeSlots");
+        Document filter = new Document("_id", slotId)
+            .append("closed", false)
+            .append("isVirtual", false)
+            .append("startAt", new Document("$gt", new Date()))
+            .append("$expr", new Document("$lt", List.of("$reservedCount", "$capacity")));
+        Document slot = mongo.findAndModify(
+            new BasicQuery(filter),
+            new Update().inc("reservedCount", 1),
+            FindAndModifyOptions.options().returnNew(true),
+            Document.class,
+            "timeSlots"
+        );
         if (slot == null) {
             throw new ApiException(409, "선택한 시간이 마감되었거나 예약할 수 없습니다. 다른 시간을 선택해 주세요.");
         }
@@ -734,29 +1033,48 @@ public class BookingService {
     /** Called only inside an existing booking/edit transaction; public reads never materialize a plan. */
     private String materializePlannedSlot(String slotId, boolean booking) {
         PlannedSchedules.Target target = PlannedSchedules.target(slotId);
-        if (target == null) return slotId;
-        if (!target.startAt().isAfter(Instant.now())) throw PlannedSchedules.unavailable();
+        if (target == null)
+            return slotId;
+        if (!target.startAt().isAfter(Instant.now()))
+            throw PlannedSchedules.unavailable();
         Document doctor;
-        if (booking) doctor = bookingDoctor(target.doctorId());
+        if (booking)
+            doctor = bookingDoctor(target.doctorId());
         else {
             // Editing a plan's slot may be allowed for an inactive doctor, but never for a deleted/virtual doctor.
-            doctor = mongo.findAndModify(Query.query(Criteria.where("_id").is(target.doctorId())
-                            .and("isVirtual").is(false).and("deleted").ne(true)), new Update().inc("bookingVersion", 1),
-                    FindAndModifyOptions.options().returnNew(true), Document.class, "doctors");
-            if (doctor == null) throw PlannedSchedules.unavailable();
+            doctor = mongo.findAndModify(
+                Query.query(
+                    Criteria.where("_id").is(target.doctorId()).and("isVirtual").is(false).and("deleted").ne(true)
+                ),
+                new Update().inc("bookingVersion", 1),
+                FindAndModifyOptions.options().returnNew(true),
+                Document.class,
+                "doctors"
+            );
+            if (doctor == null)
+                throw PlannedSchedules.unavailable();
         }
         requireRegisteredHospital(doctor.getString("hospitalId"));
         Document slot = PlannedSchedules.requireSlot(doctor, target);
-        Update defaults = slotInsert(target.doctorId(), slot.getDate("startAt"), slot.getInteger("capacity"))
-                .setOnInsert("schedulePlanVersion", target.version());
-        if (doctor.get("seedBatchId") instanceof String batch) defaults.setOnInsert("seedBatchId", batch);
+        Update defaults = slotInsert(
+            target.doctorId(),
+            slot.getDate("startAt"),
+            slot.getInteger("capacity")
+        ).setOnInsert("schedulePlanVersion", target.version());
+        if (doctor.get("seedBatchId") instanceof String batch)
+            defaults.setOnInsert("seedBatchId", batch);
         mongo.upsert(Query.query(Criteria.where("_id").is(slot.getString("_id"))), defaults, "timeSlots");
         return slot.getString("_id");
     }
 
     private void releaseSlot(String slotId) {
-        long changed = mongo.updateFirst(Query.query(Criteria.where("_id").is(slotId).and("reservedCount").gt(0)),
-                new Update().inc("reservedCount", -1), "timeSlots").getModifiedCount();
+        long changed = mongo
+            .updateFirst(
+                Query.query(Criteria.where("_id").is(slotId).and("reservedCount").gt(0)),
+                new Update().inc("reservedCount", -1),
+                "timeSlots"
+            )
+            .getModifiedCount();
         if (changed != 1) {
             throw new ApiException(409, "예약 정원을 확인하지 못해 변경을 취소했습니다. 다시 시도해 주세요.");
         }
@@ -773,15 +1091,23 @@ public class BookingService {
         reservation.put("departmentName", doctor.getString("departmentName"));
         reservation.put("doctorName", doctor.getString("name"));
         reservation.put("isVirtual", false);
-        reservation.put("snapshot", new Document("hospitalName", hospitalName)
-                .append("address", hospital.getString("address")).append("tel", hospital.getString("tel"))
-                .append("doctorName", doctor.getString("name")).append("isVirtual", false)
-                .append("source", hospital.getString("source")));
+        reservation.put(
+            "snapshot",
+            new Document("hospitalName", hospitalName)
+                .append("address", hospital.getString("address"))
+                .append("tel", hospital.getString("tel"))
+                .append("doctorName", doctor.getString("name"))
+                .append("isVirtual", false)
+                .append("source", hospital.getString("source"))
+        );
     }
 
     private Document ownedReservation(String id, String userId) {
-        Document reservation = mongo.findOne(Query.query(Criteria.where("_id").is(id).and("userId").is(userId)),
-                Document.class, "reservations");
+        Document reservation = mongo.findOne(
+            Query.query(Criteria.where("_id").is(id).and("userId").is(userId)),
+            Document.class,
+            "reservations"
+        );
         if (reservation == null) {
             throw new ApiException(404, "본인의 예약을 찾을 수 없습니다.");
         }
@@ -789,9 +1115,16 @@ public class BookingService {
     }
 
     private void event(String id, String actorId, String action, Document before, Document after) {
-        mongo.insert(new Document("_id", UUID.randomUUID().toString()).append("reservationId", id)
-                .append("actorId", actorId).append("action", action).append("before", before)
-                .append("after", after).append("createdAt", new Date()), "reservationEvents");
+        mongo.insert(
+            new Document("_id", UUID.randomUUID().toString())
+                .append("reservationId", id)
+                .append("actorId", actorId)
+                .append("action", action)
+                .append("before", before)
+                .append("after", after)
+                .append("createdAt", new Date()),
+            "reservationEvents"
+        );
     }
 
     private void addSlotUpsert(BulkOperations bulk, String doctorId, Date startAt, int capacity) {
@@ -800,13 +1133,19 @@ public class BookingService {
     }
 
     private Update slotInsert(String doctorId, Date startAt, int capacity) {
-        return new Update().setOnInsert("doctorId", doctorId).setOnInsert("startAt", startAt)
-                .setOnInsert("capacity", capacity).setOnInsert("reservedCount", 0)
-                .setOnInsert("closed", false).setOnInsert("isVirtual", false).setOnInsert("createdAt", new Date());
+        return new Update()
+            .setOnInsert("doctorId", doctorId)
+            .setOnInsert("startAt", startAt)
+            .setOnInsert("capacity", capacity)
+            .setOnInsert("reservedCount", 0)
+            .setOnInsert("closed", false)
+            .setOnInsert("isVirtual", false)
+            .setOnInsert("createdAt", new Date());
     }
 
     private <T> T runWithRetry(Supplier<T> operation) {
-        if (TransactionSynchronizationManager.isActualTransactionActive()) return operation.get();
+        if (TransactionSynchronizationManager.isActualTransactionActive())
+            return operation.get();
         for (int attempt = 0; attempt < RETRIES; attempt++) {
             try {
                 return transaction.execute(status -> operation.get());
@@ -827,10 +1166,13 @@ public class BookingService {
                 return true;
             }
             if (cause instanceof MongoException mongoError) {
-                if (mongoError.hasErrorLabel("TransientTransactionError")
-                        || mongoError.hasErrorLabel("UnknownTransactionCommitResult")
-                        || mongoError.getCode() == 112 || mongoError.getCode() == 11000
-                        || mongoError.getCode() == 251) {
+                if (
+                    mongoError.hasErrorLabel("TransientTransactionError") ||
+                    mongoError.hasErrorLabel("UnknownTransactionCommitResult") ||
+                    mongoError.getCode() == 112 ||
+                    mongoError.getCode() == 11000 ||
+                    mongoError.getCode() == 251
+                ) {
                     return true;
                 }
             }
@@ -857,34 +1199,47 @@ public class BookingService {
     }
 
     private Document doctorView(Document doctor) {
-        return new Document("id", doctor.getString("_id")).append("hospitalId", doctor.getString("hospitalId"))
-                .append("departmentCode", doctor.getString("departmentCode"))
-                .append("departmentName", doctor.getString("departmentName")).append("name", doctor.getString("name"))
-                .append("specialty", doctor.getString("specialty")).append("active", doctor.getBoolean("active", false))
-                .append("isVirtual", doctor.getBoolean("isVirtual", true));
+        return new Document("id", doctor.getString("_id"))
+            .append("hospitalId", doctor.getString("hospitalId"))
+            .append("departmentCode", doctor.getString("departmentCode"))
+            .append("departmentName", doctor.getString("departmentName"))
+            .append("name", doctor.getString("name"))
+            .append("specialty", doctor.getString("specialty"))
+            .append("active", doctor.getBoolean("active", false))
+            .append("isVirtual", doctor.getBoolean("isVirtual", true));
     }
 
     private Document slotView(Document slot) {
         int capacity = ((Number) slot.get("capacity")).intValue();
         int reservedCount = ((Number) slot.get("reservedCount")).intValue();
-        return new Document("id", slot.getString("_id")).append("doctorId", slot.getString("doctorId"))
-                .append("startAt", slot.getDate("startAt").toInstant().toString())
-                .append("capacity", capacity).append("reservedCount", reservedCount)
-                .append("remaining", Math.max(0, capacity - reservedCount)).append("closed", slot.getBoolean("closed", false));
+        return new Document("id", slot.getString("_id"))
+            .append("doctorId", slot.getString("doctorId"))
+            .append("startAt", slot.getDate("startAt").toInstant().toString())
+            .append("capacity", capacity)
+            .append("reservedCount", reservedCount)
+            .append("remaining", Math.max(0, capacity - reservedCount))
+            .append("closed", slot.getBoolean("closed", false));
     }
 
     private Document reservationView(Document reservation) {
-        return new Document("id", reservation.getString("_id")).append("status", reservation.getString("status"))
-                .append("startAt", reservation.getDate("startAt").toInstant().toString())
-                .append("slotId", reservation.getString("slotId")).append("doctorId", reservation.getString("doctorId"))
-                .append("hospitalId", reservation.getString("hospitalId"))
-                .append("hospitalName", HospitalName.displayName(reservation.getString("hospitalName")))
-                .append("departmentCode", reservation.getString("departmentCode"))
-                .append("departmentName", reservation.getString("departmentName"))
-                .append("doctorName", reservation.getString("doctorName"))
-                .append("createdAt", reservation.getDate("createdAt").toInstant().toString())
-                .append("completedAt", reservation.getDate("completedAt") == null ? null : reservation.getDate("completedAt").toInstant().toString())
-                .append("isVirtual", reservation.getBoolean("isVirtual", true));
+        return new Document("id", reservation.getString("_id"))
+            .append("status", reservation.getString("status"))
+            .append("startAt", reservation.getDate("startAt").toInstant().toString())
+            .append("slotId", reservation.getString("slotId"))
+            .append("doctorId", reservation.getString("doctorId"))
+            .append("hospitalId", reservation.getString("hospitalId"))
+            .append("hospitalName", HospitalName.displayName(reservation.getString("hospitalName")))
+            .append("departmentCode", reservation.getString("departmentCode"))
+            .append("departmentName", reservation.getString("departmentName"))
+            .append("doctorName", reservation.getString("doctorName"))
+            .append("createdAt", reservation.getDate("createdAt").toInstant().toString())
+            .append(
+                "completedAt",
+                reservation.getDate("completedAt") == null
+                    ? null
+                    : reservation.getDate("completedAt").toInstant().toString()
+            )
+            .append("isVirtual", reservation.getBoolean("isVirtual", true));
     }
 
     private LocalDate parseDate(String value) {
@@ -911,7 +1266,9 @@ public class BookingService {
 
     private String hash(String text) {
         try {
-            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(text.getBytes(StandardCharsets.UTF_8)));
+            return HexFormat.of().formatHex(
+                MessageDigest.getInstance("SHA-256").digest(text.getBytes(StandardCharsets.UTF_8))
+            );
         } catch (NoSuchAlgorithmException impossible) {
             throw new IllegalStateException(impossible);
         }

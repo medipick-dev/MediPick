@@ -5,7 +5,6 @@ import kr.dmu.hospital.integration.HiraClient;
 import org.bson.Document;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
-
 import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStreamReader;
@@ -16,11 +15,14 @@ import java.util.*;
 
 @Component
 public class HospitalSignupCandidates {
+
     private static final String SOURCE = "https://www.data.go.kr/data/15001698/openapi.do";
     private static final Map<String, Set<String>> DISTRICTS = loadDistricts();
     private final HiraClient hira;
+
     @Value("${app.hira.signup.max-pages:300}")
     private int maxPages = 300;
+
     @Value("${app.hira.signup.total-timeout:PT55S}")
     private Duration totalTimeout = Duration.ofSeconds(55);
 
@@ -34,14 +36,23 @@ public class HospitalSignupCandidates {
         for (Map<String, String> business : businesses) {
             String post = business.getOrDefault("post", "").trim();
             String address = business.getOrDefault("addr", "");
-            if (!businessNumber.equals(business.get("saeopjaDrno")) || post.isEmpty()
-                    || business.getOrDefault("saeopjangNm", "").isBlank() || address.isBlank()) continue;
+            if (
+                !businessNumber.equals(business.get("saeopjaDrno")) ||
+                post.isEmpty() ||
+                business.getOrDefault("saeopjangNm", "").isBlank() ||
+                address.isBlank()
+            )
+                continue;
             byPost.computeIfAbsent(post, unused -> new ArrayList<>()).add(business);
-            for (Region region : regionsFor(address)) byRegion.computeIfAbsent(region, unused -> new ArrayList<>()).add(business);
+            for (Region region : regionsFor(address))
+                byRegion.computeIfAbsent(region, unused -> new ArrayList<>()).add(business);
         }
         for (Region region : List.copyOf(byRegion.keySet())) {
             Region province = new Region(region.province, null);
-            if (region.district != null && byRegion.containsKey(province)) byRegion.get(province).addAll(byRegion.remove(region));
+            if (region.district != null && byRegion.containsKey(province))
+                byRegion
+                    .get(province)
+                    .addAll(byRegion.remove(region));
         }
 
         Map<String, Document> candidates = new LinkedHashMap<>();
@@ -55,7 +66,12 @@ public class HospitalSignupCandidates {
                 SearchName name = searchName(business.get("saeopjangNm"));
                 byName.computeIfAbsent(name, unused -> new ArrayList<>()).add(business);
             }
-            if (byName.keySet().stream().anyMatch(name -> !name.coversFacility)) {
+            if (
+                byName
+                    .keySet()
+                    .stream()
+                    .anyMatch(name -> !name.coversFacility)
+            ) {
                 // An operator name already requires the complete area. Narrow queries cannot add coverage.
                 pagesLeft -= fetch(region, null, pagesLeft, deadline, fetchedAt, byPost.keySet(), candidates);
                 continue;
@@ -65,8 +81,17 @@ public class HospitalSignupCandidates {
                 if (name.text != null) {
                     pagesLeft -= fetch(region, name.text, pagesLeft, deadline, fetchedAt, byPost.keySet(), candidates);
                 }
-                if (entry.getValue().stream().anyMatch(business ->
-                        candidates.values().stream().noneMatch(h -> HospitalBusinessMatch.matches(business, h, businessNumber)))) {
+                if (
+                    entry
+                        .getValue()
+                        .stream()
+                        .anyMatch(business ->
+                            candidates
+                                .values()
+                                .stream()
+                                .noneMatch(h -> HospitalBusinessMatch.matches(business, h, businessNumber))
+                        )
+                ) {
                     // This complete geographic query also covers all remaining workplaces in this area.
                     pagesLeft -= fetch(region, null, pagesLeft, deadline, fetchedAt, byPost.keySet(), candidates);
                     break;
@@ -76,43 +101,78 @@ public class HospitalSignupCandidates {
         return match(byPost, businessNumber, candidates.values());
     }
 
-    private int fetch(Region region, String name, int pagesLeft, long deadline, Date fetchedAt,
-                      Set<String> postcodes, Map<String, Document> candidates) {
+    private int fetch(
+        Region region,
+        String name,
+        int pagesLeft,
+        long deadline,
+        Date fetchedAt,
+        Set<String> postcodes,
+        Map<String, Document> candidates
+    ) {
         try {
-            return hira.visitSignupRegion(region.province, region.district, name, pagesLeft, Duration.ofNanos(deadline - System.nanoTime()), row -> {
-                if (postcodes.contains(row.get("postNo"))) candidates.computeIfAbsent(row.get("ykiho"), unused -> basic(row, fetchedAt));
-            });
+            return hira.visitSignupRegion(
+                region.province,
+                region.district,
+                name,
+                pagesLeft,
+                Duration.ofNanos(deadline - System.nanoTime()),
+                row -> {
+                    if (postcodes.contains(row.get("postNo")))
+                        candidates.computeIfAbsent(row.get("ykiho"), unused ->
+                            basic(row, fetchedAt)
+                        );
+                }
+            );
         } catch (HiraClient.UpstreamUnavailable e) {
             throw unavailable();
         }
     }
 
-    static List<Document> match(Map<String, List<Map<String, String>>> byPost, String businessNumber, Collection<Document> sources) {
-        List<Document> direct = new ArrayList<>(), affiliated = new ArrayList<>();
+    static List<Document> match(
+        Map<String, List<Map<String, String>>> byPost,
+        String businessNumber,
+        Collection<Document> sources
+    ) {
+        List<Document> direct = new ArrayList<>(),
+            affiliated = new ArrayList<>();
         for (Document candidate : sources) {
             Document fields = candidate.get("apiFields", Document.class);
             var records = fields == null ? null : byPost.get(fields.getString("postNo"));
-            if (records == null) continue;
-            if (HospitalBusinessMatch.matches(records, candidate, businessNumber)) direct.add(candidate);
-            else if (HospitalBusinessMatch.isChoiceCandidate(records, candidate, businessNumber)) affiliated.add(candidate);
+            if (records == null)
+                continue;
+            if (HospitalBusinessMatch.matches(records, candidate, businessNumber))
+                direct.add(candidate);
+            else if (HospitalBusinessMatch.isChoiceCandidate(records, candidate, businessNumber))
+                affiliated.add(
+                    candidate
+                );
         }
         return direct.isEmpty() ? affiliated : direct;
     }
 
     private record Region(String province, String district) {}
+
     private record SearchName(String text, boolean coversFacility) {}
 
     private static SearchName searchName(String raw) {
         HospitalName name = HospitalName.parse(raw);
-        String spelling = Normalizer.normalize(name.facility(), Normalizer.Form.NFKC).replaceAll("[\\p{javaWhitespace}\\p{Z}]+", "");
-        String stem = spelling.replaceFirst("(?:종합병원|요양병원|치과병원|치과의원|한의원|병원|의원|보건소|보건지소|보건진료소|치과)$", "");
+        String spelling = Normalizer.normalize(name.facility(), Normalizer.Form.NFKC).replaceAll(
+            "[\\p{javaWhitespace}\\p{Z}]+",
+            ""
+        );
+        String stem = spelling.replaceFirst(
+            "(?:종합병원|요양병원|치과병원|치과의원|한의원|병원|의원|보건소|보건지소|보건진료소|치과)$",
+            ""
+        );
         if (name.legalForm().isEmpty() && !stem.equals(spelling) && !stem.isEmpty()) {
             // One distinctive syllable survives whitespace differences anywhere in otherwise identical facility names.
             // Prefer the last distinctive syllable to common prefixes such as a province or university name.
-            for (int i = stem.length(); i > 0;) {
+            for (int i = stem.length(); i > 0; ) {
                 int code = stem.codePointBefore(i);
                 i -= Character.charCount(code);
-                if (code >= '가' && code <= '힣') return new SearchName(Character.toString(code), true);
+                if (code >= '가' && code <= '힣')
+                    return new SearchName(Character.toString(code), true);
             }
         }
         // A legal operator can represent multiple facilities whose official names do not contain its literal spelling.
@@ -120,7 +180,9 @@ public class HospitalSignupCandidates {
     }
 
     private static List<Region> regionsFor(String address) {
-        String[] parts = Normalizer.normalize(address, Normalizer.Form.NFKC).strip().split("[\\p{javaWhitespace}\\p{Z}]+");
+        String[] parts = Normalizer.normalize(address, Normalizer.Form.NFKC)
+            .strip()
+            .split("[\\p{javaWhitespace}\\p{Z}]+");
         String province = switch (parts[0]) {
             case "서울", "서울시", "서울특별시" -> "110000";
             case "부산", "부산시", "부산광역시" -> "210000";
@@ -142,19 +204,26 @@ public class HospitalSignupCandidates {
             default -> throw unavailable();
         };
         String district = parts.length > 1 ? parts[1] : "";
-        if (district.endsWith("시") && parts.length > 2 && parts[2].endsWith("구")) district += " " + parts[2];
+        if (district.endsWith("시") && parts.length > 2 && parts[2].endsWith("구"))
+            district += " " + parts[2];
         Set<String> codes = DISTRICTS.get(province + " " + district);
-        if (codes == null) return List.of(new Region(province, null));
-        return codes.stream().map(code -> new Region(province, code)).toList();
+        if (codes == null)
+            return List.of(new Region(province, null));
+        return codes
+            .stream()
+            .map(code -> new Region(province, code))
+            .toList();
     }
 
     private static Map<String, Set<String>> loadDistricts() {
         Map<String, Set<String>> result = new HashMap<>();
         var file = HospitalSignupCandidates.class.getResourceAsStream("/hira-signup-districts.tsv");
-        if (file == null) throw new IllegalStateException("HIRA 시군구 코드표가 없습니다.");
+        if (file == null)
+            throw new IllegalStateException("HIRA 시군구 코드표가 없습니다.");
         try (var reader = new BufferedReader(new InputStreamReader(file, StandardCharsets.UTF_8))) {
-            for (String line; (line = reader.readLine()) != null;) {
-                if (line.startsWith("#") || line.isBlank()) continue;
+            for (String line; (line = reader.readLine()) != null; ) {
+                if (line.startsWith("#") || line.isBlank())
+                    continue;
                 String[] fields = line.split("\t");
                 String key = fields[0] + " " + fields[1];
                 result.computeIfAbsent(key, unused -> new LinkedHashSet<>()).add(fields[2]);
@@ -173,20 +242,34 @@ public class HospitalSignupCandidates {
     private static Document basic(Map<String, String> row, Date fetchedAt) {
         String externalId = row.get("ykiho");
         String id = UUID.nameUUIDFromBytes(("HIRA:" + externalId).getBytes(StandardCharsets.UTF_8)).toString();
-        Document result = new Document("_id", id).append("provider", "HIRA").append("externalId", externalId)
-                .append("name", row.get("yadmNm")).append("address", row.getOrDefault("addr", ""))
-                .append("postalCode", row.getOrDefault("postNo", "")).append("tel", row.getOrDefault("telno", ""))
-                .append("active", true).append("source", "LIVE").append("sourceUrl", SOURCE)
-                .append("apiFields", new Document(row)).append("basicFetchedAt", fetchedAt).append("fetchedAt", fetchedAt);
-        Double lat = coordinate(row.get("YPos"), 90), lon = coordinate(row.get("XPos"), 180);
+        Document result = new Document("_id", id)
+            .append("provider", "HIRA")
+            .append("externalId", externalId)
+            .append("name", row.get("yadmNm"))
+            .append("address", row.getOrDefault("addr", ""))
+            .append("postalCode", row.getOrDefault("postNo", ""))
+            .append("tel", row.getOrDefault("telno", ""))
+            .append("active", true)
+            .append("source", "LIVE")
+            .append("sourceUrl", SOURCE)
+            .append("apiFields", new Document(row))
+            .append("basicFetchedAt", fetchedAt)
+            .append("fetchedAt", fetchedAt);
+        Double lat = coordinate(row.get("YPos"), 90),
+            lon = coordinate(row.get("XPos"), 180);
         if (lat != null && lon != null) {
-            result.append("latitude", lat).append("longitude", lon).append("location", new Document("latitude", lat).append("longitude", lon));
-        } else result.append("location", null);
+            result
+                .append("latitude", lat)
+                .append("longitude", lon)
+                .append("location", new Document("latitude", lat).append("longitude", lon));
+        } else
+            result.append("location", null);
         return result;
     }
 
     private static Double coordinate(String text, int bound) {
-        if (text == null || text.isBlank()) return null;
+        if (text == null || text.isBlank())
+            return null;
         try {
             double n = Double.parseDouble(text);
             return Double.isFinite(n) && Math.abs(n) <= bound ? n : null;

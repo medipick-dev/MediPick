@@ -27,6 +27,7 @@ import org.springframework.stereotype.Component;
 /** Daily quotas shared by all application instances without storing caller details. */
 @Component
 public class ChatUsageLimiter implements ApplicationRunner {
+
     static final String COLLECTION = "chat_usage";
     private static final ZoneId SEOUL = ZoneId.of("Asia/Seoul");
     private final MongoCollection<Document> counts;
@@ -46,8 +47,10 @@ public class ChatUsageLimiter implements ApplicationRunner {
 
     @Override
     public void run(ApplicationArguments args) {
-        counts.createIndex(new Document("expiresAt", 1),
-                new IndexOptions().name("chat_usage_expiry_v1").expireAfter(0L, TimeUnit.SECONDS));
+        counts.createIndex(
+            new Document("expiresAt", 1),
+            new IndexOptions().name("chat_usage_expiry_v1").expireAfter(0L, TimeUnit.SECONDS)
+        );
     }
 
     public void checkLimit(String callerKey, boolean authenticated) {
@@ -56,17 +59,24 @@ public class ChatUsageLimiter implements ApplicationRunner {
         int limit = authenticated ? 60 : 20;
         Document filter = new Document("_id", id).append("count", new Document("$lt", limit));
         Document increment = new Document("$inc", new Document("count", 1));
-        Document upsert = new Document(increment).append("$setOnInsert", new Document("expiresAt",
-                Date.from(day.plusDays(1).atStartOfDay(SEOUL).toInstant())));
+        Document upsert = new Document(increment).append(
+            "$setOnInsert",
+            new Document("expiresAt", Date.from(day.plusDays(1).atStartOfDay(SEOUL).toInstant()))
+        );
         try {
             counts.updateOne(filter, upsert, new UpdateOptions().upsert(true));
             return;
         } catch (MongoWriteException exception) {
-            if (exception.getError().getCategory() != ErrorCategory.DUPLICATE_KEY) throw exception;
+            if (exception.getError().getCategory() != ErrorCategory.DUPLICATE_KEY)
+                throw exception;
         }
         // Another instance inserted the day's counter, or the quota is already full.
-        if (counts.updateOne(filter, increment).getModifiedCount() == 1) return;
-        throw new ApiException(429, "오늘의 상담 이용 횟수를 모두 사용했습니다. 병원 직접 검색은 계속 이용할 수 있어요.");
+        if (counts.updateOne(filter, increment).getModifiedCount() == 1)
+            return;
+        throw new ApiException(
+            429,
+            "오늘의 상담 이용 횟수를 모두 사용했습니다. 병원 직접 검색은 계속 이용할 수 있어요."
+        );
     }
 
     private String counterId(LocalDate day, String callerKey) {

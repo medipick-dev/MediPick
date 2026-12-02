@@ -1,292 +1,479 @@
 /* Each shot has its own framing. The titles and live panels share these stage margins. */
 .medipick-home .film-screen {
-  --shot-side: max(6%, calc((100% - 1180px) / 2));
-  --shot-foot: clamp(68px, 10svh, 100px);
+    --shot-side: max(6%, calc((100% - 1180px) / 2));
+    --shot-foot: clamp(68px, 10svh, 100px);
 }
 .medipick-home .film-word-frame[data-pane] {
-  inset: clamp(24px, 6svh, 64px) 5% auto;
-  width: auto;
-  max-width: none;
-  text-align: center;
+    inset: clamp(24px, 6svh, 64px) 5% auto;
+    width: auto;
+    max-width: none;
+    text-align: center;
 }
 .medipick-home .film-word-frame h2 {
-  font-size: clamp(34px, min(4.15vw, 7.5svh), 72px);
-  line-height: 1.12;
+    font-size: clamp(34px, min(4.15vw, 7.5svh), 72px);
+    line-height: 1.12;
 }
-.medipick-home .film-word-frame h2 br { display: none; }
+.medipick-home .film-word-frame h2 br {
+    display: none;
+}
 .medipick-home .film-description {
-  max-width: min(64ch, 700px);
-  margin: 10px auto 3px;
-  text-wrap: pretty;
-  white-space-collapse: preserve-breaks;
+    max-width: min(64ch, 700px);
+    margin: 10px auto 3px;
+    text-wrap: pretty;
+    white-space-collapse: preserve-breaks;
 }
-.medipick-home .film-kicker { margin-bottom: 8px; }
+.medipick-home .film-kicker {
+    margin-bottom: 8px;
+}
 .medipick-home .ls-stack {
-  --shot-width: 740px;
-  inset: max(31%, 242px) 0 var(--shot-foot);
-  width: min(var(--shot-width), 88%);
-  margin-inline: auto;
+    --shot-width: 740px;
+    inset: max(31%, 242px) 0 var(--shot-foot);
+    width: min(var(--shot-width), 88%);
+    margin-inline: auto;
 }
 
 /* Open the conversation at eye level, then pull out to the whole care team. */
-.medipick-home .ls-chat { --shot-width: 640px; gap: clamp(9px, 1.7svh, 19px); }
-.medipick-home .ls-demo-bubble, .medipick-home .ls-chat-reply p {
-  font-size: clamp(17px, 1.55vw, 24px);
-  padding: .6em 1em;
+.medipick-home .ls-chat {
+    --shot-width: 640px;
+    gap: clamp(9px, 1.7svh, 19px);
+}
+.medipick-home .ls-demo-bubble,
+.medipick-home .ls-chat-reply p {
+    font-size: clamp(17px, 1.55vw, 24px);
+    padding: 0.6em 1em;
 }
 .medipick-home .ls-staff {
-  --shot-width: 940px;
-  align-items: center;
-  gap: clamp(10px, 2svh, 20px);
+    --shot-width: 940px;
+    align-items: center;
+    gap: clamp(10px, 2svh, 20px);
 }
-.medipick-home .ls-staff .ls-heading { text-align: center; }
-.medipick-home .ls-staff .ls-heading h3 { justify-content: center; font-size: clamp(20px, 2.1vw, 31px); }
+.medipick-home .ls-staff .ls-heading {
+    text-align: center;
+}
+.medipick-home .ls-staff .ls-heading h3 {
+    justify-content: center;
+    font-size: clamp(20px, 2.1vw, 31px);
+}
 .medipick-home .ls-doctors {
-  display: flex;
-  justify-content: safe center;
-  gap: clamp(10px, 2vw, 32px);
-  width: 100%;
-  overflow-x: auto;
-  padding: 4px 4px 8px;
+    display: flex;
+    justify-content: safe center;
+    gap: clamp(10px, 2vw, 32px);
+    width: 100%;
+    overflow-x: auto;
+    padding: 4px 4px 8px;
 }
-.medipick-home .ls-doctors button { flex: 0 0 clamp(122px, 15vw, 205px); }
-.medipick-home .ls-doctors .ls-portrait { max-height: 24svh; }
+.medipick-home .ls-doctors button {
+    flex: 0 0 clamp(122px, 15vw, 205px);
+}
+.medipick-home .ls-doctors .ls-portrait {
+    max-height: 24svh;
+}
 
 /* The recommendation reads as a sheet on a desk, and the appointment as a paper ticket. */
-.medipick-home .sc-reason-sheet, .medipick-home .ls-ticket {
-  inset: 8% auto var(--shot-foot) var(--shot-side);
-  width: min(52%, 700px);
-  margin: 0;
+.medipick-home .sc-reason-sheet,
+.medipick-home .ls-ticket {
+    inset: 8% auto var(--shot-foot) var(--shot-side);
+    width: min(52%, 700px);
+    margin: 0;
 }
 .medipick-home .sc-reason-sheet {
-  justify-content: start;
-  gap: clamp(10px, 1.65svh, 20px);
-  padding: clamp(18px, 2.5vw, 36px);
-  height: fit-content;
-  max-height: calc(100% - 8% - var(--shot-foot));
-  margin-block: auto;
-  border: 1px solid #d7deda;
-  border-radius: 18px;
-  background: #fcfdfa;
-  box-shadow: 0 22px 55px -40px #5263577d;
+    justify-content: start;
+    gap: clamp(10px, 1.65svh, 20px);
+    padding: clamp(18px, 2.5vw, 36px);
+    height: fit-content;
+    max-height: calc(100% - 8% - var(--shot-foot));
+    margin-block: auto;
+    border: 1px solid #d7deda;
+    border-radius: 18px;
+    background: #fcfdfa;
+    box-shadow: 0 22px 55px -40px #5263577d;
 }
-.medipick-home .ls-ticket { width: min(55%, 740px); }
-.medipick-home .film-word-frame:is([data-pane="reasons"], [data-pane="book"]) {
-  inset: 30% var(--shot-side) auto auto;
-  width: min(29%, 400px);
-  text-align: left;
+.medipick-home .ls-ticket {
+    width: min(55%, 740px);
 }
-.medipick-home .film-word-frame:is([data-pane="reasons"], [data-pane="book"]) h2 br { display: block; }
-.medipick-home .film-word-frame[data-pane="reasons"] { top: 26%; }
+.medipick-home .film-word-frame:is([data-pane='reasons'], [data-pane='book']) {
+    inset: 30% var(--shot-side) auto auto;
+    width: min(29%, 400px);
+    text-align: left;
+}
+.medipick-home .film-word-frame:is([data-pane='reasons'], [data-pane='book']) h2 br {
+    display: block;
+}
+.medipick-home .film-word-frame[data-pane='reasons'] {
+    top: 26%;
+}
 
 /* Keep the map visible behind a short top caption and a single dock at its foot. */
-.medipick-home .film-word-frame[data-pane="map"] { top: clamp(18px, 4svh, 46px); }
+.medipick-home .film-word-frame[data-pane='map'] {
+    top: clamp(18px, 4svh, 46px);
+}
 .medipick-home .film-story-copy::before {
-  background: linear-gradient(180deg, rgb(249 251 252 / 58%), transparent 39%);
+    background: linear-gradient(180deg, rgb(249 251 252 / 58%), transparent 39%);
 }
 .medipick-home .ls-map {
-  align-items: center;
-  padding: 0 5% var(--shot-foot);
+    align-items: center;
+    padding: 0 5% var(--shot-foot);
 }
-.medipick-home .ls-map .hospital-map-frame { inset: 0; }
-.medipick-home .ls-map .hospital-map-frame::after { background: none; }
-.medipick-home .ls-map .hospital-map-status { padding: 0 6% 6%; }
-.medipick-home .ls-map :is(.hospital-location, .ls-map-controls, .ls-map-empty) { width: min(680px, 100%); }
-.medipick-home .ls-map .hospital-location-details { box-shadow: 0 -4px 22px -15px #34495762; }
+.medipick-home .ls-map .hospital-map-frame {
+    inset: 0;
+}
+.medipick-home .ls-map .hospital-map-frame::after {
+    background: none;
+}
+.medipick-home .ls-map .hospital-map-status {
+    padding: 0 6% 6%;
+}
+.medipick-home .ls-map :is(.hospital-location, .ls-map-controls, .ls-map-empty) {
+    width: min(680px, 100%);
+}
+.medipick-home .ls-map .hospital-location-details {
+    box-shadow: 0 -4px 22px -15px #34495762;
+}
 
 /* The visit ends in a pair of ratings, then a reader's words with an end caption beneath. */
-.medipick-home .sc-reviews-stage .vr-stage { --shot-width: 720px; align-items: center; }
-.medipick-home .vr-ratings { width: 100%; }
-.medipick-home .sc-likes-stage .vr-stage {
-  --shot-width: 720px;
-  inset-block: 4% 43%;
-  justify-content: safe end;
-  align-items: center;
+.medipick-home .sc-reviews-stage .vr-stage {
+    --shot-width: 720px;
+    align-items: center;
 }
-.medipick-home .vr-reader { width: 100%; }
-.medipick-home .vr-library-links { justify-content: center; }
-.medipick-home .film-word-frame[data-pane="likes"] { inset-block: 62% auto; }
+.medipick-home .vr-ratings {
+    width: 100%;
+}
+.medipick-home .sc-likes-stage .vr-stage {
+    --shot-width: 720px;
+    inset-block: 4% 43%;
+    justify-content: safe end;
+    align-items: center;
+}
+.medipick-home .vr-reader {
+    width: 100%;
+}
+.medipick-home .vr-library-links {
+    justify-content: center;
+}
+.medipick-home .film-word-frame[data-pane='likes'] {
+    inset-block: 62% auto;
+}
 
 @media (max-width: 760px) {
-  /* Keep the care team visible together instead of clipping the last card in a carousel. */
-  .medipick-home .ls-doctors {
-    display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-    gap: 8px;
-    overflow-x: visible;
-  }
+    /* Keep the care team visible together instead of clipping the last card in a carousel. */
+    .medipick-home .ls-doctors {
+        display: grid;
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        gap: 8px;
+        overflow-x: visible;
+    }
 }
 @media (max-width: 760px) and (orientation: portrait) {
-  .medipick-home .film-screen { --shot-foot: max(58px, 8svh); }
-  .medipick-home .film-word-frame[data-pane] {
-    inset: clamp(22px, 5.5svh, 48px) 6% auto;
-    width: auto;
-    text-align: center;
-  }
-  .medipick-home .film-word-frame h2 { font-size: clamp(26px, 7.25vw, 43px); }
-  .medipick-home .film-description { max-width: 38ch; margin-top: 7px; }
-  .medipick-home .ls-stack { inset: max(24%, 150px) 0 var(--shot-foot); width: 89%; }
-  .medipick-home .film-word-frame:is([data-pane="reasons"], [data-pane="book"]) h2 br { display: none; }
-  .medipick-home .film-word-frame[data-pane="reasons"] { text-align: end; }
-  .medipick-home .film-word-frame[data-pane="reasons"] .film-description { margin-inline: auto 0; }
-  .medipick-home .sc-reason-sheet {
-    margin: auto;
-    max-height: calc(100% - max(24%, 150px) - var(--shot-foot));
-    padding: 17px;
-    gap: 10px;
-  }
-  .medipick-home .ls-ticket { margin-inline: auto; inset-block-start: max(25%, 174px); }
-  .medipick-home .ls-staff { gap: 8px; }
-  .medipick-home .ls-doctors { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 16px; }
-  .medipick-home .ls-doctors .ls-portrait { max-height: min(120px, 16svh); }
-  .medipick-home .ls-doctor-caption { gap: 1px; padding: 5px 10px 8px; }
-  .medipick-home .ls-doctor-caption strong { font-size: .95rem; }
-  .medipick-home .ls-doctor-caption small,
-  .medipick-home .ls-doctor-specialty { font-size: .75rem; }
-  .medipick-home .ls-chat-reply p, .medipick-home .ls-demo-bubble { font-size: clamp(16px, 4.5vw, 22px); }
-  .medipick-home .ls-map { padding-bottom: var(--shot-foot); }
-  .medipick-home .ls-map .hospital-map-status { padding-block: 0 8%; }
-  .medipick-home .sc-likes-stage .vr-stage { inset-block: 3% 41%; }
-  .medipick-home .film-word-frame[data-pane="likes"] { inset-block: 65% auto; }
+    .medipick-home .film-screen {
+        --shot-foot: max(58px, 8svh);
+    }
+    .medipick-home .film-word-frame[data-pane] {
+        inset: clamp(22px, 5.5svh, 48px) 6% auto;
+        width: auto;
+        text-align: center;
+    }
+    .medipick-home .film-word-frame h2 {
+        font-size: clamp(26px, 7.25vw, 43px);
+    }
+    .medipick-home .film-description {
+        max-width: 38ch;
+        margin-top: 7px;
+    }
+    .medipick-home .ls-stack {
+        inset: max(24%, 150px) 0 var(--shot-foot);
+        width: 89%;
+    }
+    .medipick-home .film-word-frame:is([data-pane='reasons'], [data-pane='book']) h2 br {
+        display: none;
+    }
+    .medipick-home .film-word-frame[data-pane='reasons'] {
+        text-align: end;
+    }
+    .medipick-home .film-word-frame[data-pane='reasons'] .film-description {
+        margin-inline: auto 0;
+    }
+    .medipick-home .sc-reason-sheet {
+        margin: auto;
+        max-height: calc(100% - max(24%, 150px) - var(--shot-foot));
+        padding: 17px;
+        gap: 10px;
+    }
+    .medipick-home .ls-ticket {
+        margin-inline: auto;
+        inset-block-start: max(25%, 174px);
+    }
+    .medipick-home .ls-staff {
+        gap: 8px;
+    }
+    .medipick-home .ls-doctors {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 10px 16px;
+    }
+    .medipick-home .ls-doctors .ls-portrait {
+        max-height: min(120px, 16svh);
+    }
+    .medipick-home .ls-doctor-caption {
+        gap: 1px;
+        padding: 5px 10px 8px;
+    }
+    .medipick-home .ls-doctor-caption strong {
+        font-size: 0.95rem;
+    }
+    .medipick-home .ls-doctor-caption small,
+    .medipick-home .ls-doctor-specialty {
+        font-size: 0.75rem;
+    }
+    .medipick-home .ls-chat-reply p,
+    .medipick-home .ls-demo-bubble {
+        font-size: clamp(16px, 4.5vw, 22px);
+    }
+    .medipick-home .ls-map {
+        padding-bottom: var(--shot-foot);
+    }
+    .medipick-home .ls-map .hospital-map-status {
+        padding-block: 0 8%;
+    }
+    .medipick-home .sc-likes-stage .vr-stage {
+        inset-block: 3% 41%;
+    }
+    .medipick-home .film-word-frame[data-pane='likes'] {
+        inset-block: 65% auto;
+    }
 }
 
 @media (max-width: 760px) and (max-height: 610px) and (orientation: portrait) {
-  .medipick-home .ls-doctors .ls-portrait { max-height: 13svh; }
+    .medipick-home .ls-doctors .ls-portrait {
+        max-height: 13svh;
+    }
 }
 
 /* Short landscape screens need a shallow title line for the gallery and review cards. */
 @media (orientation: landscape) and (max-height: 560px) {
-  .medipick-home .film-screen { --shot-foot: 48px; --shot-side: 4%; }
-  .medipick-home .film-word-frame[data-pane] { top: 12px; }
-  .medipick-home .film-word-frame h2 { font-size: clamp(24px, 6.2svh, 32px); }
-  .medipick-home .film-kicker { margin-bottom: 3px; font-size: 11px; }
-  .medipick-home .film-description { margin: 4px auto 0; max-width: 70ch; font-size: 12px; }
-  .medipick-home .ls-stack { inset-block: 28% var(--shot-foot); }
-  .medipick-home .ls-staff { gap: 3px; }
-  .medipick-home .ls-doctors .ls-portrait { max-height: 16svh; }
-  .medipick-home .ls-doctor-caption { gap: 1px; padding-block: 3px 6px; }
-  .medipick-home .ls-chat { gap: 4px; }
-  .medipick-home .ls-demo-bubble, .medipick-home .ls-chat-reply p { padding: 5px 12px; font-size: 15px; }
-  .medipick-home .ls-compose { flex-direction: row; align-items: center; padding: 6px; }
-  .medipick-home .ls-compose button { flex: none; }
-  .medipick-home .film-word-frame:is([data-pane="reasons"], [data-pane="book"]) { top: 24%; width: 32%; }
-  .medipick-home .sc-reason-sheet, .medipick-home .ls-ticket { inset-block: 4% var(--shot-foot); }
-  .medipick-home .sc-reason-sheet { max-height: calc(96% - var(--shot-foot)); padding: 12px; gap: 5px; }
-  .medipick-home .ls-reason-info .ls-focal { font-size: 28px; }
-  .medipick-home .ls-map { padding: 0 4% var(--shot-foot); align-items: end; }
-  .medipick-home .ls-map :is(.hospital-location, .ls-map-controls, .ls-map-empty) { width: 54%; }
-  .medipick-home .film-word-frame[data-pane="map"] { inset: 15% auto auto 4%; width: 36%; text-align: left; }
-  .medipick-home .ls-map .hospital-map-status {
-    inset: 37% 58% calc(var(--shot-foot) + 12px) 4%;
-    justify-content: center;
-    padding: 0;
-    gap: 4px;
-  }
-  .medipick-home .vr-rating-card, .medipick-home .vr-reader { padding: 12px 16px; }
-  .medipick-home .vr-score { margin: 4px 0; }
-  .medipick-home .vr-card-name { margin-block: 3px; }
-  .medipick-home .vr-card-foot { padding-top: 5px; }
-  .medipick-home .sc-likes-stage .vr-stage { inset: 4% auto var(--shot-foot) 4%; width: 54%; justify-content: safe center; }
-  .medipick-home .film-word-frame[data-pane="likes"] { inset: 24% 4% auto auto; width: 33%; }
+    .medipick-home .film-screen {
+        --shot-foot: 48px;
+        --shot-side: 4%;
+    }
+    .medipick-home .film-word-frame[data-pane] {
+        top: 12px;
+    }
+    .medipick-home .film-word-frame h2 {
+        font-size: clamp(24px, 6.2svh, 32px);
+    }
+    .medipick-home .film-kicker {
+        margin-bottom: 3px;
+        font-size: 11px;
+    }
+    .medipick-home .film-description {
+        margin: 4px auto 0;
+        max-width: 70ch;
+        font-size: 12px;
+    }
+    .medipick-home .ls-stack {
+        inset-block: 28% var(--shot-foot);
+    }
+    .medipick-home .ls-staff {
+        gap: 3px;
+    }
+    .medipick-home .ls-doctors .ls-portrait {
+        max-height: 16svh;
+    }
+    .medipick-home .ls-doctor-caption {
+        gap: 1px;
+        padding-block: 3px 6px;
+    }
+    .medipick-home .ls-chat {
+        gap: 4px;
+    }
+    .medipick-home .ls-demo-bubble,
+    .medipick-home .ls-chat-reply p {
+        padding: 5px 12px;
+        font-size: 15px;
+    }
+    .medipick-home .ls-compose {
+        flex-direction: row;
+        align-items: center;
+        padding: 6px;
+    }
+    .medipick-home .ls-compose button {
+        flex: none;
+    }
+    .medipick-home .film-word-frame:is([data-pane='reasons'], [data-pane='book']) {
+        top: 24%;
+        width: 32%;
+    }
+    .medipick-home .sc-reason-sheet,
+    .medipick-home .ls-ticket {
+        inset-block: 4% var(--shot-foot);
+    }
+    .medipick-home .sc-reason-sheet {
+        max-height: calc(96% - var(--shot-foot));
+        padding: 12px;
+        gap: 5px;
+    }
+    .medipick-home .ls-reason-info .ls-focal {
+        font-size: 28px;
+    }
+    .medipick-home .ls-map {
+        padding: 0 4% var(--shot-foot);
+        align-items: end;
+    }
+    .medipick-home .ls-map :is(.hospital-location, .ls-map-controls, .ls-map-empty) {
+        width: 54%;
+    }
+    .medipick-home .film-word-frame[data-pane='map'] {
+        inset: 15% auto auto 4%;
+        width: 36%;
+        text-align: left;
+    }
+    .medipick-home .ls-map .hospital-map-status {
+        inset: 37% 58% calc(var(--shot-foot) + 12px) 4%;
+        justify-content: center;
+        padding: 0;
+        gap: 4px;
+    }
+    .medipick-home .vr-rating-card,
+    .medipick-home .vr-reader {
+        padding: 12px 16px;
+    }
+    .medipick-home .vr-score {
+        margin: 4px 0;
+    }
+    .medipick-home .vr-card-name {
+        margin-block: 3px;
+    }
+    .medipick-home .vr-card-foot {
+        padding-top: 5px;
+    }
+    .medipick-home .sc-likes-stage .vr-stage {
+        inset: 4% auto var(--shot-foot) 4%;
+        width: 54%;
+        justify-content: safe center;
+    }
+    .medipick-home .film-word-frame[data-pane='likes'] {
+        inset: 24% 4% auto auto;
+        width: 33%;
+    }
 }
 
 /* The caption and the live content share a gutter even though they animate on separate layers. */
 .medipick-home .film-screen {
-  container-type: size;
-  --scene-available-height: calc(100cqh - var(--film-controls-bottom) - var(--controls-height, 38px));
-  --scene-edge-trim: .1;
-  --scene-gap: clamp(12px, calc(16svh - 66px), 116px);
+    container-type: size;
+    --scene-available-height: calc(
+        100cqh - var(--film-controls-bottom) - var(--controls-height, 38px)
+    );
+    --scene-edge-trim: 0.1;
+    --scene-gap: clamp(12px, calc(16svh - 66px), 116px);
 }
 @media (max-width: 760px), (max-height: 480px) and (orientation: landscape) {
-  .medipick-home .film-word-frame .film-description { margin-bottom: 0; }
+    .medipick-home .film-word-frame .film-description {
+        margin-bottom: 0;
+    }
 }
-.medipick-home :is([data-pane="chat"], [data-film-page="chat"]) {
-  --caption-height: var(--chat-caption-height, 150px);
-  --panel-height: var(--chat-panel-height, 280px);
+.medipick-home :is([data-pane='chat'], [data-film-page='chat']) {
+    --caption-height: var(--chat-caption-height, 150px);
+    --panel-height: var(--chat-panel-height, 280px);
 }
-.medipick-home :is([data-pane="doctors"], [data-film-page="doctors"]) {
-  --scene-edge-trim: .01; /* 10% more space than the standard 90% margin. */
-  --caption-height: var(--doctors-caption-height, 150px);
-  --panel-height: var(--doctors-panel-height, 280px);
+.medipick-home :is([data-pane='doctors'], [data-film-page='doctors']) {
+    --scene-edge-trim: 0.01; /* 10% more space than the standard 90% margin. */
+    --caption-height: var(--doctors-caption-height, 150px);
+    --panel-height: var(--doctors-panel-height, 280px);
 }
-.medipick-home :is([data-pane="reviews"], [data-film-page="reviews"]) {
-  --caption-height: var(--reviews-caption-height, 150px);
-  --panel-height: var(--reviews-panel-height, 280px);
+.medipick-home :is([data-pane='reviews'], [data-film-page='reviews']) {
+    --caption-height: var(--reviews-caption-height, 150px);
+    --panel-height: var(--reviews-panel-height, 280px);
 }
-.medipick-home :is([data-pane="likes"], [data-film-page="likes"]) {
-  --caption-height: var(--likes-caption-height, 150px);
-  --panel-height: var(--likes-panel-height, 300px);
+.medipick-home :is([data-pane='likes'], [data-film-page='likes']) {
+    --caption-height: var(--likes-caption-height, 150px);
+    --panel-height: var(--likes-panel-height, 300px);
 }
 .medipick-home :is(.film-word-frame, .sc-pane) {
-  --free-height: calc(var(--scene-available-height) - var(--caption-height) - var(--panel-height));
-  --between: clamp(8px, var(--free-height) / 3, var(--scene-gap));
-  --outer: calc(max(8px, (var(--free-height) - var(--between)) / 2) * (1 - var(--scene-edge-trim)));
+    --free-height: calc(
+        var(--scene-available-height) - var(--caption-height) - var(--panel-height)
+    );
+    --between: clamp(8px, var(--free-height) / 3, var(--scene-gap));
+    --outer: calc(
+        max(8px, (var(--free-height) - var(--between)) / 2) * (1 - var(--scene-edge-trim))
+    );
 }
-.medipick-home .film-word-frame[data-pane="chat"] {
-  top: var(--outer);
+.medipick-home .film-word-frame[data-pane='chat'] {
+    top: var(--outer);
 }
-.medipick-home .film-word-frame[data-pane="doctors"] {
-  top: calc(var(--outer) + 8px);
+.medipick-home .film-word-frame[data-pane='doctors'] {
+    top: calc(var(--outer) + 8px);
 }
-.medipick-home .film-word-frame[data-pane="reviews"] {
-  /* Start from balanced gaps, then bring the caption slightly closer to the cards. */
-  --balanced-top: clamp(var(--outer), calc((var(--free-height) - var(--outer)) / 2 + 3px), calc(var(--outer) + 12px));
-  top: min(calc(var(--balanced-top) + clamp(0px, var(--between) / 4, 8px) + 16px), calc(var(--free-height) - var(--outer) - 8px));
+.medipick-home .film-word-frame[data-pane='reviews'] {
+    /* Start from balanced gaps, then bring the caption slightly closer to the cards. */
+    --balanced-top: clamp(
+        var(--outer),
+        calc((var(--free-height) - var(--outer)) / 2 + 3px),
+        calc(var(--outer) + 12px)
+    );
+    top: min(
+        calc(var(--balanced-top) + clamp(0px, var(--between) / 4, 8px) + 16px),
+        calc(var(--free-height) - var(--outer) - 8px)
+    );
 }
 .medipick-home .ls-chat,
 .medipick-home .ls-staff,
 .medipick-home .sc-reviews-stage .vr-stage {
-  inset-block: calc(var(--scene-available-height) - var(--outer) - var(--panel-height)) auto;
-  height: fit-content;
-  max-height: calc(var(--scene-available-height) - var(--caption-height) - 24px);
-  justify-content: flex-start;
-  padding-block: 0;
-}
-
-/* The closing shot keeps the opposite reading order: review first, then the caption. */
-@media (orientation: portrait), (min-height: 561px) {
-  .medipick-home .sc-likes-stage .vr-stage {
-    inset-block: var(--outer) auto;
+    inset-block: calc(var(--scene-available-height) - var(--outer) - var(--panel-height)) auto;
     height: fit-content;
     max-height: calc(var(--scene-available-height) - var(--caption-height) - 24px);
     justify-content: flex-start;
     padding-block: 0;
-  }
-  .medipick-home .film-word-frame[data-pane="likes"] {
-    --caption-lift: clamp(0px, (var(--free-height) - 2 * var(--outer)) / 4, 24px);
-    top: calc(var(--scene-available-height) - var(--outer) - var(--caption-height) - var(--caption-lift));
-  }
+}
+
+/* The closing shot keeps the opposite reading order: review first, then the caption. */
+@media (orientation: portrait), (min-height: 561px) {
+    .medipick-home .sc-likes-stage .vr-stage {
+        inset-block: var(--outer) auto;
+        height: fit-content;
+        max-height: calc(var(--scene-available-height) - var(--caption-height) - 24px);
+        justify-content: flex-start;
+        padding-block: 0;
+    }
+    .medipick-home .film-word-frame[data-pane='likes'] {
+        --caption-lift: clamp(0px, (var(--free-height) - 2 * var(--outer)) / 4, 24px);
+        top: calc(
+            var(--scene-available-height) - var(--outer) - var(--caption-height) -
+                var(--caption-lift)
+        );
+    }
 }
 @media (orientation: landscape) and (max-height: 560px) {
-  /* Split free space between the two edges and the content inside each column. */
-  .medipick-home .sc-likes-stage .vr-stage {
-    inset: 0 auto auto 5%;
-    height: var(--scene-available-height);
-    width: 52%;
-    padding-inline: 0;
-    padding-block: 0;
-    gap: 0;
-  }
-  .medipick-home .film-word-frame[data-pane="likes"] {
-    display: flex;
-    flex-direction: column;
-    inset: 0 5% auto auto;
-    width: 33%;
-    height: var(--scene-available-height);
-    margin-block: 0;
-  }
-  .medipick-home .sc-likes-stage .vr-stage::before,
-  .medipick-home .sc-likes-stage .vr-stage::after,
-  .medipick-home .film-word-frame[data-pane="likes"]::before,
-  .medipick-home .film-word-frame[data-pane="likes"]::after {
-    content: '';
-    flex: calc(1 - var(--scene-edge-trim)) 0 0;
-  }
-  .medipick-home .sc-likes-stage .vr-reader,
-  .medipick-home .film-word-frame[data-pane="likes"] h2 {
-    flex-grow: calc(2 * var(--scene-edge-trim));
-    align-content: center;
-  }
-  .medipick-home .sc-likes-stage .vr-library-links { margin-top: 6px; }
-  .medipick-home .film-word-frame[data-pane="likes"] .film-link { align-self: start; }
+    /* Split free space between the two edges and the content inside each column. */
+    .medipick-home .sc-likes-stage .vr-stage {
+        inset: 0 auto auto 5%;
+        height: var(--scene-available-height);
+        width: 52%;
+        padding-inline: 0;
+        padding-block: 0;
+        gap: 0;
+    }
+    .medipick-home .film-word-frame[data-pane='likes'] {
+        display: flex;
+        flex-direction: column;
+        inset: 0 5% auto auto;
+        width: 33%;
+        height: var(--scene-available-height);
+        margin-block: 0;
+    }
+    .medipick-home .sc-likes-stage .vr-stage::before,
+    .medipick-home .sc-likes-stage .vr-stage::after,
+    .medipick-home .film-word-frame[data-pane='likes']::before,
+    .medipick-home .film-word-frame[data-pane='likes']::after {
+        content: '';
+        flex: calc(1 - var(--scene-edge-trim)) 0 0;
+    }
+    .medipick-home .sc-likes-stage .vr-reader,
+    .medipick-home .film-word-frame[data-pane='likes'] h2 {
+        flex-grow: calc(2 * var(--scene-edge-trim));
+        align-content: center;
+    }
+    .medipick-home .sc-likes-stage .vr-library-links {
+        margin-top: 6px;
+    }
+    .medipick-home .film-word-frame[data-pane='likes'] .film-link {
+        align-self: start;
+    }
 }

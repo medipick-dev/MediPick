@@ -8,7 +8,7 @@ trim_trailing_whitespace = true
 indent_style = space
 indent_size = 2
 
-[*.{java,py}]
+[*.{java,gradle,py,js,mjs,cjs,jsx,ts,tsx,css,html,ps1}]
 indent_size = 4
 
 [*.md]

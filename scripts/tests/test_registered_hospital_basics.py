@@ -10,7 +10,6 @@ import urllib.error
 import urllib.parse
 import xml.etree.ElementTree as ET
 
-
 WORKER = Path(__file__).parents[1] / 'fetch-registered-hospital-basics.py'
 SPEC = importlib.util.spec_from_file_location('registered_basics_worker', WORKER)
 MODULE = importlib.util.module_from_spec(SPEC)
@@ -18,14 +17,30 @@ SPEC.loader.exec_module(MODULE)
 
 
 def request(**changes):
-    return {'name': '서울 병원', 'provinceCode': '110000', 'districtCode': '110019',
-            'externalId': 'known-identity', 'pageNo': 1, 'numOfRows': 100, **changes}
+    return {
+        'name': '서울 병원',
+        'provinceCode': '110000',
+        'districtCode': '110019',
+        'externalId': 'known-identity',
+        'pageNo': 1,
+        'numOfRows': 100,
+        **changes,
+    }
 
 
 def row(identity='known-identity', **changes):
-    return {'ykiho': identity, 'yadmNm': '서울 병원', 'sidoCd': '110000', 'sgguCd': '110019',
-            'addr': '서울특별시 중랑구 시험로 1', 'postNo': '01234', 'telno': '02-123-4567',
-            'XPos': '127.1', 'YPos': '37.5', **changes}
+    return {
+        'ykiho': identity,
+        'yadmNm': '서울 병원',
+        'sidoCd': '110000',
+        'sgguCd': '110019',
+        'addr': '서울특별시 중랑구 시험로 1',
+        'postNo': '01234',
+        'telno': '02-123-4567',
+        'XPos': '127.1',
+        'YPos': '37.5',
+        **changes,
+    }
 
 
 def xml_page(rows=None, page=1, total=None, size=100, code='00'):
@@ -99,9 +114,12 @@ class RegisteredHospitalBasicsTest(unittest.TestCase):
             self.assertIsNone(result['matched'])
 
     def test_failed_xml_is_never_treated_as_an_empty_result(self):
-        for code, reason in [('99', 'upstream_service_unavailable'),
-                             ('22', 'upstream_call_limit'), ('23', 'upstream_call_limit'),
-                             ('30', 'upstream_result_not_success')]:
+        for code, reason in [
+            ('99', 'upstream_service_unavailable'),
+            ('22', 'upstream_call_limit'),
+            ('23', 'upstream_call_limit'),
+            ('30', 'upstream_result_not_success'),
+        ]:
             error = self.assert_failure(reason, xml_page([], code=code))
             self.assertEqual(code, error.result_code)
         error = self.assert_failure('upstream_result_not_success', xml_page([], code='DO-NOT-LEAK'))
@@ -125,7 +143,9 @@ class RegisteredHospitalBasicsTest(unittest.TestCase):
 
     def test_invalid_xml_entities_encodings_and_raw_fields_are_rejected(self):
         self.assert_failure('invalid_xml', b'<broken')
-        self.assert_failure('invalid_xml_declaration', b'<!DOCTYPE r [<!ENTITY secret "secret">]><r/>')
+        self.assert_failure(
+            'invalid_xml_declaration', b'<!DOCTYPE r [<!ENTITY secret "secret">]><r/>'
+        )
         self.assert_failure('invalid_xml_declaration', '<!DOCTYPE r><r/>'.encode('utf-16-le'))
         self.assert_failure('invalid_xml_encoding', '<response/>'.encode('utf-16'))
         self.assert_failure('invalid_raw_field', xml_page([row(**{'illegal.key': 'ignored'})]))
@@ -156,7 +176,12 @@ class RegisteredHospitalBasicsTest(unittest.TestCase):
             (socket.timeout('DO-NOT-LEAK'), 'upstream_timeout'),
             (urllib.error.URLError(socket.timeout('DO-NOT-LEAK')), 'upstream_timeout'),
             (urllib.error.URLError('DO-NOT-LEAK'), 'upstream_transport_failed'),
-            (urllib.error.HTTPError('https://secret/?serviceKey=DO-NOT-LEAK', 429, 'DO-NOT-LEAK', {}, None), 'upstream_http_rejected'),
+            (
+                urllib.error.HTTPError(
+                    'https://secret/?serviceKey=DO-NOT-LEAK', 429, 'DO-NOT-LEAK', {}, None
+                ),
+                'upstream_http_rejected',
+            ),
         ]:
             opener = Mock(side_effect=error)
             with self.assertRaises(MODULE.FetchError) as context:
@@ -170,17 +195,26 @@ class RegisteredHospitalBasicsTest(unittest.TestCase):
             MODULE.NoRedirect().redirect_request(None, None, 302, '', {}, 'https://example.invalid')
 
     def test_invalid_inputs_do_not_make_requests(self):
-        for value in [request(name=''), request(provinceCode='000000'),
-                      request(districtCode='invalid'), request(pageNo=True),
-                      request(numOfRows=30), request(externalId=' ')]:
+        for value in [
+            request(name=''),
+            request(provinceCode='000000'),
+            request(districtCode='invalid'),
+            request(pageNo=True),
+            request(numOfRows=30),
+            request(externalId=' '),
+        ]:
             opener = Mock()
             with self.assertRaises(MODULE.FetchError):
                 MODULE.fetch_page(value, 'fixture-key', opener)
             opener.assert_not_called()
 
     def test_cli_bad_input_returns_single_safe_json_without_traceback(self):
-        result = subprocess.run([sys.executable, str(WORKER)], input=b'not-json-DO-NOT-LEAK',
-                                capture_output=True, check=True)
+        result = subprocess.run(
+            [sys.executable, str(WORKER)],
+            input=b'not-json-DO-NOT-LEAK',
+            capture_output=True,
+            check=True,
+        )
         self.assertEqual({'ok': False, 'reason': 'invalid_request_json'}, json.loads(result.stdout))
         self.assertEqual(b'', result.stderr)
 

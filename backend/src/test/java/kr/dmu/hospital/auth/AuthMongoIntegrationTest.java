@@ -17,16 +17,15 @@ import org.springframework.security.authentication.UsernamePasswordAuthenticatio
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.oauth2.jwt.JwtException;
-
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
-
 import static org.junit.jupiter.api.Assertions.*;
 
 /** Uses a fresh test database on loopback MongoDB only; never connects to Atlas. */
 @EnabledIfEnvironmentVariable(named = "MONGODB_TEST_URI", matches = ".+")
 class AuthMongoIntegrationTest {
+
     private MongoClient client;
     private MongoTemplate mongo;
     private AuthService auth;
@@ -39,8 +38,10 @@ class AuthMongoIntegrationTest {
         String uri = System.getenv("MONGODB_TEST_URI");
         assertTrue(uri.startsWith("mongodb://"), "Auth tests require local MongoDB.");
         for (String host : new ConnectionString(uri).getHosts()) {
-            assertTrue(host.matches("(localhost|127\\.0\\.0\\.1|\\[::1\\])(:[0-9]+)?"),
-                    "Auth tests must use a loopback MongoDB host.");
+            assertTrue(
+                host.matches("(localhost|127\\.0\\.0\\.1|\\[::1\\])(:[0-9]+)?"),
+                "Auth tests must use a loopback MongoDB host."
+            );
         }
         client = MongoClients.create(uri);
         database = "hospital_auth_test_" + UUID.randomUUID().toString().replace("-", "");
@@ -55,12 +56,15 @@ class AuthMongoIntegrationTest {
         if (mongo != null && database != null && database.startsWith("hospital_auth_test_")) {
             mongo.getDb().drop();
         }
-        if (client != null) client.close();
+        if (client != null)
+            client.close();
     }
 
     @Test
     void signupAndLoginUseNormalizedIdWhileKeepingInternalIdAndPasswordPrivate() {
-        Map<String, Object> registered = auth.register(TestContactProofs.signup(mongo, registration("  Patient_01-A  ")));
+        Map<String, Object> registered = auth.register(
+            TestContactProofs.signup(mongo, registration("  Patient_01-A  "))
+        );
         Map<?, ?> user = (Map<?, ?>) registered.get("user");
         String id = (String) user.get("id");
         assertEquals("patient_01-a", user.get("loginId"));
@@ -94,10 +98,12 @@ class AuthMongoIntegrationTest {
     @Test
     void unknownIdAndIncorrectPasswordAreRejected() {
         auth.register(TestContactProofs.signup(mongo, registration("patient1")));
-        ApiException missing = assertThrows(ApiException.class,
-                () -> auth.login(Map.of("loginId", "absent1", "password", PASSWORD)));
-        ApiException wrong = assertThrows(ApiException.class,
-                () -> auth.login(Map.of("loginId", "patient1", "password", "WrongPassword!")));
+        ApiException missing = assertThrows(ApiException.class, () ->
+            auth.login(Map.of("loginId", "absent1", "password", PASSWORD))
+        );
+        ApiException wrong = assertThrows(ApiException.class, () ->
+            auth.login(Map.of("loginId", "patient1", "password", "WrongPassword!"))
+        );
         assertEquals(401, missing.getStatus());
         assertEquals(401, wrong.getStatus());
         assertEquals("아이디 또는 비밀번호가 맞지 않습니다.", wrong.getMessage());
@@ -106,22 +112,39 @@ class AuthMongoIntegrationTest {
     @Test
     void duplicateIdsAreNormalizedAndProtectedByTheDatabaseUniqueIndex() {
         auth.register(TestContactProofs.signup(mongo, registration(" Patient1 ")));
-        ApiException duplicate = assertThrows(ApiException.class,
-                () -> auth.register(TestContactProofs.signup(mongo, registration("PATIENT1"))));
+        ApiException duplicate = assertThrows(ApiException.class, () ->
+            auth.register(TestContactProofs.signup(mongo, registration("PATIENT1")))
+        );
         assertEquals(409, duplicate.getStatus());
         assertEquals("이미 사용 중인 아이디입니다.", duplicate.getMessage());
-        assertThrows(DuplicateKeyException.class,
-                () -> mongo.insert(new Document("_id", "another-user").append("loginId", "patient1"), "users"));
+        assertThrows(DuplicateKeyException.class, () ->
+            mongo.insert(new Document("_id", "another-user").append("loginId", "patient1"), "users")
+        );
         assertEquals(1, mongo.getCollection("users").countDocuments());
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"", "abc", "abcdefghijklmnopqrstuvwxyz12345", "patient@example.com",
-            "patient name", "patient.name", "회원아이디", "abcd/ef", "abcd+ef", "Kate"})
+    @ValueSource(
+        strings = {
+            "",
+            "abc",
+            "abcdefghijklmnopqrstuvwxyz12345",
+            "patient@example.com",
+            "patient name",
+            "patient.name",
+            "회원아이디",
+            "abcd/ef",
+            "abcd+ef",
+            "Kate"
+        }
+    )
     void rejectsInvalidIdsDuringSignupAndLogin(String loginId) {
-        ApiException signup = assertThrows(ApiException.class, () -> auth.register(TestContactProofs.signup(mongo, registration(loginId))));
-        ApiException login = assertThrows(ApiException.class,
-                () -> auth.login(Map.of("loginId", loginId, "password", PASSWORD)));
+        ApiException signup = assertThrows(ApiException.class, () ->
+            auth.register(TestContactProofs.signup(mongo, registration(loginId)))
+        );
+        ApiException login = assertThrows(ApiException.class, () ->
+            auth.login(Map.of("loginId", loginId, "password", PASSWORD))
+        );
         assertEquals(400, signup.getStatus());
         assertEquals(400, login.getStatus());
         assertEquals(0, mongo.getCollection("users").countDocuments());
@@ -130,13 +153,16 @@ class AuthMongoIntegrationTest {
     @Test
     void emailOnlyRequestsAreRejected() {
         Map<String, Object> oldBody = Map.of("name", "시험 회원", "email", "patient@example.com", "password", PASSWORD);
-        assertEquals(400, assertThrows(ApiException.class, () -> auth.register(TestContactProofs.signup(mongo, oldBody))).getStatus());
+        assertEquals(
+            400,
+            assertThrows(ApiException.class, () -> auth.register(TestContactProofs.signup(mongo, oldBody))).getStatus()
+        );
         assertEquals(400, assertThrows(ApiException.class, () -> auth.login(oldBody)).getStatus());
         assertEquals(0, mongo.getCollection("users").countDocuments());
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"abcd", "1234", "a_b-c", "abcdefghijklmnopqrstuvwxyz1234"})
+    @ValueSource(strings = { "abcd", "1234", "a_b-c", "abcdefghijklmnopqrstuvwxyz1234" })
     void acceptsIdsAtTheLengthBoundariesAndAllSupportedCharacters(String loginId) {
         Map<String, Object> registered = auth.register(TestContactProofs.signup(mongo, registration(loginId)));
         assertEquals(loginId, auth.authenticate((String) registered.get("token")).getLoginId());
@@ -144,23 +170,52 @@ class AuthMongoIntegrationTest {
 
     @Test
     void signupCannotChooseAdminRoleOrInternalIdentity() {
-        Map<String, Object> response = auth.register(TestContactProofs.signup(mongo, Map.of("name", "시험 회원", "loginId", "patient1",
-                "password", PASSWORD, "phone", "01012345678", "email", "patient@example.com", "role", "ADMIN", "id", "admin-user", "tokenVersion", 99)));
+        Map<String, Object> response = auth.register(
+            TestContactProofs.signup(
+                mongo,
+                Map.of(
+                    "name",
+                    "시험 회원",
+                    "loginId",
+                    "patient1",
+                    "password",
+                    PASSWORD,
+                    "phone",
+                    "01012345678",
+                    "email",
+                    "patient@example.com",
+                    "role",
+                    "ADMIN",
+                    "id",
+                    "admin-user",
+                    "tokenVersion",
+                    99
+                )
+            )
+        );
         UserPrincipal user = auth.authenticate((String) response.get("token"));
         assertEquals("USER", user.getRole());
         assertNotEquals("admin-user", user.getId());
         Document stored = mongo.findById(user.getId(), Document.class, "users");
         assertNotNull(stored);
         assertEquals(0, stored.getInteger("tokenVersion"));
-        SecurityContextHolder.getContext().setAuthentication(new UsernamePasswordAuthenticationToken(user, null, List.of()));
+        SecurityContextHolder.getContext().setAuthentication(
+            new UsernamePasswordAuthenticationToken(user, null, List.of())
+        );
         assertEquals(403, assertThrows(ApiException.class, CurrentUser::requireAdmin).getStatus());
     }
 
     @Test
     void existingAdminUsesIdAndKeepsStoredRole() {
-        mongo.insert(new Document("_id", "test-admin-internal-id").append("name", "시험 관리자")
-                .append("loginId", "admin").append("passwordHash", passwords.encode(PASSWORD))
-                .append("role", "ADMIN").append("tokenVersion", 0), "users");
+        mongo.insert(
+            new Document("_id", "test-admin-internal-id")
+                .append("name", "시험 관리자")
+                .append("loginId", "admin")
+                .append("passwordHash", passwords.encode(PASSWORD))
+                .append("role", "ADMIN")
+                .append("tokenVersion", 0),
+            "users"
+        );
         Map<String, Object> response = auth.login(Map.of("loginId", " ADMIN ", "password", PASSWORD));
         UserPrincipal admin = auth.authenticate((String) response.get("token"));
         assertEquals("test-admin-internal-id", admin.getId());
@@ -185,7 +240,9 @@ class AuthMongoIntegrationTest {
         Map<String, Object> registered = auth.register(TestContactProofs.signup(mongo, registration("patient1")));
         String token = (String) registered.get("token");
         UserPrincipal user = auth.authenticate(token);
-        SecurityContextHolder.getContext().setAuthentication(new UsernamePasswordAuthenticationToken(user, null, List.of()));
+        SecurityContextHolder.getContext().setAuthentication(
+            new UsernamePasswordAuthenticationToken(user, null, List.of())
+        );
         auth.logout();
         assertThrows(JwtException.class, () -> auth.authenticate(token));
         Map<String, Object> newSession = auth.login(Map.of("loginId", "patient1", "password", PASSWORD));
@@ -197,7 +254,8 @@ class AuthMongoIntegrationTest {
         initializeIndexes();
         Document index = null;
         for (Document current : mongo.getCollection("users").listIndexes()) {
-            if ("user_login_id_v1".equals(current.getString("name"))) index = current;
+            if ("user_login_id_v1".equals(current.getString("name")))
+                index = current;
         }
         assertNotNull(index);
         assertEquals(new Document("loginId", 1), index.get("key"));
@@ -218,33 +276,142 @@ class AuthMongoIntegrationTest {
     }
 
     private Map<String, Object> registration(String loginId) {
-        return Map.of("name", "시험 회원", "loginId", loginId, "password", PASSWORD, "phone", "01012345678", "email", " Patient@Example.com ");
+        return Map.of(
+            "name",
+            "시험 회원",
+            "loginId",
+            loginId,
+            "password",
+            PASSWORD,
+            "phone",
+            "01012345678",
+            "email",
+            " Patient@Example.com "
+        );
     }
 
-    @Test void registrationRequiresPhoneAndStoresNormalizedDomesticNumber() {
-        assertEquals(400, assertThrows(ApiException.class, () -> auth.register(TestContactProofs.signup(mongo, Map.of("name", "회원", "loginId", "newuser", "password", PASSWORD, "email", "patient@example.com")))).getStatus());
-        Map<String, Object> response = auth.register(TestContactProofs.signup(mongo, Map.of("name", "회원", "loginId", "newuser", "password", PASSWORD, "phone", " 010-1234-5678 ", "email", "patient@example.com")));
+    @Test
+    void registrationRequiresPhoneAndStoresNormalizedDomesticNumber() {
+        assertEquals(
+            400,
+            assertThrows(ApiException.class, () ->
+                auth.register(
+                    TestContactProofs.signup(
+                        mongo,
+                        Map.of(
+                            "name",
+                            "회원",
+                            "loginId",
+                            "newuser",
+                            "password",
+                            PASSWORD,
+                            "email",
+                            "patient@example.com"
+                        )
+                    )
+                )
+            ).getStatus()
+        );
+        Map<String, Object> response = auth.register(
+            TestContactProofs.signup(
+                mongo,
+                Map.of(
+                    "name",
+                    "회원",
+                    "loginId",
+                    "newuser",
+                    "password",
+                    PASSWORD,
+                    "phone",
+                    " 010-1234-5678 ",
+                    "email",
+                    "patient@example.com"
+                )
+            )
+        );
         assertEquals("01012345678", ((Map<?, ?>) response.get("user")).get("phone"));
         String id = auth.authenticate((String) response.get("token")).getId();
         assertEquals("01012345678", mongo.findById(id, Document.class, "users").getString("phone"));
     }
 
-    @ParameterizedTest @ValueSource(strings = {"", "1234567890", "0101234", "010123456789", "010-ABCD-5678", "+821012345678"})
+    @ParameterizedTest
+    @ValueSource(strings = { "", "1234567890", "0101234", "010123456789", "010-ABCD-5678", "+821012345678" })
     void registrationRejectsInvalidPhone(String phone) {
-        assertEquals(400, assertThrows(ApiException.class, () -> auth.register(TestContactProofs.signup(mongo, Map.of("name", "회원", "loginId", "newuser", "password", PASSWORD, "phone", phone, "email", "patient@example.com")))).getStatus());
+        assertEquals(
+            400,
+            assertThrows(ApiException.class, () ->
+                auth.register(
+                    TestContactProofs.signup(
+                        mongo,
+                        Map.of(
+                            "name",
+                            "회원",
+                            "loginId",
+                            "newuser",
+                            "password",
+                            PASSWORD,
+                            "phone",
+                            phone,
+                            "email",
+                            "patient@example.com"
+                        )
+                    )
+                )
+            ).getStatus()
+        );
         assertEquals(0, mongo.getCollection("users").countDocuments());
     }
 
-    @Test void registrationRequiresEmail() {
-        assertEquals(400, assertThrows(ApiException.class, () -> auth.register(TestContactProofs.signup(mongo, Map.of("name", "회원", "loginId", "newuser",
-            "password", PASSWORD, "phone", "01012345678")))).getStatus());
+    @Test
+    void registrationRequiresEmail() {
+        assertEquals(
+            400,
+            assertThrows(ApiException.class, () ->
+                auth.register(
+                    TestContactProofs.signup(
+                        mongo,
+                        Map.of("name", "회원", "loginId", "newuser", "password", PASSWORD, "phone", "01012345678")
+                    )
+                )
+            ).getStatus()
+        );
         assertEquals(0, mongo.getCollection("users").countDocuments());
     }
 
-    @ParameterizedTest @ValueSource(strings = {"", "not-an-email", ".bad@example.com", "bad..name@example.com", "bad.@example.com", "bad name@example.com"})
+    @ParameterizedTest
+    @ValueSource(
+        strings = {
+            "",
+            "not-an-email",
+            ".bad@example.com",
+            "bad..name@example.com",
+            "bad.@example.com",
+            "bad name@example.com"
+        }
+    )
     void registrationRejectsInvalidEmail(String email) {
-        assertEquals(400, assertThrows(ApiException.class, () -> auth.register(TestContactProofs.signup(mongo, Map.of("name", "회원", "loginId", "newuser",
-            "password", PASSWORD, "phone", "01012345678", "email", email)))).getStatus());
+        assertEquals(
+            400,
+            assertThrows(ApiException.class, () ->
+                auth.register(
+                    TestContactProofs.signup(
+                        mongo,
+                        Map.of(
+                            "name",
+                            "회원",
+                            "loginId",
+                            "newuser",
+                            "password",
+                            PASSWORD,
+                            "phone",
+                            "01012345678",
+                            "email",
+                            email
+                        )
+                    )
+                )
+            ).getStatus()
+        );
         assertEquals(0, mongo.getCollection("users").countDocuments());
     }
 

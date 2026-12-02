@@ -24,7 +24,9 @@ import reactor.core.publisher.Mono;
 
 @Component
 public class ComwelClient {
-    private static final String ENDPOINT = "https://apis.data.go.kr/B490001/gySjbPstateInfoService/getGySjBoheomBsshItem";
+
+    private static final String ENDPOINT =
+        "https://apis.data.go.kr/B490001/gySjbPstateInfoService/getGySjBoheomBsshItem";
     private final String key;
     private final String endpoint;
     private final WebClient client;
@@ -35,19 +37,27 @@ public class ComwelClient {
     }
 
     ComwelClient(String key, String endpoint) {
-        this.key = key == null ? "" : (key.contains("%") ? URLDecoder.decode(key.trim(), StandardCharsets.UTF_8) : key.trim());
+        this.key =
+            key == null ? "" : (key.contains("%") ? URLDecoder.decode(key.trim(), StandardCharsets.UTF_8) : key.trim());
         this.endpoint = endpoint;
-        client = WebClient.builder().codecs(config -> config.defaultCodecs().maxInMemorySize(512 * 1024)).build();
+        client = WebClient.builder()
+            .codecs(config -> config.defaultCodecs().maxInMemorySize(512 * 1024))
+            .build();
     }
 
     public List<Map<String, String>> lookup(String businessNumber) {
-        if (key.isBlank()) throw new ApiException(503, "사업자번호 조회 설정을 확인해 주세요.");
+        if (key.isBlank())
+            throw new ApiException(503, "사업자번호 조회 설정을 확인해 주세요.");
         try {
-            return Mono.zip(insuranceRecords(businessNumber, "1"), insuranceRecords(businessNumber, "2"), (first, second) -> {
-                List<Map<String, String>> result = new ArrayList<>(first);
-                result.addAll(second);
-                return result;
-            }).block();
+            return Mono.zip(
+                insuranceRecords(businessNumber, "1"),
+                insuranceRecords(businessNumber, "2"),
+                (first, second) -> {
+                    List<Map<String, String>> result = new ArrayList<>(first);
+                    result.addAll(second);
+                    return result;
+                }
+            ).block();
         } catch (RuntimeException error) {
             // Authenticated upstream URLs must never appear in logs or responses.
             throw unavailable();
@@ -55,15 +65,29 @@ public class ComwelClient {
     }
 
     private Mono<List<Map<String, String>>> insuranceRecords(String businessNumber, String insurance) {
-        String url = endpoint + "?serviceKey=" + URLEncoder.encode(key, StandardCharsets.UTF_8)
-                + "&v_saeopjaDrno=" + businessNumber + "&opaBoheomFg=" + insurance + "&pageNo=1&numOfRows=100";
-        return client.get().uri(URI.create(url)).retrieve().bodyToMono(String.class)
-                .timeout(Duration.ofSeconds(15)).defaultIfEmpty("").map(ComwelClient::parseXml);
+        String url =
+            endpoint +
+            "?serviceKey=" +
+            URLEncoder.encode(key, StandardCharsets.UTF_8) +
+            "&v_saeopjaDrno=" +
+            businessNumber +
+            "&opaBoheomFg=" +
+            insurance +
+            "&pageNo=1&numOfRows=100";
+        return client
+            .get()
+            .uri(URI.create(url))
+            .retrieve()
+            .bodyToMono(String.class)
+            .timeout(Duration.ofSeconds(15))
+            .defaultIfEmpty("")
+            .map(ComwelClient::parseXml);
     }
 
     static List<Map<String, String>> parseXml(String xml) {
         try {
-            if (xml == null || xml.isBlank()) throw unavailable();
+            if (xml == null || xml.isBlank())
+                throw unavailable();
             DocumentBuilderFactory factory = DocumentBuilderFactory.newInstance();
             factory.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true);
             factory.setFeature("http://xml.org/sax/features/external-general-entities", false);
@@ -75,23 +99,38 @@ public class ComwelClient {
             builder.setErrorHandler(new org.xml.sax.helpers.DefaultHandler());
             var document = builder.parse(new InputSource(new StringReader(xml)));
             NodeList codes = document.getElementsByTagName("resultCode");
-            if (codes.getLength() != 1 || !List.of("00", "0").contains(codes.item(0).getTextContent().trim())
-                    || document.getElementsByTagName("cmmMsgHeader").getLength() > 0) throw unavailable();
+            if (
+                codes.getLength() != 1 ||
+                !List.of("00", "0").contains(codes.item(0).getTextContent().trim()) ||
+                document.getElementsByTagName("cmmMsgHeader").getLength() > 0
+            )
+                throw unavailable();
             NodeList totals = document.getElementsByTagName("totalCount");
-            if (totals.getLength() > 0 && Integer.parseInt(totals.item(0).getTextContent().trim()) > 100) throw unavailable();
+            if (
+                totals.getLength() > 0 && Integer.parseInt(totals.item(0).getTextContent().trim()) > 100
+            )
+                throw unavailable();
             List<Map<String, String>> result = new ArrayList<>();
             NodeList items = document.getElementsByTagName("item");
             for (int i = 0; i < items.getLength(); i++) {
                 Map<String, String> item = new LinkedHashMap<>();
                 NodeList fields = items.item(i).getChildNodes();
                 for (int j = 0; j < fields.getLength(); j++) {
-                    if (fields.item(j) instanceof Element field) item.put(field.getTagName(), field.getTextContent().trim());
+                    if (fields.item(j) instanceof Element field)
+                        item.put(
+                            field.getTagName(),
+                            field.getTextContent().trim()
+                        );
                 }
                 result.add(item);
             }
             return result;
-        } catch (Exception error) { throw unavailable(); }
+        } catch (Exception error) {
+            throw unavailable();
+        }
     }
 
-    private static ApiException unavailable() { return new ApiException(503, "사업자 정보를 조회하지 못했어요. 잠시 후 다시 시도해 주세요."); }
+    private static ApiException unavailable() {
+        return new ApiException(503, "사업자 정보를 조회하지 못했어요. 잠시 후 다시 시도해 주세요.");
+    }
 }

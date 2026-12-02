@@ -7,13 +7,13 @@ import org.bson.Document;
 import org.springframework.http.CacheControl;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
-
 import java.util.List;
 import java.util.Map;
 
 @RestController
 @RequestMapping("/api")
 public class BookingController {
+
     private final BookingService booking;
 
     public BookingController(BookingService booking) {
@@ -21,8 +21,10 @@ public class BookingController {
     }
 
     @GetMapping("/hospitals/{hospitalId}/doctors")
-    public Map<String, List<Document>> doctors(@PathVariable String hospitalId,
-                                              @RequestParam(defaultValue = "01") String department) {
+    public Map<String, List<Document>> doctors(
+        @PathVariable String hospitalId,
+        @RequestParam(defaultValue = "01") String department
+    ) {
         return Map.of("items", booking.doctors(hospitalId, department));
     }
 
@@ -42,33 +44,54 @@ public class BookingController {
     }
 
     @GetMapping("/hospitals/{hospitalId}/reviews")
-    public ResponseEntity<Document> hospitalReviews(@PathVariable String hospitalId,
-                                   @RequestParam(defaultValue = "HOSPITAL") String target,
-                                   @RequestParam(required = false) String doctorId,
-                                   @RequestParam(defaultValue = "LIKES") String sort,
-                                   @RequestParam(defaultValue = "0") int page,
-                                   @RequestParam(defaultValue = "10") int size) {
+    public ResponseEntity<Document> hospitalReviews(
+        @PathVariable String hospitalId,
+        @RequestParam(defaultValue = "HOSPITAL") String target,
+        @RequestParam(required = false) String doctorId,
+        @RequestParam(defaultValue = "LIKES") String sort,
+        @RequestParam(defaultValue = "0") int page,
+        @RequestParam(defaultValue = "10") int size
+    ) {
         UserPrincipal viewer = CurrentUser.optional();
-        String viewerId = viewer != null && viewer.isProfileComplete() && !"HOSPITAL".equals(viewer.getRole()) ? viewer.getId() : null;
-        return privateResponse(booking.hospitalReviews(hospitalId, VisitReviewInput.Target.parse(target), doctorId, sort, page, size, viewerId));
+        String viewerId =
+            viewer != null && viewer.isProfileComplete() && !"HOSPITAL".equals(viewer.getRole())
+                ? viewer.getId()
+                : null;
+        return privateResponse(
+            booking.hospitalReviews(
+                hospitalId,
+                VisitReviewInput.Target.parse(target),
+                doctorId,
+                sort,
+                page,
+                size,
+                viewerId
+            )
+        );
     }
 
     @GetMapping("/members/me/reviews")
-    public ResponseEntity<Document> personalReviews(@RequestParam(defaultValue = "WRITTEN") String scope,
-                                                    @RequestParam(defaultValue = "LIKES") String sort,
-                                                    @RequestParam(defaultValue = "0") int page,
-                                                    @RequestParam(defaultValue = "10") int size) {
+    public ResponseEntity<Document> personalReviews(
+        @RequestParam(defaultValue = "WRITTEN") String scope,
+        @RequestParam(defaultValue = "LIKES") String sort,
+        @RequestParam(defaultValue = "0") int page,
+        @RequestParam(defaultValue = "10") int size
+    ) {
         return privateResponse(booking.personalReviews(CurrentUser.require().getId(), scope, sort, page, size));
     }
 
     @PutMapping("/reviews/{publicId}/like")
     public ResponseEntity<Document> like(@PathVariable String publicId, @RequestParam String target) {
-        return privateResponse(booking.likeReview(CurrentUser.require().getId(), publicId, VisitReviewInput.Target.parse(target), true));
+        return privateResponse(
+            booking.likeReview(CurrentUser.require().getId(), publicId, VisitReviewInput.Target.parse(target), true)
+        );
     }
 
     @DeleteMapping("/reviews/{publicId}/like")
     public ResponseEntity<Document> unlike(@PathVariable String publicId, @RequestParam String target) {
-        return privateResponse(booking.likeReview(CurrentUser.require().getId(), publicId, VisitReviewInput.Target.parse(target), false));
+        return privateResponse(
+            booking.likeReview(CurrentUser.require().getId(), publicId, VisitReviewInput.Target.parse(target), false)
+        );
     }
 
     private ResponseEntity<Document> privateResponse(Document body) {
@@ -76,21 +99,27 @@ public class BookingController {
     }
 
     @PostMapping("/reservations")
-    public Document create(@RequestHeader(name = "Idempotency-Key", required = false) String key,
-                           @RequestBody Map<String, Object> body) {
+    public Document create(
+        @RequestHeader(name = "Idempotency-Key", required = false) String key,
+        @RequestBody Map<String, Object> body
+    ) {
         return booking.create(CurrentUser.require().getId(), key, text(body, "slotId"));
     }
 
     @PatchMapping("/reservations/{id}")
-    public Document change(@PathVariable String id,
-                           @RequestHeader(name = "Idempotency-Key", required = false) String key,
-                           @RequestBody Map<String, Object> body) {
+    public Document change(
+        @PathVariable String id,
+        @RequestHeader(name = "Idempotency-Key", required = false) String key,
+        @RequestBody Map<String, Object> body
+    ) {
         return booking.change(CurrentUser.require().getId(), id, key, text(body, "slotId"));
     }
 
     @DeleteMapping("/reservations/{id}")
-    public Document cancel(@PathVariable String id,
-                           @RequestHeader(name = "Idempotency-Key", required = false) String key) {
+    public Document cancel(
+        @PathVariable String id,
+        @RequestHeader(name = "Idempotency-Key", required = false) String key
+    ) {
         return booking.cancel(CurrentUser.require().getId(), id, key);
     }
 
@@ -103,9 +132,17 @@ public class BookingController {
     @PostMapping("/admin/slots")
     public Map<String, List<Document>> createSlots(@RequestBody Map<String, Object> body) {
         CurrentUser.requireAdmin();
-        return Map.of("items", booking.createSlots(text(body, "doctorId"), text(body, "date"),
-                text(body, "startTime"), text(body, "endTime"), integer(body, "intervalMinutes"),
-                integer(body, "capacity")));
+        return Map.of(
+            "items",
+            booking.createSlots(
+                text(body, "doctorId"),
+                text(body, "date"),
+                text(body, "startTime"),
+                text(body, "endTime"),
+                integer(body, "intervalMinutes"),
+                integer(body, "capacity")
+            )
+        );
     }
 
     @PatchMapping("/admin/slots/{id}")

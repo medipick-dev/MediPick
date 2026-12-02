@@ -1,7 +1,6 @@
 package kr.dmu.hospital.booking;
 
 import kr.dmu.hospital.common.ApiException;
-
 import java.util.Map;
 
 record VisitReviewInput(Target target, int rating, String comment) {
@@ -20,8 +19,10 @@ record VisitReviewInput(Target target, int rating, String comment) {
         }
 
         static Target parse(Object value) {
-            if ("HOSPITAL".equals(value)) return HOSPITAL;
-            if ("DOCTOR".equals(value)) return DOCTOR;
+            if ("HOSPITAL".equals(value))
+                return HOSPITAL;
+            if ("DOCTOR".equals(value))
+                return DOCTOR;
             throw new ApiException(400, "리뷰 대상을 병원 또는 의료진으로 선택해 주세요.");
         }
     }
@@ -30,7 +31,8 @@ record VisitReviewInput(Target target, int rating, String comment) {
         if (rating < 1 || rating > 5) {
             throw new ApiException(400, "별점을 1~5점으로 선택해 주세요.");
         }
-        if (comment == null) comment = "";
+        if (comment == null)
+            comment = "";
         if (comment.codePointCount(0, comment.length()) > 50) {
             throw new ApiException(400, "리뷰 내용은 50자까지 입력할 수 있어요.");
         }

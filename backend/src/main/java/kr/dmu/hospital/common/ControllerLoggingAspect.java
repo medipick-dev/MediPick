@@ -12,15 +12,18 @@ import org.springframework.stereotype.Component;
 @Aspect
 @Component
 public class ControllerLoggingAspect {
+
     private static final Logger log = LoggerFactory.getLogger(ControllerLoggingAspect.class);
 
-    @Around("within(kr.dmu.hospital..*) && ("
-            + "@annotation(org.springframework.web.bind.annotation.RequestMapping) || "
-            + "@annotation(org.springframework.web.bind.annotation.GetMapping) || "
-            + "@annotation(org.springframework.web.bind.annotation.PostMapping) || "
-            + "@annotation(org.springframework.web.bind.annotation.PutMapping) || "
-            + "@annotation(org.springframework.web.bind.annotation.PatchMapping) || "
-            + "@annotation(org.springframework.web.bind.annotation.DeleteMapping))")
+    @Around(
+        "within(kr.dmu.hospital..*) && (" +
+            "@annotation(org.springframework.web.bind.annotation.RequestMapping) || " +
+            "@annotation(org.springframework.web.bind.annotation.GetMapping) || " +
+            "@annotation(org.springframework.web.bind.annotation.PostMapping) || " +
+            "@annotation(org.springframework.web.bind.annotation.PutMapping) || " +
+            "@annotation(org.springframework.web.bind.annotation.PatchMapping) || " +
+            "@annotation(org.springframework.web.bind.annotation.DeleteMapping))"
+    )
     public Object measure(ProceedingJoinPoint call) throws Throwable {
         long started = System.nanoTime();
         String handler = call.getSignature().getDeclaringType().getSimpleName() + "." + call.getSignature().getName();
@@ -35,5 +38,7 @@ public class ControllerLoggingAspect {
         }
     }
 
-    private long elapsed(long started) { return TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started); }
+    private long elapsed(long started) {
+        return TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started);
+    }
 }

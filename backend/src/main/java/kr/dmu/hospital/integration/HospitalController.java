@@ -8,16 +8,28 @@ import org.springframework.web.bind.annotation.RestController;
 
 @RestController
 public class HospitalController {
+
     private final HospitalService hospitals;
-    public HospitalController(HospitalService hospitals) { this.hospitals = hospitals; }
+
+    public HospitalController(HospitalService hospitals) {
+        this.hospitals = hospitals;
+    }
+
     @GetMapping("/api/hospitals")
-    public Map<String, Object> search(@RequestParam(defaultValue = "") String query,
-            @RequestParam(defaultValue = "") String region, @RequestParam(defaultValue = "") String department,
-            @RequestParam(defaultValue = "false") boolean exactName,
-            @RequestParam(defaultValue = "1") int page, @RequestParam(defaultValue = "15") int pageSize,
-            @RequestParam(defaultValue = "RATING") String sort) {
+    public Map<String, Object> search(
+        @RequestParam(defaultValue = "") String query,
+        @RequestParam(defaultValue = "") String region,
+        @RequestParam(defaultValue = "") String department,
+        @RequestParam(defaultValue = "false") boolean exactName,
+        @RequestParam(defaultValue = "1") int page,
+        @RequestParam(defaultValue = "15") int pageSize,
+        @RequestParam(defaultValue = "RATING") String sort
+    ) {
         return hospitals.search(query, region, department, exactName, page, pageSize, sort);
     }
+
     @GetMapping("/api/hospitals/{id}")
-    public Map<String, Object> detail(@PathVariable String id) { return hospitals.detail(id); }
+    public Map<String, Object> detail(@PathVariable String id) {
+        return hospitals.detail(id);
+    }
 }

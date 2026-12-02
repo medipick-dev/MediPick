@@ -6,15 +6,30 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-SPEC = importlib.util.spec_from_file_location('catalog_collector', Path(__file__).parents[1] / 'collect-hospital-catalog.py')
+SPEC = importlib.util.spec_from_file_location(
+    'catalog_collector', Path(__file__).parents[1] / 'collect-hospital-catalog.py'
+)
 MODULE = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(MODULE)
 
 
 def page(number, size, total, identities, region='110000'):
-    return {'page': number, 'requestedSize': size, 'reportedSize': size, 'total': total,
-            'fetchedAt': MODULE.timestamp(),
-            'rows': [{'ykiho': identity, 'yadmNm': 'fixture-' + identity, 'sidoCd': region, 'extra': 'retained'} for identity in identities]}
+    return {
+        'page': number,
+        'requestedSize': size,
+        'reportedSize': size,
+        'total': total,
+        'fetchedAt': MODULE.timestamp(),
+        'rows': [
+            {
+                'ykiho': identity,
+                'yadmNm': 'fixture-' + identity,
+                'sidoCd': region,
+                'extra': 'retained',
+            }
+            for identity in identities
+        ],
+    }
 
 
 def xml_page(number, size, total, identities, region='110000'):
@@ -35,7 +50,9 @@ def error_xml(code, gateway=False):
     root = MODULE.ET.Element('OpenAPI_ServiceResponse' if gateway else 'response')
     header = MODULE.ET.SubElement(root, 'cmmMsgHeader' if gateway else 'header')
     MODULE.ET.SubElement(header, 'returnReasonCode' if gateway else 'resultCode').text = code
-    MODULE.ET.SubElement(header, 'returnAuthMsg' if gateway else 'resultMsg').text = 'request https://example.invalid/?serviceKey=fixture-secret'
+    MODULE.ET.SubElement(header, 'returnAuthMsg' if gateway else 'resultMsg').text = (
+        'request https://example.invalid/?serviceKey=fixture-secret'
+    )
     return MODULE.ET.tostring(root)
 
 
@@ -58,6 +75,7 @@ class Response:
 class FakeClient:
     def __init__(self, pages):
         import threading
+
         self.pages = pages
         self.cancel = threading.Event()
         self.requests = []
@@ -75,6 +93,7 @@ class FakeClient:
 class GridClient:
     def __init__(self):
         import threading
+
         self.cancel = threading.Event()
         self.requests = []
         self.calls = 0
@@ -84,9 +103,13 @@ class GridClient:
             raise AssertionError('every request must have a HIRA province filter')
         self.calls += 1
         self.requests.append((code, number, size, region))
-        identities = [region + '-A', region + '-B', region + '-C'] if not code else [region + '-A'] if code == '01' else []
+        identities = (
+            [region + '-A', region + '-B', region + '-C']
+            if not code
+            else [region + '-A'] if code == '01' else []
+        )
         start = (number - 1) * size
-        return page(number, size, len(identities), identities[start:start + size], region)
+        return page(number, size, len(identities), identities[start : start + size], region)
 
 
 def regional_fixture(regions=None):
@@ -95,11 +118,19 @@ def regional_fixture(regions=None):
     basic_time, department_time = MODULE.timestamp(), MODULE.timestamp()
     for region in selected:
         identity = region + '-A'
-        data[identity] = {'ykiho': identity, 'yadmNm': 'Hospital', 'sidoCd': region, 'allFields': 'kept'}
+        data[identity] = {
+            'ykiho': identity,
+            'yadmNm': 'Hospital',
+            'sidoCd': region,
+            'allFields': 'kept',
+        }
         times[identity] = basic_time
         memberships[identity] = {'01'}
         counts = {'basic': 1, **{code: 1 if code == '01' else 0 for code in MODULE.DEPARTMENTS}}
-        scope_times = {code: {'firstFetchedAt': department_time, 'lastFetchedAt': department_time} for code in MODULE.DEPARTMENTS}
+        scope_times = {
+            code: {'firstFetchedAt': department_time, 'lastFetchedAt': department_time}
+            for code in MODULE.DEPARTMENTS
+        }
         scope_times['basic'] = {'firstFetchedAt': basic_time, 'lastFetchedAt': basic_time}
         region_scopes[region] = {'scopeCounts': counts, 'scopeTimes': scope_times}
     all_counts = {code: count * len(selected) for code, count in counts.items()}
@@ -152,9 +183,13 @@ class CollectorTests(unittest.TestCase):
     def test_empty_department_and_consistently_empty_basic_region_are_valid(self):
         with tempfile.TemporaryDirectory() as folder:
             client = FakeClient({1: page(1, 100, 0, [])})
-            self.assertEqual(MODULE.collect_scope(client, Path(folder), '49', 100, 1, '110000')[0], {})
+            self.assertEqual(
+                MODULE.collect_scope(client, Path(folder), '49', 100, 1, '110000')[0], {}
+            )
             with patch.object(MODULE.time, 'sleep'):
-                self.assertEqual(MODULE.collect_scope(client, Path(folder), '', 100, 1, '110000')[0], {})
+                self.assertEqual(
+                    MODULE.collect_scope(client, Path(folder), '', 100, 1, '110000')[0], {}
+                )
             self.assertEqual(len([request for request in client.requests if request[0] == '']), 2)
 
     def test_changed_final_count_does_not_publish_scope(self):
@@ -164,16 +199,21 @@ class CollectorTests(unittest.TestCase):
                 if size == 1:
                     result['total'] += 1
                 return result
+
         with tempfile.TemporaryDirectory() as folder:
             client = ChangedClient({1: page(1, 2, 2, ['A', 'B'])})
-            with self.assertRaisesRegex(MODULE.CollectionError, 'source_total_changed_after_collection'):
+            with self.assertRaisesRegex(
+                MODULE.CollectionError, 'source_total_changed_after_collection'
+            ):
                 MODULE.collect_scope(client, Path(folder), '', 2, 1, '110000')
 
     def test_export_has_all_scopes_and_checksum_without_secrets(self):
         with tempfile.TemporaryDirectory() as folder:
             directory = Path(folder)
             data, times, memberships, counts, scope_times, regions = regional_fixture()
-            manifest = MODULE.export_catalog(directory, data, times, memberships, counts, 17, scope_times, regions)
+            manifest = MODULE.export_catalog(
+                directory, data, times, memberships, counts, 17, scope_times, regions
+            )
             payload = (directory / 'catalog.jsonl').read_bytes()
             self.assertEqual(manifest['sha256'], hashlib.sha256(payload).hexdigest())
             row = json.loads(payload.splitlines()[0])
@@ -189,11 +229,25 @@ class CollectorTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             directory = Path(folder)
             fresh = MODULE.timestamp()
-            old = (MODULE.dt.datetime.now(MODULE.dt.timezone.utc) - MODULE.dt.timedelta(hours=49)).isoformat()
-            times = {code: {'firstFetchedAt': fresh, 'lastFetchedAt': fresh} for code in ['basic', *MODULE.DEPARTMENTS]}
+            old = (
+                MODULE.dt.datetime.now(MODULE.dt.timezone.utc) - MODULE.dt.timedelta(hours=49)
+            ).isoformat()
+            times = {
+                code: {'firstFetchedAt': fresh, 'lastFetchedAt': fresh}
+                for code in ['basic', *MODULE.DEPARTMENTS]
+            }
             times['01'] = {'firstFetchedAt': old, 'lastFetchedAt': old}
             with self.assertRaisesRegex(MODULE.CollectionError, 'stale_or_future_scope_checkpoint'):
-                MODULE.export_catalog(directory, {'A': {'ykiho': 'A', 'yadmNm': 'Hospital'}}, {'A': fresh}, {'A': set()}, {}, 0, times, {})
+                MODULE.export_catalog(
+                    directory,
+                    {'A': {'ykiho': 'A', 'yadmNm': 'Hospital'}},
+                    {'A': fresh},
+                    {'A': set()},
+                    {},
+                    0,
+                    times,
+                    {},
+                )
             self.assertFalse((directory / 'catalog-manifest.json').exists())
 
     def test_request_budget_stops_before_network(self):
@@ -201,41 +255,60 @@ class CollectorTests(unittest.TestCase):
             client = MODULE.Client('fake-never-sent', Path(folder), maximum_calls=1)
             client.calls = 1
             with patch('urllib.request.urlopen') as network:
-                with self.assertRaisesRegex(MODULE.CollectionError, 'local_daily_request_budget_reached'):
+                with self.assertRaisesRegex(
+                    MODULE.CollectionError, 'local_daily_request_budget_reached'
+                ):
                     client.page('', 1, 100, '110000')
                 network.assert_not_called()
-
 
     def test_quota_errors_never_trigger_page_size_fallback(self):
         with tempfile.TemporaryDirectory() as folder:
             client = MODULE.Client('fake-never-sent', Path(folder))
-            with patch.object(client, '_request_page', side_effect=MODULE.CollectionError('upstream_call_limit')) as request:
+            with patch.object(
+                client, '_request_page', side_effect=MODULE.CollectionError('upstream_call_limit')
+            ) as request:
                 with self.assertRaisesRegex(MODULE.CollectionError, 'upstream_call_limit'):
                     client.page('', 1, 1000, '110000')
                 self.assertEqual(request.call_count, 1)
 
-
-
-
     def test_auth_quota_and_unknown_results_fail_without_retry_or_secret_output(self):
         for code in ('22', '23', '30', '31', '32', '10', '12', '98', 'fixture-secret', '９９'):
             for gateway in (False, True):
-                with self.subTest(code=code, gateway=gateway), tempfile.TemporaryDirectory() as folder:
+                with self.subTest(
+                    code=code, gateway=gateway
+                ), tempfile.TemporaryDirectory() as folder:
                     client = MODULE.Client('fixture-secret', Path(folder))
-                    expected = 'upstream_call_limit' if code in ('22', '23') else 'upstream_result_not_success'
-                    with patch('urllib.request.urlopen', return_value=Response(error_xml(code, gateway))) as network, patch.object(MODULE.time, 'sleep'), patch.object(MODULE, 'emit') as events:
+                    expected = (
+                        'upstream_call_limit'
+                        if code in ('22', '23')
+                        else 'upstream_result_not_success'
+                    )
+                    with patch(
+                        'urllib.request.urlopen', return_value=Response(error_xml(code, gateway))
+                    ) as network, patch.object(MODULE.time, 'sleep'), patch.object(
+                        MODULE, 'emit'
+                    ) as events:
                         with self.assertRaisesRegex(MODULE.CollectionError, expected) as failure:
                             client.page('', 1, 1000, '110000')
                     self.assertEqual(network.call_count, 1)
                     self.assertEqual(client.calls, 1)
                     events.assert_not_called()
                     fields = failure.exception.diagnostic_fields()
-                    self.assertEqual(fields, {'reason': expected, **({'resultCode': code} if code.isascii() and code.isdigit() else {})})
+                    self.assertEqual(
+                        fields,
+                        {
+                            'reason': expected,
+                            **({'resultCode': code} if code.isascii() and code.isdigit() else {}),
+                        },
+                    )
                     self.assertNotIn('fixture-secret', json.dumps(fields))
                     self.assertNotIn('example.invalid', json.dumps(fields))
 
     def test_malformed_success_response_is_not_retried_as_service_failure(self):
-        for payload, expected in ((b'not xml', 'invalid_xml'), (b'<response><header><resultCode>00</resultCode></header></response>', 'missing_body')):
+        for payload, expected in (
+            (b'not xml', 'invalid_xml'),
+            (b'<response><header><resultCode>00</resultCode></header></response>', 'missing_body'),
+        ):
             with self.subTest(expected=expected), tempfile.TemporaryDirectory() as folder:
                 client = MODULE.Client('fixture-secret', Path(folder))
                 with patch('urllib.request.urlopen', return_value=Response(payload)) as network:
@@ -269,10 +342,15 @@ class CollectorTests(unittest.TestCase):
                 if region == '240000':
                     return page(number, size, 0, [], region)
                 return result
+
         with tempfile.TemporaryDirectory() as folder, patch.object(MODULE.time, 'sleep'):
             directory, client = Path(folder), EmptyGwangjuClient()
-            data, times, memberships, counts, scope_times, regions = MODULE.collect_regional_catalog(client, directory, 2, 2)
-            manifest = MODULE.export_catalog(directory, data, times, memberships, counts, client.calls, scope_times, regions)
+            data, times, memberships, counts, scope_times, regions = (
+                MODULE.collect_regional_catalog(client, directory, 2, 2)
+            )
+            manifest = MODULE.export_catalog(
+                directory, data, times, memberships, counts, client.calls, scope_times, regions
+            )
             self.assertEqual(manifest['schemaVersion'], 2)
             self.assertEqual(manifest['scope'], 'nationwide-with-department-memberships')
             self.assertNotIn('regions', manifest)
@@ -282,8 +360,12 @@ class CollectorTests(unittest.TestCase):
             self.assertEqual(regions['240000']['scopeCounts']['basic'], 0)
             self.assertEqual(regions['240000']['scopeCounts']['01'], 0)
             self.assertTrue(all(request[3] in MODULE.REGIONS for request in client.requests))
-            self.assertEqual(client.requests[-17:], [('', 1, 1, region) for region in MODULE.REGIONS])
-            self.assertEqual(len((directory / 'catalog.jsonl').read_text(encoding='utf-8').splitlines()), 48)
+            self.assertEqual(
+                client.requests[-17:], [('', 1, 1, region) for region in MODULE.REGIONS]
+            )
+            self.assertEqual(
+                len((directory / 'catalog.jsonl').read_text(encoding='utf-8').splitlines()), 48
+            )
 
     def test_collection_rejects_cross_region_duplicates_and_membership_from_another_region(self):
         class DuplicateClient(GridClient):
@@ -294,14 +376,18 @@ class CollectorTests(unittest.TestCase):
                         if row['ykiho'].endswith('-A'):
                             row['ykiho'] = 'same-hospital'
                 return result
+
         class ForeignMembershipClient(GridClient):
             def page(self, code, number, size, region):
                 result = super().page(code, number, size, region)
                 if code == '01' and region == '210000':
                     result['rows'][0]['ykiho'] = '110000-A'
                 return result
-        for client, error in [(DuplicateClient(), 'duplicate_hospital_across_regions'),
-                              (ForeignMembershipClient(), 'department_hospital_missing_from_regional_basic_snapshot')]:
+
+        for client, error in [
+            (DuplicateClient(), 'duplicate_hospital_across_regions'),
+            (ForeignMembershipClient(), 'department_hospital_missing_from_regional_basic_snapshot'),
+        ]:
             with tempfile.TemporaryDirectory() as folder:
                 with self.assertRaisesRegex(MODULE.CollectionError, error):
                     MODULE.collect_regional_catalog(client, Path(folder), 2, 2)
@@ -313,10 +399,14 @@ class CollectorTests(unittest.TestCase):
             incomplete = dict(regions)
             incomplete.pop('410000')
             with self.assertRaisesRegex(MODULE.CollectionError, 'incomplete_region_scopes'):
-                MODULE.export_catalog(Path(folder), data, times, memberships, counts, 0, scope_times, incomplete)
+                MODULE.export_catalog(
+                    Path(folder), data, times, memberships, counts, 0, scope_times, incomplete
+                )
             regions['110000']['scopeCounts']['basic'] += 1
             with self.assertRaisesRegex(MODULE.CollectionError, 'incomplete_region_scopes'):
-                MODULE.export_catalog(Path(folder), data, times, memberships, counts, 0, scope_times, regions)
+                MODULE.export_catalog(
+                    Path(folder), data, times, memberships, counts, 0, scope_times, regions
+                )
             self.assertFalse((Path(folder) / 'catalog-manifest.json').exists())
 
     def test_final_regional_total_change_prevents_publication(self):
@@ -324,12 +414,17 @@ class CollectorTests(unittest.TestCase):
             def page(self, code, number, size, region):
                 result = super().page(code, number, size, region)
                 if code == '' and region == '110000' and size == 1:
-                    previous = [request for request in self.requests if request == ('', 1, 1, region)]
+                    previous = [
+                        request for request in self.requests if request == ('', 1, 1, region)
+                    ]
                     if len(previous) > 1:
                         result['total'] += 1
                 return result
+
         with tempfile.TemporaryDirectory() as folder:
-            with self.assertRaisesRegex(MODULE.CollectionError, 'regional_total_changed_during_classification'):
+            with self.assertRaisesRegex(
+                MODULE.CollectionError, 'regional_total_changed_during_classification'
+            ):
                 MODULE.collect_regional_catalog(ChangedClient(), Path(folder), 2, 2)
             self.assertFalse((Path(folder) / 'catalog-manifest.json').exists())
 
@@ -338,6 +433,7 @@ class CollectorTests(unittest.TestCase):
             def page(self, code, number, size, region):
                 super().page(code, number, size, region)
                 return page(number, size, 0, [], region)
+
         with tempfile.TemporaryDirectory() as folder, patch.object(MODULE.time, 'sleep'):
             with self.assertRaisesRegex(MODULE.CollectionError, 'empty_regional_catalog'):
                 MODULE.collect_regional_catalog(EmptyClient(), Path(folder), 2, 2)
@@ -347,28 +443,56 @@ class CollectorTests(unittest.TestCase):
             client = GridClient()
             cached_rows, cached_times = {}, {}
             for region in MODULE.REGIONS:
-                for row in page(1, 3, 3, [region + '-A', region + '-B', region + '-C'], region)['rows']:
+                for row in page(1, 3, 3, [region + '-A', region + '-B', region + '-C'], region)[
+                    'rows'
+                ]:
                     cached_rows[row['ykiho']] = row
                     cached_times[row['ykiho']] = MODULE.timestamp()
-            with patch.object(MODULE, 'import_basic_cache', return_value=(cached_rows, cached_times)):
-                result = MODULE.collect_regional_catalog(client, Path(folder), 2, 2, Path('unused-fixture-cache'))
+            with patch.object(
+                MODULE, 'import_basic_cache', return_value=(cached_rows, cached_times)
+            ):
+                result = MODULE.collect_regional_catalog(
+                    client, Path(folder), 2, 2, Path('unused-fixture-cache')
+                )
             self.assertEqual(result[0], cached_rows)
             self.assertEqual(len([request for request in client.requests if not request[0]]), 34)
             self.assertTrue(all(request[2] == 1 for request in client.requests if not request[0]))
 
-
     def test_invalid_explicit_region_selection_fails_before_any_request_or_file(self):
-        invalid = ([], [''], ['110000', '110000'], ['990000'], ['110000', '990000'], '110000', [None], [[]])
+        invalid = (
+            [],
+            [''],
+            ['110000', '110000'],
+            ['990000'],
+            ['110000', '990000'],
+            '110000',
+            [None],
+            [[]],
+        )
         with tempfile.TemporaryDirectory() as folder:
             directory, client = Path(folder), GridClient()
             for regions in invalid:
-                with self.subTest(regions=regions), self.assertRaisesRegex(MODULE.CollectionError, 'invalid_region_selection'):
+                with self.subTest(regions=regions), self.assertRaisesRegex(
+                    MODULE.CollectionError, 'invalid_region_selection'
+                ):
                     MODULE.collect_regional_catalog(client, directory, 2, 2, regions=regions)
             self.assertEqual(client.requests, [])
             self.assertEqual(list(directory.iterdir()), [])
             for value in ('', '110000,', '110000,110000', '110000,990000'):
-                arguments = ['collect-hospital-catalog.py', '--directory', folder, '--regions', value, '--day', 'monday', '--week-start', '2026-11-23']
-                with self.subTest(value=value), patch.object(MODULE.sys, 'argv', arguments), patch.object(MODULE, 'Client') as create_client:
+                arguments = [
+                    'collect-hospital-catalog.py',
+                    '--directory',
+                    folder,
+                    '--regions',
+                    value,
+                    '--day',
+                    'monday',
+                    '--week-start',
+                    '2026-11-23',
+                ]
+                with self.subTest(value=value), patch.object(
+                    MODULE.sys, 'argv', arguments
+                ), patch.object(MODULE, 'Client') as create_client:
                     with self.assertRaisesRegex(MODULE.CollectionError, 'invalid_region_selection'):
                         MODULE.main()
                     create_client.assert_not_called()
@@ -377,8 +501,17 @@ class CollectorTests(unittest.TestCase):
     def test_explicit_all_regions_uses_scoped_schema_and_canonical_order(self):
         with tempfile.TemporaryDirectory() as folder:
             data, times, memberships, counts, scope_times, region_scopes = regional_fixture()
-            manifest = MODULE.export_catalog(Path(folder), data, times, memberships, counts, 0, scope_times,
-                                             region_scopes, regions=list(reversed(MODULE.REGIONS)))
+            manifest = MODULE.export_catalog(
+                Path(folder),
+                data,
+                times,
+                memberships,
+                counts,
+                0,
+                scope_times,
+                region_scopes,
+                regions=list(reversed(MODULE.REGIONS)),
+            )
             self.assertEqual(manifest['schemaVersion'], 3)
             self.assertEqual(manifest['regions'], list(MODULE.REGIONS))
             self.assertEqual(manifest['rows'], 17)
@@ -388,12 +521,22 @@ class CollectorTests(unittest.TestCase):
             def page(self, code, number, size, region):
                 super().page(code, number, size, region)
                 return page(number, size, 0, [], region)
+
         with tempfile.TemporaryDirectory() as folder, patch.object(MODULE.time, 'sleep'):
             directory, client = Path(folder), EmptyClient()
             values = MODULE.collect_regional_catalog(client, directory, 2, 2, regions=['240000'])
             data, times, memberships, counts, scope_times, region_scopes = values
-            manifest = MODULE.export_catalog(directory, data, times, memberships, counts, client.calls,
-                                             scope_times, region_scopes, regions=['240000'])
+            manifest = MODULE.export_catalog(
+                directory,
+                data,
+                times,
+                memberships,
+                counts,
+                client.calls,
+                scope_times,
+                region_scopes,
+                regions=['240000'],
+            )
             self.assertEqual(manifest['rows'], 0)
             self.assertEqual(manifest['regions'], ['240000'])
             self.assertEqual(set(manifest['scopeCounts'].values()), {0})
@@ -402,21 +545,41 @@ class CollectorTests(unittest.TestCase):
             self.assertEqual(set(request[3] for request in client.requests), {'240000'})
         with tempfile.TemporaryDirectory() as folder, patch.object(MODULE.time, 'sleep'):
             with self.assertRaisesRegex(MODULE.CollectionError, 'empty_regional_catalog'):
-                MODULE.collect_regional_catalog(EmptyClient(), Path(folder), 2, 2, regions=list(MODULE.REGIONS))
-            empty_scopes = {region: {'scopeCounts': counts, 'scopeTimes': scope_times} for region in MODULE.REGIONS}
+                MODULE.collect_regional_catalog(
+                    EmptyClient(), Path(folder), 2, 2, regions=list(MODULE.REGIONS)
+                )
+            empty_scopes = {
+                region: {'scopeCounts': counts, 'scopeTimes': scope_times}
+                for region in MODULE.REGIONS
+            }
             with self.assertRaisesRegex(MODULE.CollectionError, 'incomplete_region_scopes'):
-                MODULE.export_catalog(Path(folder), {}, {}, {}, counts, 0, scope_times, empty_scopes, regions=list(MODULE.REGIONS))
+                MODULE.export_catalog(
+                    Path(folder),
+                    {},
+                    {},
+                    {},
+                    counts,
+                    0,
+                    scope_times,
+                    empty_scopes,
+                    regions=list(MODULE.REGIONS),
+                )
             self.assertFalse((Path(folder) / 'catalog-manifest.json').exists())
 
     def test_selected_export_rejects_extra_region_foreign_rows_and_inconsistent_counts(self):
         selected = ['110000', '210000']
         for corruption, reason in (
-            ('extra_region', 'incomplete_region_scopes'), ('missing_region', 'incomplete_region_scopes'),
-            ('foreign_row', 'invalid_regional_hospital_identity'), ('regional_count', 'incomplete_region_scopes'),
-            ('total_count', 'regional_scope_summary_mismatch'), ('extra_count', 'regional_scope_summary_mismatch'),
+            ('extra_region', 'incomplete_region_scopes'),
+            ('missing_region', 'incomplete_region_scopes'),
+            ('foreign_row', 'invalid_regional_hospital_identity'),
+            ('regional_count', 'incomplete_region_scopes'),
+            ('total_count', 'regional_scope_summary_mismatch'),
+            ('extra_count', 'regional_scope_summary_mismatch'),
         ):
             with self.subTest(corruption=corruption), tempfile.TemporaryDirectory() as folder:
-                data, times, memberships, counts, scope_times, region_scopes = regional_fixture(selected)
+                data, times, memberships, counts, scope_times, region_scopes = regional_fixture(
+                    selected
+                )
                 if corruption == 'extra_region':
                     region_scopes['310000'] = region_scopes['110000']
                 elif corruption == 'missing_region':
@@ -430,8 +593,17 @@ class CollectorTests(unittest.TestCase):
                 else:
                     counts['unknown'] = 0
                 with self.assertRaisesRegex(MODULE.CollectionError, reason):
-                    MODULE.export_catalog(Path(folder), data, times, memberships, counts, 0, scope_times,
-                                          region_scopes, regions=selected)
+                    MODULE.export_catalog(
+                        Path(folder),
+                        data,
+                        times,
+                        memberships,
+                        counts,
+                        0,
+                        scope_times,
+                        region_scopes,
+                        regions=selected,
+                    )
                 self.assertFalse((Path(folder) / 'catalog-manifest.json').exists())
 
     def test_selected_cache_ignores_unselected_valid_rows_and_only_confirms_selected_totals(self):
@@ -439,12 +611,21 @@ class CollectorTests(unittest.TestCase):
             client, selected = GridClient(), ['110000', '310000']
             cached_rows, cached_times = {}, {}
             for region in MODULE.REGIONS:
-                for row in page(1, 3, 3, [region + '-A', region + '-B', region + '-C'], region)['rows']:
+                for row in page(1, 3, 3, [region + '-A', region + '-B', region + '-C'], region)[
+                    'rows'
+                ]:
                     cached_rows[row['ykiho']] = row
                     cached_times[row['ykiho']] = MODULE.timestamp()
-            with patch.object(MODULE, 'import_basic_cache', return_value=(cached_rows, cached_times)):
-                result = MODULE.collect_regional_catalog(client, Path(folder), 2, 2, Path('unused-fixture-cache'), regions=selected)
-            self.assertEqual(set(result[0]), {region + '-' + suffix for region in selected for suffix in ('A', 'B', 'C')})
+            with patch.object(
+                MODULE, 'import_basic_cache', return_value=(cached_rows, cached_times)
+            ):
+                result = MODULE.collect_regional_catalog(
+                    client, Path(folder), 2, 2, Path('unused-fixture-cache'), regions=selected
+                )
+            self.assertEqual(
+                set(result[0]),
+                {region + '-' + suffix for region in selected for suffix in ('A', 'B', 'C')},
+            )
             self.assertEqual(set(result[1]), set(result[0]))
             self.assertEqual(set(result[2]), set(result[0]))
             self.assertEqual(set(request[3] for request in client.requests), set(selected))
@@ -453,19 +634,26 @@ class CollectorTests(unittest.TestCase):
 
     def test_network_request_keeps_both_region_and_department_filters(self):
         payload = b'<response><header><resultCode>00</resultCode></header><body><totalCount>0</totalCount><pageNo>1</pageNo><numOfRows>1</numOfRows><items/></body></response>'
+
         class Response:
             status = 200
+
             def __enter__(self):
                 return self
+
             def __exit__(self, *args):
                 pass
+
             def read(self, size):
                 return payload
+
         with tempfile.TemporaryDirectory() as folder:
             client = MODULE.Client('fixture-key', Path(folder))
             with patch('urllib.request.urlopen', return_value=Response()) as network:
                 client.page('05', 1, 1, '210000')
-                query = MODULE.urllib.parse.parse_qs(MODULE.urllib.parse.urlparse(network.call_args.args[0]).query)
+                query = MODULE.urllib.parse.parse_qs(
+                    MODULE.urllib.parse.urlparse(network.call_args.args[0]).query
+                )
                 self.assertEqual(query['sidoCd'], ['210000'])
                 self.assertEqual(query['dgsbjtCd'], ['05'])
             with patch('urllib.request.urlopen') as network:

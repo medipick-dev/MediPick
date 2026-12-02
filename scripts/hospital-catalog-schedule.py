@@ -5,14 +5,16 @@ import os
 from pathlib import Path
 import sys
 
-
 PLANS = {
     'monday': ('월요일 · 서울', ('110000',)),
     'tuesday': ('화요일 · 경기', ('310000',)),
     'wednesday': ('수요일 · 부산·전남광주·경남', ('210000', '360000', '380000')),
     'thursday': ('목요일 · 대구·인천·경북', ('230000', '220000', '370000')),
     'friday': ('금요일 · 전북·충남·대전', ('350000', '340000', '250000')),
-    'saturday': ('토요일 · 충북·강원·울산·제주·세종·광주 별도', ('330000', '320000', '260000', '390000', '410000', '240000')),
+    'saturday': (
+        '토요일 · 충북·강원·울산·제주·세종·광주 별도',
+        ('330000', '320000', '260000', '390000', '410000', '240000'),
+    ),
     'sunday': ('일요일 · 실패 요청 재처리', ()),
 }
 # 15:00 UTC on Sunday-Saturday is 00:00 KST on Monday-Sunday.
@@ -34,8 +36,12 @@ def select_plan(event_name, event):
     if not isinstance(day, str) or day not in PLANS:
         raise ValueError('invalid_catalog_day')
     label, regions = PLANS[day]
-    return {'day': day, 'label': label, 'regions': ','.join(regions),
-            'mode': 'retry' if day == 'sunday' else 'collect'}
+    return {
+        'day': day,
+        'label': label,
+        'regions': ','.join(regions),
+        'mode': 'retry' if day == 'sunday' else 'collect',
+    }
 
 
 def main():

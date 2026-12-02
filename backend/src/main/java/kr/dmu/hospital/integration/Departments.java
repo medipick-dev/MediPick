@@ -6,7 +6,9 @@ import java.util.List;
 import java.util.Map;
 
 public final class Departments {
+
     private static final Map<String, String> NAMES = new LinkedHashMap<>();
+
     static {
         // HIRA hospital department codes: https://www.data.go.kr/data/15051059/fileData.do
         NAMES.put("01", "내과");
@@ -57,9 +59,18 @@ public final class Departments {
         NAMES.put("87", "사상체질과");
         NAMES.put("88", "한방응급");
     }
-    private Departments() { }
-    public static boolean contains(String code) { return NAMES.containsKey(code); }
-    public static String name(String code) { return NAMES.getOrDefault(code, "진료과 확인 필요"); }
+
+    private Departments() {
+    }
+
+    public static boolean contains(String code) {
+        return NAMES.containsKey(code);
+    }
+
+    public static String name(String code) {
+        return NAMES.getOrDefault(code, "진료과 확인 필요");
+    }
+
     public static List<Map<String, String>> items() {
         List<Map<String, String>> result = new ArrayList<>();
         for (Map.Entry<String, String> entry : NAMES.entrySet()) {

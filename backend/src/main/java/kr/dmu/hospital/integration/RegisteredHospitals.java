@@ -12,12 +12,16 @@ import org.springframework.data.mongodb.core.query.Query;
 
 /** Only registered hospitals are stored and exposed to patients. */
 public final class RegisteredHospitals {
+
     public static final String COLLECTION = "hospitals";
-    private RegisteredHospitals() { }
+
+    private RegisteredHospitals() {
+    }
 
     public static Map<String, Document> active(MongoTemplate mongo, String department) {
         Criteria criteria = Criteria.where("status").is("ACTIVE");
-        if (department != null && !department.isBlank()) criteria.and("departmentCodes").is(department);
+        if (department != null && !department.isBlank())
+            criteria.and("departmentCodes").is(department);
         Query query = Query.query(criteria);
         query.fields().include("_id").include("departments").include("departmentCodes");
         Map<String, Document> result = new LinkedHashMap<>();
@@ -28,9 +32,13 @@ public final class RegisteredHospitals {
     }
 
     public static Document require(MongoTemplate mongo, String hospitalId) {
-        Document registration = mongo.findOne(Query.query(Criteria.where("_id").is(hospitalId)
-                .and("status").is("ACTIVE")), Document.class, HospitalStorage.collection(mongo));
-        if (registration == null) throw new ApiException(404, "메디픽에 등록된 병원이 아닙니다.");
+        Document registration = mongo.findOne(
+            Query.query(Criteria.where("_id").is(hospitalId).and("status").is("ACTIVE")),
+            Document.class,
+            HospitalStorage.collection(mongo)
+        );
+        if (registration == null)
+            throw new ApiException(404, "메디픽에 등록된 병원이 아닙니다.");
         return registration;
     }
 
@@ -38,12 +46,21 @@ public final class RegisteredHospitals {
         Document result = new Document(hospital);
         List<Document> departments = new ArrayList<>();
         if (registration != null && registration.get("departments") instanceof List<?> values) {
-            for (Object value : values) if (value instanceof Document department) {
-                departments.add(new Document("code", department.getString("code")).append("name", department.getString("name")));
-            }
+            for (Object value : values)
+                if (value instanceof Document department) {
+                    departments.add(
+                        new Document("code", department.getString("code")).append("name", department.getString("name"))
+                    );
+                }
         }
         result.put("departments", departments);
-        result.put("departmentCodes", departments.stream().map(value -> value.getString("code")).toList());
+        result.put(
+            "departmentCodes",
+            departments
+                .stream()
+                .map(value -> value.getString("code"))
+                .toList()
+        );
         result.remove("departmentCode");
         result.remove("departmentName");
         if (!departments.isEmpty()) {

@@ -16,18 +16,24 @@ import org.springframework.web.filter.OncePerRequestFilter;
 @Component
 @Order(Ordered.HIGHEST_PRECEDENCE + 50)
 public class HospitalStorageFilter extends OncePerRequestFilter {
+
     private final MongoTemplate mongo;
 
-    public HospitalStorageFilter(MongoTemplate mongo) { this.mongo = mongo; }
+    public HospitalStorageFilter(MongoTemplate mongo) {
+        this.mongo = mongo;
+    }
 
-    @Override protected boolean shouldNotFilter(HttpServletRequest request) {
+    @Override
+    protected boolean shouldNotFilter(HttpServletRequest request) {
         return !request.getRequestURI().startsWith("/api/");
     }
 
-    @Override protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
-            throws ServletException, IOException {
-        try { HospitalStorage.collection(mongo); }
-        catch (ApiException error) {
+    @Override
+    protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
+        throws ServletException, IOException {
+        try {
+            HospitalStorage.collection(mongo);
+        } catch (ApiException error) {
             response.setStatus(503);
             response.setHeader("Retry-After", "30");
             response.setContentType("application/json;charset=UTF-8");

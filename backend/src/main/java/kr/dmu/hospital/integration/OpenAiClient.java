@@ -13,25 +13,42 @@ import org.springframework.web.reactive.function.client.WebClient;
 
 @Component
 public class OpenAiClient {
+
     private final String apiKey;
     private final String model;
     private final String reasoningEffort;
     private final ObjectMapper mapper;
     private final WebClient client = WebClient.builder().build();
-    public OpenAiClient(ObjectMapper mapper, @Value("${app.openai.api-key:}") String apiKey,
-                        @Value("${app.openai.model:gpt-6.1-sol}") String model,
-                        @Value("${app.openai.reasoning-effort:xhigh}") String reasoningEffort) {
+
+    public OpenAiClient(
+        ObjectMapper mapper,
+        @Value("${app.openai.api-key:}") String apiKey,
+        @Value("${app.openai.model:gpt-6.1-sol}") String model,
+        @Value("${app.openai.reasoning-effort:xhigh}") String reasoningEffort
+    ) {
         this.mapper = mapper;
         this.apiKey = apiKey;
         this.model = model;
         this.reasoningEffort = reasoningEffort;
     }
-    public boolean configured() { return apiKey != null && !apiKey.isBlank(); }
-    public String model() { return model; }
+
+    public boolean configured() {
+        return apiKey != null && !apiKey.isBlank();
+    }
+
+    public String model() {
+        return model;
+    }
 
     /** One Responses turn. The caller owns the bounded, read-only function execution loop. */
-    JsonNode conversation(String instructions, List<Object> input, List<Map<String, Object>> tools,
-            Map<String, Object> schema, boolean allowTools, int timeoutSeconds) {
+    JsonNode conversation(
+        String instructions,
+        List<Object> input,
+        List<Map<String, Object>> tools,
+        Map<String, Object> schema,
+        boolean allowTools,
+        int timeoutSeconds
+    ) {
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("model", model);
         body.put("store", false);
@@ -44,32 +61,72 @@ public class OpenAiClient {
         body.put("tools", tools);
         body.put("tool_choice", allowTools ? "auto" : "none");
         body.put("parallel_tool_calls", false);
-        body.put("text", Map.of("format", Map.of("type", "json_schema", "name", "consultation_answer", "strict", true, "schema", schema)));
+        body.put(
+            "text",
+            Map.of(
+                "format",
+                Map.of("type", "json_schema", "name", "consultation_answer", "strict", true, "schema", schema)
+            )
+        );
         return request(body, timeoutSeconds);
     }
 
-    public JsonNode structured(String name, String instructions, List<Map<String, String>> input, Map<String, Object> schema) {
+    public JsonNode structured(
+        String name,
+        String instructions,
+        List<Map<String, String>> input,
+        Map<String, Object> schema
+    ) {
         return structured(name, instructions, input, schema, 35);
     }
 
-    JsonNode structured(String name, String instructions, List<Map<String, String>> input, Map<String, Object> schema, int timeoutSeconds) {
+    JsonNode structured(
+        String name,
+        String instructions,
+        List<Map<String, String>> input,
+        Map<String, Object> schema,
+        int timeoutSeconds
+    ) {
         return structured(name, instructions, input, schema, timeoutSeconds, 1400);
     }
 
-    JsonNode structured(String name, String instructions, List<Map<String, String>> input, Map<String, Object> schema, int timeoutSeconds, int outputTokens) {
-        if (!configured()) throw new Unavailable();
+    JsonNode structured(
+        String name,
+        String instructions,
+        List<Map<String, String>> input,
+        Map<String, Object> schema,
+        int timeoutSeconds,
+        int outputTokens
+    ) {
+        if (!configured())
+            throw new Unavailable();
         try {
-            Map<String, Object> request = Map.of("model", model, "store", false,
-                    "instructions", instructions, "input", input,
-                    "reasoning", Map.of("effort", reasoningEffort), "max_output_tokens", outputTokens,
-                    "text", Map.of("format", Map.of("type", "json_schema", "name", name, "strict", true, "schema", schema)));
+            Map<String, Object> request = Map.of(
+                "model",
+                model,
+                "store",
+                false,
+                "instructions",
+                instructions,
+                "input",
+                input,
+                "reasoning",
+                Map.of("effort", reasoningEffort),
+                "max_output_tokens",
+                outputTokens,
+                "text",
+                Map.of("format", Map.of("type", "json_schema", "name", name, "strict", true, "schema", schema))
+            );
             JsonNode response = request(request, timeoutSeconds);
             StringBuilder output = new StringBuilder();
             for (JsonNode item : response.path("output")) {
-                if (!"message".equals(item.path("type").asText())) continue;
+                if (!"message".equals(item.path("type").asText()))
+                    continue;
                 for (JsonNode part : item.path("content")) {
-                    if ("refusal".equals(part.path("type").asText())) throw new Unavailable();
-                    if ("output_text".equals(part.path("type").asText())) output.append(part.path("text").asText());
+                    if ("refusal".equals(part.path("type").asText()))
+                        throw new Unavailable();
+                    if ("output_text".equals(part.path("type").asText()))
+                        output.append(part.path("text").asText());
                 }
             }
             return mapper.readTree(output.toString());
@@ -88,26 +145,42 @@ public class OpenAiClient {
         request.put("reasoning", Map.of("effort", reasoningEffort));
         request.put("max_output_tokens", 2600);
         request.put("max_tool_calls", 2);
-        request.put("tools", List.of(Map.of("type", "web_search", "search_context_size", "low", "external_web_access", true)));
+        request.put(
+            "tools",
+            List.of(Map.of("type", "web_search", "search_context_size", "low", "external_web_access", true))
+        );
         request.put("tool_choice", "required");
         request.put("include", List.of("web_search_call.action.sources"));
         return request(request, 45);
     }
 
     JsonNode request(Map<String, Object> request, int timeoutSeconds) {
-        if (!configured()) throw new Unavailable();
+        if (!configured())
+            throw new Unavailable();
         try {
-            String raw = client.post().uri("https://api.openai.com/v1/responses")
-                    .header("Authorization", "Bearer " + apiKey).contentType(MediaType.APPLICATION_JSON)
-                    .bodyValue(request).retrieve().bodyToMono(String.class).timeout(Duration.ofSeconds(timeoutSeconds)).block();
+            String raw = client
+                .post()
+                .uri("https://api.openai.com/v1/responses")
+                .header("Authorization", "Bearer " + apiKey)
+                .contentType(MediaType.APPLICATION_JSON)
+                .bodyValue(request)
+                .retrieve()
+                .bodyToMono(String.class)
+                .timeout(Duration.ofSeconds(timeoutSeconds))
+                .block();
             JsonNode response = mapper.readTree(raw);
-            if (!"completed".equals(response.path("status").asText())) throw new Unavailable();
+            if (!"completed".equals(response.path("status").asText()))
+                throw new Unavailable();
             return response;
         } catch (Exception exception) {
             throw new Unavailable();
         }
     }
+
     public static class Unavailable extends RuntimeException {
-        public Unavailable() { super("AI 응답을 확인하지 못했습니다."); }
+
+        public Unavailable() {
+            super("AI 응답을 확인하지 못했습니다.");
+        }
     }
 }

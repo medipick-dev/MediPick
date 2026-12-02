@@ -18,7 +18,6 @@ import org.springframework.data.mongodb.core.query.Criteria;
 import org.springframework.data.mongodb.core.query.Query;
 import org.springframework.data.mongodb.core.query.Update;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
-
 import java.nio.charset.StandardCharsets;
 import java.util.Date;
 import java.util.ArrayList;
@@ -29,7 +28,6 @@ import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
-
 import static org.junit.jupiter.api.Assertions.*;
 import static org.hamcrest.Matchers.containsInAnyOrder;
 import static org.mockito.Mockito.*;
@@ -38,9 +36,12 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /** No external API calls; only an explicitly configured local replica set is used. */
-@EnabledIfEnvironmentVariable(named = "MONGODB_TEST_URI",
-        matches = "^mongodb://(?:127\\.0\\.0\\.1|localhost)(?::\\d+)?/.*$")
+@EnabledIfEnvironmentVariable(
+    named = "MONGODB_TEST_URI",
+    matches = "^mongodb://(?:127\\.0\\.0\\.1|localhost)(?::\\d+)?/.*$"
+)
 class HospitalCacheMongoTest {
+
     private MongoClient client;
     private MongoTemplate mongo;
     private HospitalService service;
@@ -49,8 +50,10 @@ class HospitalCacheMongoTest {
     @BeforeEach
     void setUp() {
         client = MongoClients.create(System.getenv("MONGODB_TEST_URI"));
-        var factory = new SimpleMongoClientDatabaseFactory(client,
-                "hospital_catalog_test_" + UUID.randomUUID().toString().replace("-", ""));
+        var factory = new SimpleMongoClientDatabaseFactory(
+            client,
+            "hospital_catalog_test_" + UUID.randomUUID().toString().replace("-", "")
+        );
         mongo = new MongoTemplate(factory);
         new HospitalIndexes(mongo).run(new DefaultApplicationArguments());
         new HospitalCatalogIndexes(mongo).run(new DefaultApplicationArguments());
@@ -60,8 +63,10 @@ class HospitalCacheMongoTest {
 
     @AfterEach
     void tearDown() {
-        if (mongo != null) mongo.getDb().drop();
-        if (client != null) client.close();
+        if (mongo != null)
+            mongo.getDb().drop();
+        if (client != null)
+            client.close();
     }
 
     @Test
@@ -105,19 +110,42 @@ class HospitalCacheMongoTest {
         mongo.insert(basic("unregistered", name, address, "05"), HospitalCatalog.COLLECTION);
 
         var mvc = MockMvcBuilders.standaloneSetup(new HospitalController(service)).build();
-        for (String query : List.of(name, "서울 대학교 병원", "  서울\u00a0대\t학\u3000교   병원  ", "서울 대학교 병")) {
-            mvc.perform(get("/api/hospitals").param("query", query).param("region", "서울특별시").param("department", "05"))
-                    .andExpect(status().isOk()).andExpect(jsonPath("$.items[*].id", containsInAnyOrder(id("main"), id("spaced"), id("branch"))));
+        for (String query : List.of(
+            name,
+            "서울 대학교 병원",
+            "  서울\u00a0대\t학\u3000교   병원  ",
+            "서울 대학교 병"
+        )) {
+            mvc.perform(
+                get("/api/hospitals").param("query", query).param("region", "서울특별시").param("department", "05")
+            )
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[*].id", containsInAnyOrder(id("main"), id("spaced"), id("branch"))));
         }
-        mvc.perform(get("/api/hospitals").param("query", name).param("region", "서울특별시").param("department", "05")
-                        .param("exactName", "true"))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.source").value("CACHE"))
-                .andExpect(jsonPath("$.items.length()").value(1)).andExpect(jsonPath("$.items[0].id").value(id("main")));
-        mvc.perform(get("/api/hospitals").param("query", storedWithSpaces).param("region", "서울특별시").param("department", "05")
-                        .param("exactName", "true"))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.items.length()").value(1)).andExpect(jsonPath("$.items[0].id").value(id("spaced")));
+        mvc.perform(
+            get("/api/hospitals")
+                .param("query", name)
+                .param("region", "서울특별시")
+                .param("department", "05")
+                .param("exactName", "true")
+        )
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.source").value("CACHE"))
+            .andExpect(jsonPath("$.items.length()").value(1))
+            .andExpect(jsonPath("$.items[0].id").value(id("main")));
+        mvc.perform(
+            get("/api/hospitals")
+                .param("query", storedWithSpaces)
+                .param("region", "서울특별시")
+                .param("department", "05")
+                .param("exactName", "true")
+        )
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.items.length()").value(1))
+            .andExpect(jsonPath("$.items[0].id").value(id("spaced")));
         mvc.perform(get("/api/hospitals").param("query", "서울 대학교 병원").param("exactName", "true"))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.items.length()").value(0));
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.items.length()").value(0));
         assertEquals(0, mongo.getCollection("hospitalDetails").countDocuments());
         verifyNoInteractions(hira);
     }
@@ -128,9 +156,16 @@ class HospitalCacheMongoTest {
         insert(basic("unrated", "나병원", "서울", "01"));
         String hospitalId = id("rated");
         for (int order = 1; order <= 3; order++) {
-            mongo.insert(new Document("_id", "doctor-" + order).append("hospitalId", hospitalId)
-                    .append("name", "김서진").append("departmentCode", "01").append("displayOrder", order)
-                    .append("active", true).append("isVirtual", false), "doctors");
+            mongo.insert(
+                new Document("_id", "doctor-" + order)
+                    .append("hospitalId", hospitalId)
+                    .append("name", "김서진")
+                    .append("departmentCode", "01")
+                    .append("displayOrder", order)
+                    .append("active", true)
+                    .append("isVirtual", false),
+                "doctors"
+            );
         }
         insertRating(hospitalId, "doctor-1", 4, 2);
         insertRating(hospitalId, "doctor-1", 3, null);
@@ -140,37 +175,46 @@ class HospitalCacheMongoTest {
         insertRating("another-hospital", "doctor-1", 1, 1);
 
         var booking = new BookingService(mongo, new MongoTransactionManager(mongo.getMongoDatabaseFactory()));
-        var mvc = MockMvcBuilders.standaloneSetup(new HospitalController(service), new BookingController(booking)).build();
-        mvc.perform(get("/api/hospitals")).andExpect(status().isOk())
-                .andExpect(jsonPath("$.items[0].id").value(hospitalId))
-                .andExpect(jsonPath("$.items[0].averageRating").value(4.3))
-                .andExpect(jsonPath("$.items[0].reviewCount").value(4))
-                .andExpect(jsonPath("$.items[1].id").value(id("unrated")))
-                .andExpect(jsonPath("$.items[1].averageRating").value(org.hamcrest.Matchers.nullValue()))
-                .andExpect(jsonPath("$.items[1].reviewCount").value(0));
-        mvc.perform(get("/api/hospitals/{id}/doctors", hospitalId)).andExpect(status().isOk())
-                .andExpect(jsonPath("$.items[0].id").value("doctor-1"))
-                .andExpect(jsonPath("$.items[0].averageRating").value(2.7))
-                .andExpect(jsonPath("$.items[0].reviewCount").value(3))
-                .andExpect(jsonPath("$.items[1].averageRating").value(5.0))
-                .andExpect(jsonPath("$.items[1].reviewCount").value(1))
-                .andExpect(jsonPath("$.items[2].averageRating").value(org.hamcrest.Matchers.nullValue()))
-                .andExpect(jsonPath("$.items[2].reviewCount").value(0));
-        mvc.perform(get("/api/hospitals/{id}", hospitalId)).andExpect(status().isOk())
-                .andExpect(jsonPath("$.averageRating").value(4.3))
-                .andExpect(jsonPath("$.reviewCount").value(4));
+        var mvc = MockMvcBuilders.standaloneSetup(
+            new HospitalController(service),
+            new BookingController(booking)
+        ).build();
+        mvc.perform(get("/api/hospitals"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.items[0].id").value(hospitalId))
+            .andExpect(jsonPath("$.items[0].averageRating").value(4.3))
+            .andExpect(jsonPath("$.items[0].reviewCount").value(4))
+            .andExpect(jsonPath("$.items[1].id").value(id("unrated")))
+            .andExpect(jsonPath("$.items[1].averageRating").value(org.hamcrest.Matchers.nullValue()))
+            .andExpect(jsonPath("$.items[1].reviewCount").value(0));
+        mvc.perform(get("/api/hospitals/{id}/doctors", hospitalId))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.items[0].id").value("doctor-1"))
+            .andExpect(jsonPath("$.items[0].averageRating").value(2.7))
+            .andExpect(jsonPath("$.items[0].reviewCount").value(3))
+            .andExpect(jsonPath("$.items[1].averageRating").value(5.0))
+            .andExpect(jsonPath("$.items[1].reviewCount").value(1))
+            .andExpect(jsonPath("$.items[2].averageRating").value(org.hamcrest.Matchers.nullValue()))
+            .andExpect(jsonPath("$.items[2].reviewCount").value(0));
+        mvc.perform(get("/api/hospitals/{id}", hospitalId))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.averageRating").value(4.3))
+            .andExpect(jsonPath("$.reviewCount").value(4));
     }
 
     private void insertRating(String hospitalId, String doctorId, Integer hospitalRating, Integer doctorRating) {
         Document row = new Document("hospitalId", hospitalId).append("doctorId", doctorId);
-        if (hospitalRating != null) row.append("hospitalRating", hospitalRating);
-        if (doctorRating != null) row.append("doctorRating", doctorRating);
+        if (hospitalRating != null)
+            row.append("hospitalRating", hospitalRating);
+        if (doctorRating != null)
+            row.append("doctorRating", doctorRating);
         mongo.insert(row, "reviews");
     }
 
     @Test
     void searchExposesAllMatchesAcrossFifteenItemPagesWithoutMaterializingThem() throws Exception {
-        for (int i = 41; i >= 0; i--) insert(basic("row" + i, "병원" + String.format("%02d", i), "서울", "01"));
+        for (int i = 41; i >= 0; i--)
+            insert(basic("row" + i, "병원" + String.format("%02d", i), "서울", "01"));
         Map<String, Object> first = service.search("", "", "");
         List<?> firstItems = (List<?>) first.get("items");
         assertEquals(15, firstItems.size());
@@ -184,7 +228,8 @@ class HospitalCacheMongoTest {
         List<Object> allIds = new ArrayList<>();
         for (int page = 1; page <= 3; page++) {
             Map<String, Object> result = service.search("", "", "", false, page, 15);
-            for (Object item : (List<?>) result.get("items")) allIds.add(((Map<?, ?>) item).get("id"));
+            for (Object item : (List<?>) result.get("items"))
+                allIds.add(((Map<?, ?>) item).get("id"));
             assertEquals(42L, result.get("total"));
         }
         assertEquals(42, allIds.size());
@@ -197,12 +242,15 @@ class HospitalCacheMongoTest {
         assertEquals(42, ((List<?>) service.search("", "", "", false, 1, 100).get("items")).size());
         var mvc = MockMvcBuilders.standaloneSetup(new HospitalController(service)).build();
         mvc.perform(get("/api/hospitals").param("page", "2"))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.page").value(2))
-                .andExpect(jsonPath("$.pageSize").value(15)).andExpect(jsonPath("$.total").value(42))
-                .andExpect(jsonPath("$.totalPages").value(3)).andExpect(jsonPath("$.hasNext").value(true))
-                .andExpect(jsonPath("$.items.length()").value(15))
-                .andExpect(jsonPath("$.items[0].name").value("병원15"))
-                .andExpect(jsonPath("$.items[14].name").value("병원29"));
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.page").value(2))
+            .andExpect(jsonPath("$.pageSize").value(15))
+            .andExpect(jsonPath("$.total").value(42))
+            .andExpect(jsonPath("$.totalPages").value(3))
+            .andExpect(jsonPath("$.hasNext").value(true))
+            .andExpect(jsonPath("$.items.length()").value(15))
+            .andExpect(jsonPath("$.items[0].name").value("병원15"))
+            .andExpect(jsonPath("$.items[14].name").value("병원29"));
         assertEquals(0, mongo.getCollection("hospitalDetails").countDocuments());
         verifyNoInteractions(hira);
     }
@@ -223,19 +271,31 @@ class HospitalCacheMongoTest {
         insert(basic("other-provider", "서울 대학 병원", "서울특별시 종로구", "01").append("provider", "OTHER"));
         mongo.insert(basic("unregistered", "서울 대학 병원", "서울특별시 종로구", "01"), "hospitals");
         insert(basic("suspended", "서울 대학 병원", "서울특별시 종로구", "01"));
-        mongo.updateFirst(Query.query(Criteria.where("_id").is(id("suspended"))), new Update().set("status", "INACTIVE"), "hospitals");
+        mongo.updateFirst(
+            Query.query(Criteria.where("_id").is(id("suspended"))),
+            new Update().set("status", "INACTIVE"),
+            "hospitals"
+        );
         String ratedId = expectedIds.get(30);
         insertRating(ratedId, "doctor", 4, null);
         insertRating(ratedId, "doctor", 5, null);
         var mvc = MockMvcBuilders.standaloneSetup(new HospitalController(service)).build();
-        mvc.perform(get("/api/hospitals").param("query", "서울대학병원")
-                        .param("region", "서울 종로").param("department", "01").param("page", "3").param("sort", "NAME"))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.total").value(37))
-                .andExpect(jsonPath("$.page").value(3)).andExpect(jsonPath("$.items.length()").value(7))
-                .andExpect(jsonPath("$.items[0].id").value(ratedId))
-                .andExpect(jsonPath("$.items[0].averageRating").value(4.5))
-                .andExpect(jsonPath("$.items[0].reviewCount").value(2))
-                .andExpect(jsonPath("$.items[6].id").value(expectedIds.getLast()));
+        mvc.perform(
+            get("/api/hospitals")
+                .param("query", "서울대학병원")
+                .param("region", "서울 종로")
+                .param("department", "01")
+                .param("page", "3")
+                .param("sort", "NAME")
+        )
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.total").value(37))
+            .andExpect(jsonPath("$.page").value(3))
+            .andExpect(jsonPath("$.items.length()").value(7))
+            .andExpect(jsonPath("$.items[0].id").value(ratedId))
+            .andExpect(jsonPath("$.items[0].averageRating").value(4.5))
+            .andExpect(jsonPath("$.items[0].reviewCount").value(2))
+            .andExpect(jsonPath("$.items[6].id").value(expectedIds.getLast()));
         Map<String, Object> exact = service.search("서울 대학 병원", "서울 종로", "01", true, 2, 15, "NAME");
         assertEquals(37L, exact.get("total"));
         assertEquals(expectedIds.get(15), ((Map<?, ?>) ((List<?>) exact.get("items")).getFirst()).get("id"));
@@ -262,15 +322,18 @@ class HospitalCacheMongoTest {
         insertRating(id("outside-region"), "doctor", 5, null);
         var mvc = MockMvcBuilders.standaloneSetup(new HospitalController(service)).build();
         mvc.perform(get("/api/hospitals").param("region", "서울"))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.sort").value("RATING"))
-                .andExpect(jsonPath("$.total").value(42)).andExpect(jsonPath("$.items.length()").value(15))
-                .andExpect(jsonPath("$.items[0].id").value(id("ranked-41")))
-                .andExpect(jsonPath("$.items[1].id").value(id("ranked-40")));
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.sort").value("RATING"))
+            .andExpect(jsonPath("$.total").value(42))
+            .andExpect(jsonPath("$.items.length()").value(15))
+            .andExpect(jsonPath("$.items[0].id").value(id("ranked-41")))
+            .andExpect(jsonPath("$.items[1].id").value(id("ranked-40")));
         mvc.perform(get("/api/hospitals").param("region", "서울").param("sort", "REVIEWS"))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.sort").value("REVIEWS"))
-                .andExpect(jsonPath("$.items[0].id").value(id("ranked-40")))
-                .andExpect(jsonPath("$.items[0].reviewCount").value(3))
-                .andExpect(jsonPath("$.items[1].id").value(id("ranked-41")));
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.sort").value("REVIEWS"))
+            .andExpect(jsonPath("$.items[0].id").value(id("ranked-40")))
+            .andExpect(jsonPath("$.items[0].reviewCount").value(3))
+            .andExpect(jsonPath("$.items[1].id").value(id("ranked-41")));
         for (String sort : List.of("RATING", "REVIEWS")) {
             List<Object> all = new ArrayList<>();
             for (int page = 1; page <= 3; page++) {
@@ -278,7 +341,8 @@ class HospitalCacheMongoTest {
                 List<?> pageItems = (List<?>) result.get("items");
                 assertEquals(page == 3 ? 12 : 15, pageItems.size());
                 assertEquals(42L, result.get("total"));
-                for (Object item : pageItems) all.add(((Map<?, ?>) item).get("id"));
+                for (Object item : pageItems)
+                    all.add(((Map<?, ?>) item).get("id"));
             }
             assertEquals(42, new HashSet<>(all).size());
             assertEquals(id("ranked-13"), all.get(15));
@@ -296,17 +360,29 @@ class HospitalCacheMongoTest {
         insert(basic("mixed", "나 병원", "서울", "01"));
         insert(basic("unrated", "가 병원", "서울", "01"));
         insertRating(id("mixed"), "doctor", 4, 1);
-        mongo.insert(new Document("hospitalId", id("mixed")).append("target", "HOSPITAL")
-                .append("hospitalRating", 5).append("comment", ""), "reviews");
-        mongo.insert(new Document("hospitalId", id("mixed")).append("target", "DOCTOR").append("doctorRating", 5), "reviews");
+        mongo.insert(
+            new Document("hospitalId", id("mixed"))
+                .append("target", "HOSPITAL")
+                .append("hospitalRating", 5)
+                .append("comment", ""),
+            "reviews"
+        );
+        mongo.insert(
+            new Document("hospitalId", id("mixed")).append("target", "DOCTOR").append("doctorRating", 5),
+            "reviews"
+        );
         mongo.insert(new Document("hospitalId", id("mixed")).append("hospitalRating", "5"), "reviews");
         mongo.insert(new Document("hospitalId", id("mixed")).append("hospitalRating", null), "reviews");
         insertRating(id("unrated"), "doctor", null, 5);
         Map<?, ?> displayed = ((List<?>) service.search("나", "서울", "01", false, 1, 15, "NAME").get("items"))
-                .stream().map(item -> (Map<?, ?>) item).findFirst().orElseThrow();
+            .stream()
+            .map(item -> (Map<?, ?>) item)
+            .findFirst()
+            .orElseThrow();
         for (String sort : List.of("RATING", "REVIEWS")) {
             List<?> items = (List<?>) service.search("", "서울", "01", false, 1, 15, sort).get("items");
-            Map<?, ?> rated = (Map<?, ?>) items.getFirst(), unrated = (Map<?, ?>) items.getLast();
+            Map<?, ?> rated = (Map<?, ?>) items.getFirst(),
+                unrated = (Map<?, ?>) items.getLast();
             assertEquals(id("mixed"), rated.get("id"));
             assertEquals(4.5, rated.get("averageRating"));
             assertEquals(2, rated.get("reviewCount"));
@@ -323,8 +399,10 @@ class HospitalCacheMongoTest {
     void ratingTiesUseTheDisplayedRoundedAverageThenReviewCountNameAndId() {
         insert(basic("rounded-20", "나 병원", "서울", "01"));
         insert(basic("rounded-10", "가 병원", "서울", "01"));
-        for (int i = 0; i < 20; i++) insertRating(id("rounded-20"), "doctor", i == 0 ? 5 : 4, null);
-        for (int i = 0; i < 10; i++) insertRating(id("rounded-10"), "doctor", i == 0 ? 5 : 4, null);
+        for (int i = 0; i < 20; i++)
+            insertRating(id("rounded-20"), "doctor", i == 0 ? 5 : 4, null);
+        for (int i = 0; i < 10; i++)
+            insertRating(id("rounded-10"), "doctor", i == 0 ? 5 : 4, null);
         insert(basic("tie-b", "다 병원", "서울", "01"));
         insert(basic("tie-a", "다 병원", "서울", "01"));
         insertRating(id("tie-b"), "doctor", 4, null);
@@ -334,12 +412,27 @@ class HospitalCacheMongoTest {
         assertEquals(4.1, ((Map<?, ?>) items.get(0)).get("averageRating"));
         assertEquals(id("rounded-10"), ((Map<?, ?>) items.get(1)).get("id"));
         assertEquals(4.1, ((Map<?, ?>) items.get(1)).get("averageRating"));
-        assertEquals(List.of(id("tie-a"), id("tie-b")).stream().sorted().toList(),
-                items.subList(2, 4).stream().map(item -> ((Map<?, ?>) item).get("id")).toList());
+        assertEquals(
+            List.of(id("tie-a"), id("tie-b")).stream().sorted().toList(),
+            items
+                .subList(2, 4)
+                .stream()
+                .map(item -> ((Map<?, ?>) item).get("id"))
+                .toList()
+        );
         List<?> alphabetic = (List<?>) service.search("나", "서울", "01", false, 1, 15, "NAME").get("items");
-        assertEquals(((Map<?, ?>) alphabetic.getFirst()).get("averageRating"), ((Map<?, ?>) items.getFirst()).get("averageRating"));
-        assertEquals(400, assertThrows(ApiException.class, () -> service.search("", "", "", false, 1, 15, "LATEST")).getStatus());
-        assertEquals(400, assertThrows(ApiException.class, () -> service.search("", "", "", false, 1, 15, null)).getStatus());
+        assertEquals(
+            ((Map<?, ?>) alphabetic.getFirst()).get("averageRating"),
+            ((Map<?, ?>) items.getFirst()).get("averageRating")
+        );
+        assertEquals(
+            400,
+            assertThrows(ApiException.class, () -> service.search("", "", "", false, 1, 15, "LATEST")).getStatus()
+        );
+        assertEquals(
+            400,
+            assertThrows(ApiException.class, () -> service.search("", "", "", false, 1, 15, null)).getStatus()
+        );
         verifyNoInteractions(hira);
     }
 
@@ -347,15 +440,25 @@ class HospitalCacheMongoTest {
     void paginationValidatesBoundsAndKeepsSmallExistingSearchCallsCompatible() throws Exception {
         insert(basic("single", "우리 병원", "서울", "01"));
         assertEquals(1, ((List<?>) service.search("우리", "서울", "01", false).get("items")).size());
-        for (int[] values : List.of(new int[]{0, 15}, new int[]{-1, 15}, new int[]{1, 0}, new int[]{1, 101})) {
-            assertEquals(400, assertThrows(ApiException.class,
-                    () -> service.search("", "", "", false, values[0], values[1])).getStatus());
+        for (int[] values : List.of(
+            new int[] { 0, 15 },
+            new int[] { -1, 15 },
+            new int[] { 1, 0 },
+            new int[] { 1, 101 }
+        )) {
+            assertEquals(
+                400,
+                assertThrows(ApiException.class, () ->
+                    service.search("", "", "", false, values[0], values[1])
+                ).getStatus()
+            );
         }
         var mvc = MockMvcBuilders.standaloneSetup(new HospitalController(service)).build();
         mvc.perform(get("/api/hospitals").param("page", "not-a-number")).andExpect(status().isBadRequest());
         mvc.perform(get("/api/hospitals").param("pageSize", "100"))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.pageSize").value(100))
-                .andExpect(jsonPath("$.items.length()").value(1));
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.pageSize").value(100))
+            .andExpect(jsonPath("$.items.length()").value(1));
         verifyNoInteractions(hira);
     }
 
@@ -371,8 +474,11 @@ class HospitalCacheMongoTest {
     void nextSearchSeesCatalogChangesImmediatelyAndQuotesRegexInput() {
         insert(basic("edited", "이전 병원", "서울", "01"));
         service.search("이전", "서울", "01");
-        mongo.updateFirst(Query.query(Criteria.where("_id").is(id("edited"))),
-                new Update().set("name", "[새] 병원").set("address", "수원 영통"), HospitalCatalog.COLLECTION);
+        mongo.updateFirst(
+            Query.query(Criteria.where("_id").is(id("edited"))),
+            new Update().set("name", "[새] 병원").set("address", "수원 영통"),
+            HospitalCatalog.COLLECTION
+        );
         List<?> items = (List<?>) service.search("[ 새 ]병원", "수원 영통", "01").get("items");
         assertEquals(1, items.size());
         assertTrue(((List<?>) service.search(". *", "", "").get("items")).isEmpty());
@@ -392,18 +498,26 @@ class HospitalCacheMongoTest {
 
     @Test
     void provinceFilterRejectsHospitalAndRoadNamesOutsideTheAddressProvinceInEverySort() throws Exception {
-        for (int i = 0; i < 31; i++) insert(basic("seoul-" + i, "서울 병원 " + i, "서울특별시 종로구 대학로 " + i, "01"));
-        insert(basic("jecheon-seoul", "의료법인 자산의료재단 제천서울병원", "충청북도 제천시 숭문로 57-0, 서울병원", "01"));
+        for (int i = 0; i < 31; i++)
+            insert(
+                basic("seoul-" + i, "서울 병원 " + i, "서울특별시 종로구 대학로 " + i, "01")
+            );
+        insert(
+            basic("jecheon-seoul", "의료법인 자산의료재단 제천서울병원", "충청북도 제천시 숭문로 57-0, 서울병원", "01")
+        );
         insert(basic("seoul-road", "서울로 병원", "경기도 양주시 서울로 101", "01"));
         insert(basic("seoul-prefix", "서울 접두 병원", "서울병원 건물 1층", "01"));
         for (String external : List.of("jecheon-seoul", "seoul-road", "seoul-prefix")) {
-            for (int i = 0; i < 3; i++) insertRating(id(external), "doctor", 5, null);
+            for (int i = 0; i < 3; i++)
+                insertRating(id(external), "doctor", 5, null);
         }
         var mvc = MockMvcBuilders.standaloneSetup(new HospitalController(service)).build();
         for (String sort : List.of("RATING", "REVIEWS", "NAME")) {
             mvc.perform(get("/api/hospitals").param("region", "서울").param("sort", sort))
-                    .andExpect(status().isOk()).andExpect(jsonPath("$.total").value(31))
-                    .andExpect(jsonPath("$.totalPages").value(3)).andExpect(jsonPath("$.items.length()").value(15));
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.total").value(31))
+                .andExpect(jsonPath("$.totalPages").value(3))
+                .andExpect(jsonPath("$.items.length()").value(15));
             List<Object> ids = new ArrayList<>();
             for (int page = 1; page <= 3; page++) {
                 Map<String, Object> result = service.search("", "서울", "01", false, page, 15, sort);
@@ -426,15 +540,24 @@ class HospitalCacheMongoTest {
     @Test
     void allSeventeenProvinceAliasGroupsMatchOnlyACompleteLeadingAdministrativeToken() {
         List<List<String>> groups = List.of(
-                List.of("서울", "서울시", "서울특별시"), List.of("부산", "부산시", "부산광역시"),
-                List.of("대구", "대구시", "대구광역시"), List.of("인천", "인천시", "인천광역시"),
-                List.of("광주", "광주광역시"), List.of("대전", "대전시", "대전광역시"),
-                List.of("울산", "울산시", "울산광역시"), List.of("세종", "세종시", "세종특별자치시"),
-                List.of("경기", "경기도"), List.of("강원", "강원도", "강원특별자치도"),
-                List.of("충북", "충청북도"), List.of("충남", "충청남도"),
-                List.of("전북", "전라북도", "전북특별자치도"), List.of("전남", "전라남도", "전남광주통합특별시"),
-                List.of("경북", "경상북도"), List.of("경남", "경상남도"),
-                List.of("제주", "제주도", "제주특별자치도"));
+            List.of("서울", "서울시", "서울특별시"),
+            List.of("부산", "부산시", "부산광역시"),
+            List.of("대구", "대구시", "대구광역시"),
+            List.of("인천", "인천시", "인천광역시"),
+            List.of("광주", "광주광역시"),
+            List.of("대전", "대전시", "대전광역시"),
+            List.of("울산", "울산시", "울산광역시"),
+            List.of("세종", "세종시", "세종특별자치시"),
+            List.of("경기", "경기도"),
+            List.of("강원", "강원도", "강원특별자치도"),
+            List.of("충북", "충청북도"),
+            List.of("충남", "충청남도"),
+            List.of("전북", "전라북도", "전북특별자치도"),
+            List.of("전남", "전라남도", "전남광주통합특별시"),
+            List.of("경북", "경상북도"),
+            List.of("경남", "경상남도"),
+            List.of("제주", "제주도", "제주특별자치도")
+        );
         for (int group = 0; group < groups.size(); group++) {
             String name = "지역검증" + String.format("%02d", group);
             List<String> expected = new ArrayList<>();
@@ -448,8 +571,16 @@ class HospitalCacheMongoTest {
             for (String query : groups.get(group)) {
                 Map<String, Object> found = service.search(name, query, "01", true, 1, 100, "NAME");
                 assertEquals((long) expected.size(), found.get("total"), query);
-                assertEquals(new HashSet<>(expected), new HashSet<>(((List<?>) found.get("items")).stream()
-                        .map(item -> (String) ((Map<?, ?>) item).get("id")).toList()), query);
+                assertEquals(
+                    new HashSet<>(expected),
+                    new HashSet<>(
+                        ((List<?>) found.get("items"))
+                            .stream()
+                            .map(item -> (String) ((Map<?, ?>) item).get("id"))
+                            .toList()
+                    ),
+                    query
+                );
             }
         }
         verifyNoInteractions(hira);
@@ -479,7 +610,8 @@ class HospitalCacheMongoTest {
         }
         for (String region : List.of("서울 종로", " \t서울   종로  ", "종로구", "청운동", "수원시", "수원 영통"))
             assertEquals(1L, service.search("", region, "01").get("total"), region);
-        for (String region : List.of("서울.*", "종로(구)")) assertEquals(0L, service.search("", region, "01").get("total"), region);
+        for (String region : List.of("서울.*", "종로(구)"))
+            assertEquals(0L, service.search("", region, "01").get("total"), region);
         for (String prefix : List.of(" ", "\t", "\u00a0", "\u3000"))
             insert(basic("whitespace-" + prefix, "공백 주소 병원", prefix + "서울특별시 종로구 대학로 5", "01"));
         for (String region : List.of("서울", "서울시", "서울특별시"))
@@ -509,11 +641,16 @@ class HospitalCacheMongoTest {
     void cachedDetailsUseLatestBasicFactsWithoutLosingDetailedFactsOrCallingApi() {
         insert(basic("cached", "새 병원명", "새 주소", "01"));
         Date detailTime = new Date();
-        mongo.insert(basic("cached", "이전 병원명", "이전 주소", "13")
-                .append("latitude", 37.0).append("longitude", 127.0)
+        mongo.insert(
+            basic("cached", "이전 병원명", "이전 주소", "13")
+                .append("latitude", 37.0)
+                .append("longitude", 127.0)
                 .append("location", new Document("latitude", 37.0).append("longitude", 127.0))
-                .append("detailFetchedAt", detailTime).append("detailComplete", true)
-                .append("evidence", List.of(fact(id("cached"), "SPECIAL", "투석", detailTime))), "hospitalDetails");
+                .append("detailFetchedAt", detailTime)
+                .append("detailComplete", true)
+                .append("evidence", List.of(fact(id("cached"), "SPECIAL", "투석", detailTime))),
+            "hospitalDetails"
+        );
         Map<String, Object> view = service.detail(id("cached"));
         assertEquals("새 병원명", view.get("name"));
         assertEquals("새 주소", view.get("address"));
@@ -529,7 +666,9 @@ class HospitalCacheMongoTest {
     void threeDetailApisStillRefreshAndReuseTheirOneHourCache() {
         insert(basic("detail", "상세 병원", "서울", "01"));
         when(hira.detailsConfigured()).thenReturn(true);
-        when(hira.detail("getDgsbjtInfo2.8", "detail")).thenReturn(List.of(Map.of("dgsbjtCd", "13", "dgsbjtCdNm", "이비인후과")));
+        when(hira.detail("getDgsbjtInfo2.8", "detail")).thenReturn(
+            List.of(Map.of("dgsbjtCd", "13", "dgsbjtCdNm", "이비인후과"))
+        );
         when(hira.detail("getSpclDiagInfo2.8", "detail")).thenReturn(List.of(Map.of("srchCdNm", "투석")));
         when(hira.detail("getSpclHospAsgFldList2.8", "detail")).thenReturn(List.of(Map.of("spclHospAsgFldNm", "관절")));
         Map<String, Object> first = service.detail(id("detail"));
@@ -540,15 +679,22 @@ class HospitalCacheMongoTest {
         for (String endpoint : List.of("getDgsbjtInfo2.8", "getSpclDiagInfo2.8", "getSpclHospAsgFldList2.8")) {
             verify(hira, times(1)).detail(endpoint, "detail");
         }
-        assertEquals(List.of("01"), mongo.findById(id("detail"), Document.class, HospitalCatalog.COLLECTION).get("departmentCodes"));
+        assertEquals(
+            List.of("01"),
+            mongo.findById(id("detail"), Document.class, HospitalCatalog.COLLECTION).get("departmentCodes")
+        );
         verify(hira, never()).search(anyString(), anyString(), anyString());
     }
 
     @Test
     void slowPartialDetailCannotOverwriteConcurrentCatalogUpdateOrDropExistingFacts() throws Exception {
         insert(basic("race", "이전 병원명", "이전 주소", "01"));
-        mongo.insert(basic("race", "이전 병원명", "이전 주소", "01")
-                .append("detailFetchedAt", new Date(0)).append("evidence", List.of(fact(id("race"), "SPECIAL", "이전 특수진료", new Date(0)))), "hospitalDetails");
+        mongo.insert(
+            basic("race", "이전 병원명", "이전 주소", "01")
+                .append("detailFetchedAt", new Date(0))
+                .append("evidence", List.of(fact(id("race"), "SPECIAL", "이전 특수진료", new Date(0)))),
+            "hospitalDetails"
+        );
         when(hira.detailsConfigured()).thenReturn(true);
         CountDownLatch started = new CountDownLatch(1);
         CountDownLatch finish = new CountDownLatch(1);
@@ -563,9 +709,14 @@ class HospitalCacheMongoTest {
             var future = executor.submit(() -> service.detail(id("race")));
             try {
                 assertTrue(started.await(10, TimeUnit.SECONDS));
-                mongo.updateFirst(Query.query(Criteria.where("_id").is(id("race"))),
-                        new Update().set("name", "새 병원명").set("address", "새 주소"), HospitalCatalog.COLLECTION);
-            } finally { finish.countDown(); }
+                mongo.updateFirst(
+                    Query.query(Criteria.where("_id").is(id("race"))),
+                    new Update().set("name", "새 병원명").set("address", "새 주소"),
+                    HospitalCatalog.COLLECTION
+                );
+            } finally {
+                finish.countDown();
+            }
             Map<String, Object> result = future.get(15, TimeUnit.SECONDS);
             assertEquals("새 병원명", result.get("name"));
             assertEquals("새 주소", result.get("address"));
@@ -584,7 +735,8 @@ class HospitalCacheMongoTest {
         insert(basic("cutover", "전환 대상 병원", "서울", "01"));
         Document oldFact = fact(hospitalId, "SPECIAL", "기존 진료", new Date(0));
         Document oldCache = basic("cutover", "전환 대상 병원", "서울", "01")
-                .append("detailFetchedAt", new Date(0)).append("evidence", List.of(oldFact));
+            .append("detailFetchedAt", new Date(0))
+            .append("evidence", List.of(oldFact));
         mongo.insert(oldCache, "hospitalDetails");
         mongo.insert(oldFact, "hospitalEvidence");
         when(hira.detailsConfigured()).thenReturn(true);
@@ -600,8 +752,10 @@ class HospitalCacheMongoTest {
             var failure = executor.submit(() -> assertThrows(ApiException.class, () -> service.detail(hospitalId)));
             try {
                 assertTrue(requested.await(10, TimeUnit.SECONDS));
-                mongo.insert(new Document("_id", HospitalStorage.STATE_ID).append("phase", "MIGRATING"),
-                        HospitalStorage.STATE_COLLECTION);
+                mongo.insert(
+                    new Document("_id", HospitalStorage.STATE_ID).append("phase", "MIGRATING"),
+                    HospitalStorage.STATE_COLLECTION
+                );
             } finally {
                 respond.countDown();
             }
@@ -653,11 +807,22 @@ class HospitalCacheMongoTest {
     }
 
     private Document basic(String external, String name, String address, String department) {
-        return new Document("_id", id(external)).append("provider", "HIRA").append("externalId", external)
-                .append("name", name).append("address", address).append("tel", "").append("location", null)
-                .append("departmentCodes", List.of(department)).append("departments", List.of(new Document("code", department).append("name", Departments.name(department))))
-                .append("active", true).append("basicFetchedAt", new Date(0)).append("fetchedAt", new Date(0))
-                .append("apiFields", new Document("ykiho", external).append("yadmNm", name));
+        return new Document("_id", id(external))
+            .append("provider", "HIRA")
+            .append("externalId", external)
+            .append("name", name)
+            .append("address", address)
+            .append("tel", "")
+            .append("location", null)
+            .append("departmentCodes", List.of(department))
+            .append(
+                "departments",
+                List.of(new Document("code", department).append("name", Departments.name(department)))
+            )
+            .append("active", true)
+            .append("basicFetchedAt", new Date(0))
+            .append("fetchedAt", new Date(0))
+            .append("apiFields", new Document("ykiho", external).append("yadmNm", name));
     }
 
     @Test
@@ -665,8 +830,11 @@ class HospitalCacheMongoTest {
         mongo.insert(basic("unregistered", "미등록 병원", "서울", "01"), HospitalCatalog.COLLECTION);
         insert(basic("registered", "등록 병원", "서울", "01"));
         insert(basic("suspended", "중지 병원", "서울", "01"));
-        mongo.updateFirst(Query.query(Criteria.where("_id").is(id("suspended"))),
-                new Update().set("status", "INACTIVE"), "hospitals");
+        mongo.updateFirst(
+            Query.query(Criteria.where("_id").is(id("suspended"))),
+            new Update().set("status", "INACTIVE"),
+            "hospitals"
+        );
         List<?> items = (List<?>) service.search("", "서울", "").get("items");
         assertEquals(1, items.size());
         assertEquals(id("registered"), ((Map<?, ?>) items.getFirst()).get("id"));
@@ -680,8 +848,13 @@ class HospitalCacheMongoTest {
     @Test
     void managedDepartmentChangesUpdateTheSameHospitalAndPreserveRawBasicData() {
         insert(basic("managed", "등록 병원", "서울", "01"));
-        mongo.updateFirst(Query.query(Criteria.where("_id").is(id("managed"))), new Update()
-                .set("departmentCodes", List.of("05")).set("departments", List.of(new Document("code", "05").append("name", "정형외과"))), "hospitals");
+        mongo.updateFirst(
+            Query.query(Criteria.where("_id").is(id("managed"))),
+            new Update()
+                .set("departmentCodes", List.of("05"))
+                .set("departments", List.of(new Document("code", "05").append("name", "정형외과"))),
+            "hospitals"
+        );
         assertTrue(((List<?>) service.search("", "", "01").get("items")).isEmpty());
         List<?> items = (List<?>) service.search("", "", "05").get("items");
         assertEquals(1, items.size());
@@ -693,12 +866,24 @@ class HospitalCacheMongoTest {
 
     @Test
     void managedDentalSpecialtyIsSearchableWhenBasicCatalogHasNoDepartment() {
-        insert(basic("dental", "등록 치과병원", "서울", "01")
-                .append("departmentCodes", List.of()).append("departments", List.of()));
-        mongo.updateFirst(Query.query(Criteria.where("_id").is(id("dental"))), new Update()
+        insert(
+            basic("dental", "등록 치과병원", "서울", "01")
+                .append("departmentCodes", List.of())
+                .append("departments", List.of())
+        );
+        mongo.updateFirst(
+            Query.query(Criteria.where("_id").is(id("dental"))),
+            new Update()
                 .set("departmentCodes", List.of("55", "61"))
-                .set("departments", List.of(new Document("code", "55").append("name", "치과보존과"),
-                        new Document("code", "61").append("name", "통합치의학과"))), "hospitals");
+                .set(
+                    "departments",
+                    List.of(
+                        new Document("code", "55").append("name", "치과보존과"),
+                        new Document("code", "61").append("name", "통합치의학과")
+                    )
+                ),
+            "hospitals"
+        );
         List<?> items = (List<?>) service.search("", "서울", "55").get("items");
         assertEquals(1, items.size());
         Map<?, ?> hospital = (Map<?, ?>) items.getFirst();
@@ -706,18 +891,37 @@ class HospitalCacheMongoTest {
         assertEquals("55", hospital.get("departmentCode"));
         assertEquals(2, ((List<?>) hospital.get("departments")).size());
         assertTrue(((List<?>) service.search("", "서울", "49").get("items")).isEmpty());
-        assertEquals(List.of("55", "61"), mongo.findById(id("dental"), Document.class, "hospitals").get("departmentCodes"));
+        assertEquals(
+            List.of("55", "61"),
+            mongo.findById(id("dental"), Document.class, "hospitals").get("departmentCodes")
+        );
         verifyNoInteractions(hira);
     }
 
     private void insert(Document row) {
-        mongo.insert(row.append("storageVersion", 2).append("status", "ACTIVE")
-                .append("userId", "owner-" + row.getString("_id")), "hospitals");
+        mongo.insert(
+            row
+                .append("storageVersion", 2)
+                .append("status", "ACTIVE")
+                .append("userId", "owner-" + row.getString("_id")),
+            "hospitals"
+        );
     }
-    private Document cached(String external) { return mongo.findById(id(external), Document.class, "hospitalDetails"); }
-    private static String id(String external) { return UUID.nameUUIDFromBytes(("HIRA:" + external).getBytes(StandardCharsets.UTF_8)).toString(); }
+
+    private Document cached(String external) {
+        return mongo.findById(id(external), Document.class, "hospitalDetails");
+    }
+
+    private static String id(String external) {
+        return UUID.nameUUIDFromBytes(("HIRA:" + external).getBytes(StandardCharsets.UTF_8)).toString();
+    }
+
     private static Document fact(String id, String kind, String value, Date time) {
-        return new Document("_id", id + kind).append("hospitalId", id).append("kind", kind)
-                .append("label", kind).append("value", value).append("fetchedAt", time);
+        return new Document("_id", id + kind)
+            .append("hospitalId", id)
+            .append("kind", kind)
+            .append("label", kind)
+            .append("value", value)
+            .append("fetchedAt", time);
     }
 }

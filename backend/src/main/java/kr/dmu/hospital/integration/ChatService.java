@@ -13,9 +13,23 @@ import org.springframework.stereotype.Service;
 /** GPT owns conversation decisions. Only authenticated read tools are available; booking uses its existing confirmation endpoint. */
 @Service
 public class ChatService {
-    private static final int MAX_ROUNDS = 6, MAX_CALLS = 8;
-    private static final String NOTICE = "AI는 진단을 대신하지 않아요. 진료과·병원 선택을 도와드리며, 평점은 이용 경험의 참고 정보예요.";
-    private static final Set<String> ACTIONS = Set.of("FIRST_VISIT", "FOLLOW_UP", "SAME_HOSPITAL", "OTHER_HOSPITAL", "CLINIC", "LARGE", "ANY", "KEEP_REGION", "NATIONWIDE", "CHOOSE_REGION");
+
+    private static final int MAX_ROUNDS = 6,
+        MAX_CALLS = 8;
+    private static final String NOTICE =
+        "AI는 진단을 대신하지 않아요. 진료과·병원 선택을 도와드리며, 평점은 이용 경험의 참고 정보예요.";
+    private static final Set<String> ACTIONS = Set.of(
+        "FIRST_VISIT",
+        "FOLLOW_UP",
+        "SAME_HOSPITAL",
+        "OTHER_HOSPITAL",
+        "CLINIC",
+        "LARGE",
+        "ANY",
+        "KEEP_REGION",
+        "NATIONWIDE",
+        "CHOOSE_REGION"
+    );
     private static final String INSTRUCTIONS = """
         당신은 메디픽의 한국어 의료 이용 안내 AI다. GPT처럼 전체 대화를 이해하고 자연스럽게 이어간다.
         의사라고 주장하거나 진단·치료를 확정하지 않는다. 사용자의 실제 의도에 답하고 필요할 때만 DB 도구를 호출한다.
@@ -80,21 +94,48 @@ public class ChatService {
     private final ObjectMapper mapper;
     private final ChatUsageLimiter usage;
     private final ChatEvidence evidence;
-    public ChatService(OpenAiClient ai, ChatTools tools, ObjectMapper mapper, ChatUsageLimiter usage, ChatEvidence evidence) {
-        this.ai = ai; this.tools = tools; this.mapper = mapper; this.usage = usage; this.evidence = evidence;
+
+    public ChatService(
+        OpenAiClient ai,
+        ChatTools tools,
+        ObjectMapper mapper,
+        ChatUsageLimiter usage,
+        ChatEvidence evidence
+    ) {
+        this.ai = ai;
+        this.tools = tools;
+        this.mapper = mapper;
+        this.usage = usage;
+        this.evidence = evidence;
     }
+
     static void requireMember(UserPrincipal member) {
-        if (member == null) throw new ApiException(401, "로그인한 뒤 상담을 이어가 주세요.");
-        if (!member.isProfileComplete() || member.isSignupPending() || !Set.of("USER", "ADMIN").contains(member.getRole()))
+        if (member == null)
+            throw new ApiException(401, "로그인한 뒤 상담을 이어가 주세요.");
+        if (
+            !member.isProfileComplete() ||
+            member.isSignupPending() ||
+            !Set.of("USER", "ADMIN").contains(member.getRole())
+        )
             throw new ApiException(403, "가입을 완료한 개인 계정으로 상담을 이용해 주세요.");
     }
+
     public Map<String, Object> chat(Map<String, Object> body, UserPrincipal member) {
         requireMember(member);
         List<Map<String, String>> messages = validateMessages(body == null ? null : body.get("messages"));
-        List<String> users = messages.stream().filter(m -> "user".equals(m.get("role"))).map(m -> m.get("content")).toList();
+        List<String> users = messages
+            .stream()
+            .filter(m -> "user".equals(m.get("role")))
+            .map(m -> m.get("content"))
+            .toList();
         EmergencyScreen.Status urgent = EmergencyScreen.assess(users);
         if (urgent == EmergencyScreen.Status.PRESENT) {
-            try { usage.checkLimit("user:" + member.getId(), true); } catch (ApiException e) { if (e.getStatus() != 429) throw e; }
+            try {
+                usage.checkLimit("user:" + member.getId(), true);
+            } catch (ApiException e) {
+                if (e.getStatus() != 429)
+                    throw e;
+            }
             return emergencyResponse();
         }
         Double[] gps = location(body.get("location"));
@@ -103,136 +144,272 @@ public class ChatService {
         List<Map<String, Object>> observed = new ArrayList<>(evidence.decode(member.getId(), contextToken));
         usage.checkLimit("user:" + member.getId(), true);
         List<Object> input = new ArrayList<>(messages);
-        String instructions = INSTRUCTIONS + "\n진료과 목록: " + json(Departments.items())
-            + "\n한국 오늘: " + LocalDate.now(ZoneId.of("Asia/Seoul")) + "\n현재 위치 사용 가능: " + (gps[0] != null)
-            + "\n화면 참고값(권한/DB 사실 아님): " + json(hints)
-            + "\n이전 대화에서 서버가 실제 조회한 자료(각 observedAt 시점의 결과): " + json(observed)
-            + (urgent == EmergencyScreen.Status.UNCERTAIN ? "\n위험 표현이 모호하다. 전체 대화의 부정/부분 답변을 반영해 필요한 확인만 하라." : "");
-        Map<String, Map<String, Object>> hospitals = new LinkedHashMap<>(), visits = new LinkedHashMap<>();
+        String instructions =
+            INSTRUCTIONS +
+            "\n진료과 목록: " +
+            json(Departments.items()) +
+            "\n한국 오늘: " +
+            LocalDate.now(ZoneId.of("Asia/Seoul")) +
+            "\n현재 위치 사용 가능: " +
+            (gps[0] != null) +
+            "\n화면 참고값(권한/DB 사실 아님): " +
+            json(hints) +
+            "\n이전 대화에서 서버가 실제 조회한 자료(각 observedAt 시점의 결과): " +
+            json(observed) +
+            (urgent == EmergencyScreen.Status.UNCERTAIN
+                ? "\n위험 표현이 모호하다. 전체 대화의 부정/부분 답변을 반영해 필요한 확인만 하라."
+                : "");
+        Map<String, Map<String, Object>> hospitals = new LinkedHashMap<>(),
+            visits = new LinkedHashMap<>();
         Map<String, Object> ui = new LinkedHashMap<>();
-        Set<String> signatures = new LinkedHashSet<>(), used = new LinkedHashSet<>();
+        Set<String> signatures = new LinkedHashSet<>(),
+            used = new LinkedHashSet<>();
         int callCount = 0;
         long deadline = System.nanoTime() + 90_000_000_000L;
         try {
             for (int round = 0; round < MAX_ROUNDS; round++) {
                 int seconds = (int) ((deadline - System.nanoTime()) / 1_000_000_000L);
-                if (seconds < 1) throw new OpenAiClient.Unavailable();
-                JsonNode response = ai.conversation(instructions, List.copyOf(input), tools.definitions(), answerSchema(),
-                    round < MAX_ROUNDS - 1 && callCount < MAX_CALLS, Math.min(35, seconds));
+                if (seconds < 1)
+                    throw new OpenAiClient.Unavailable();
+                JsonNode response = ai.conversation(
+                    instructions,
+                    List.copyOf(input),
+                    tools.definitions(),
+                    answerSchema(),
+                    round < MAX_ROUNDS - 1 && callCount < MAX_CALLS,
+                    Math.min(35, seconds)
+                );
                 List<JsonNode> functions = new ArrayList<>();
                 for (JsonNode item : response.path("output")) {
                     input.add(item); // Replay encrypted reasoning and function calls, not just message text.
-                    if ("function_call".equals(item.path("type").asText())) functions.add(item);
+                    if ("function_call".equals(item.path("type").asText()))
+                        functions.add(item);
                 }
                 if (functions.isEmpty()) {
                     Map<String, Object> result = answer(parseAnswer(response), hospitals, visits, ui, used, hints);
-                    if (!Boolean.TRUE.equals(result.get("emergency"))) result.put("contextToken", evidence.encode(member.getId(), observed));
+                    if (!Boolean.TRUE.equals(result.get("emergency")))
+                        result.put(
+                            "contextToken",
+                            evidence.encode(member.getId(), observed)
+                        );
                     return result;
                 }
-                if (round == MAX_ROUNDS - 1 || callCount + functions.size() > MAX_CALLS) throw new OpenAiClient.Unavailable();
+                if (
+                    round == MAX_ROUNDS - 1 || callCount + functions.size() > MAX_CALLS
+                )
+                    throw new OpenAiClient.Unavailable();
                 for (JsonNode function : functions) {
                     callCount++;
-                    String name = function.path("name").asText(), callId = function.path("call_id").asText();
+                    String name = function.path("name").asText(),
+                        callId = function.path("call_id").asText();
                     String raw = function.path("arguments").asText();
-                    if (callId.isBlank() || raw.length() > 4000) throw new OpenAiClient.Unavailable();
+                    if (callId.isBlank() || raw.length() > 4000)
+                        throw new OpenAiClient.Unavailable();
                     Map<String, Object> facts;
                     if (!signatures.add(name + ":" + raw)) {
-                        facts = Map.of("error", "DUPLICATE_CALL", "message", "동일한 조회입니다. 앞선 결과를 사용해 답하세요.");
+                        facts = Map.of(
+                            "error",
+                            "DUPLICATE_CALL",
+                            "message",
+                            "동일한 조회입니다. 앞선 결과를 사용해 답하세요."
+                        );
                     } else {
                         try {
                             JsonNode args = mapper.readTree(raw);
                             ChatTools.Result result = tools.execute(name, args, member, gps[0], gps[1]);
-                            used.add(name); facts = result.facts();
+                            used.add(name);
+                            facts = result.facts();
                             observed.add(Map.of("tool", name, "observedAt", Instant.now().toString(), "facts", facts));
-                            if ("search_hospitals".equals(name)) { hospitals.clear(); ui.put("searched", true); }
+                            if ("search_hospitals".equals(name)) {
+                                hospitals.clear();
+                                ui.put("searched", true);
+                            }
                             collect(hospitals, result.ui().get("hospitals"), "id");
                             collect(visits, result.ui().get("previousVisits"), "reservationId");
-                            if (result.ui().containsKey("hospitalId") && (!Objects.equals(ui.get("hospitalId"), result.ui().get("hospitalId"))
-                                    || !Objects.equals(ui.get("departmentCode"), result.ui().get("departmentCode")))) {
-                                for (String key : List.of("doctors", "slots", "doctorId", "date")) ui.remove(key);
+                            if (
+                                result.ui().containsKey("hospitalId") &&
+                                (!Objects.equals(ui.get("hospitalId"), result.ui().get("hospitalId")) ||
+                                    !Objects.equals(ui.get("departmentCode"), result.ui().get("departmentCode")))
+                            ) {
+                                for (String key : List.of("doctors", "slots", "doctorId", "date"))
+                                    ui.remove(key);
                             }
-                            if (result.ui().containsKey("doctorId") && !Objects.equals(ui.get("doctorId"), result.ui().get("doctorId"))) {
-                                ui.remove("slots"); ui.remove("date");
+                            if (
+                                result.ui().containsKey("doctorId") &&
+                                !Objects.equals(ui.get("doctorId"), result.ui().get("doctorId"))
+                            ) {
+                                ui.remove("slots");
+                                ui.remove("date");
                             }
                             ui.putAll(result.ui());
                         } catch (ApiException e) {
                             facts = Map.of("error", "LOOKUP_REJECTED", "message", e.getMessage());
                         } catch (Exception e) {
-                            facts = Map.of("error", "LOOKUP_UNAVAILABLE", "message", "해당 정보를 현재 조회하지 못했습니다. 결과가 없다는 뜻은 아닙니다.");
+                            facts = Map.of(
+                                "error",
+                                "LOOKUP_UNAVAILABLE",
+                                "message",
+                                "해당 정보를 현재 조회하지 못했습니다. 결과가 없다는 뜻은 아닙니다."
+                            );
                         }
                     }
                     input.add(Map.of("type", "function_call_output", "call_id", callId, "output", json(facts)));
                 }
             }
-        } catch (OpenAiClient.Unavailable e) { /* No fabricated records or booking success on model failure. */ }
+        } catch (OpenAiClient.Unavailable e) {
+            /* No fabricated records or booking success on model failure. */
+        }
         Map<String, Object> result = base("FALLBACK");
-        result.put("reply", "지금은 AI 응답을 끝까지 확인하지 못했어요. 잠시 후 다시 보내 주세요. 병원 직접 검색도 이용할 수 있어요.");
-        result.put("needsMoreInfo", true); result.put("toolsUsed", List.copyOf(used));
-        result.put("contextToken", evidence.encode(member.getId(), observed)); return result;
+        result.put(
+            "reply",
+            "지금은 AI 응답을 끝까지 확인하지 못했어요. 잠시 후 다시 보내 주세요. 병원 직접 검색도 이용할 수 있어요."
+        );
+        result.put("needsMoreInfo", true);
+        result.put("toolsUsed", List.copyOf(used));
+        result.put("contextToken", evidence.encode(member.getId(), observed));
+        return result;
     }
-    private Map<String, Object> answer(JsonNode value, Map<String, Map<String, Object>> hospitals,
-            Map<String, Map<String, Object>> visits, Map<String, Object> ui, Set<String> used, Map<String, Object> hints) {
-        if (value.path("emergency").asBoolean()) return emergencyResponse();
-        String reply = value.path("reply").asText().trim(), department = value.path("departmentCode").asText();
-        if (reply.isBlank() || reply.length() > 1500 || !department.isBlank() && !Departments.contains(department)) throw new OpenAiClient.Unavailable();
-        List<String> shown = strings(value.path("displayHospitalIds"), 3, 120), previous = strings(value.path("showPreviousVisitIds"), 3, 120);
+
+    private Map<String, Object> answer(
+        JsonNode value,
+        Map<String, Map<String, Object>> hospitals,
+        Map<String, Map<String, Object>> visits,
+        Map<String, Object> ui,
+        Set<String> used,
+        Map<String, Object> hints
+    ) {
+        if (value.path("emergency").asBoolean())
+            return emergencyResponse();
+        String reply = value.path("reply").asText().trim(),
+            department = value.path("departmentCode").asText();
+        if (
+            reply.isBlank() || reply.length() > 1500 || !department.isBlank() && !Departments.contains(department))
+            throw new OpenAiClient.Unavailable();
+        List<String> shown = strings(value.path("displayHospitalIds"), 3, 120),
+            previous = strings(value.path("showPreviousVisitIds"), 3, 120);
         String suggestedHospital = value.path("bookingSuggestion").path("hospitalId").asText();
-        if (shown.isEmpty() && hospitals.containsKey(suggestedHospital)) shown.add(suggestedHospital);
-        if (!hospitals.keySet().containsAll(shown) || !visits.keySet().containsAll(previous)) throw new OpenAiClient.Unavailable();
+        if (shown.isEmpty() && hospitals.containsKey(suggestedHospital))
+            shown.add(suggestedHospital);
+        if (
+            !hospitals.keySet().containsAll(shown) || !visits.keySet().containsAll(previous)
+        )
+            throw new OpenAiClient.Unavailable();
         Map<String, Object> result = base("AI");
-        result.put("reply", reply); result.put("departmentCode", department);
+        result.put("reply", reply);
+        result.put("departmentCode", department);
         result.put("departmentName", department.isBlank() ? "" : Departments.name(department));
-        List<Map<String, Object>> cards = hospitals.entrySet().stream().filter(e -> shown.contains(e.getKey())).map(Map.Entry::getValue).toList();
-        if (cards.stream().anyMatch(card -> !department.equals(card.get("departmentCode")))) throw new OpenAiClient.Unavailable();
-        result.put("hospitals", cards); result.put("previousVisits", cards.isEmpty() ? previous.stream().map(visits::get).toList() : List.of());
-        result.put("stage", !cards.isEmpty() ? "RESULTS" : !previous.isEmpty() ? "RETURN_VISIT" : Boolean.TRUE.equals(ui.get("searched")) ? "RESULTS" : "CONTEXT");
-        result.put("needsMoreInfo", cards.isEmpty()); result.put("followUpOptions", strings(value.path("followUpOptions"), 3, 80));
+        List<Map<String, Object>> cards = hospitals
+            .entrySet()
+            .stream()
+            .filter(e -> shown.contains(e.getKey()))
+            .map(Map.Entry::getValue)
+            .toList();
+        if (
+            cards.stream().anyMatch(card -> !department.equals(card.get("departmentCode")))
+        )
+            throw new OpenAiClient.Unavailable();
+        result.put("hospitals", cards);
+        result.put("previousVisits", cards.isEmpty() ? previous.stream().map(visits::get).toList() : List.of());
+        result.put(
+            "stage",
+            !cards.isEmpty()
+                ? "RESULTS"
+                : !previous.isEmpty()
+                  ? "RETURN_VISIT"
+                  : Boolean.TRUE.equals(ui.get("searched"))
+                    ? "RESULTS"
+                    : "CONTEXT"
+        );
+        result.put("needsMoreInfo", cards.isEmpty());
+        result.put("followUpOptions", strings(value.path("followUpOptions"), 3, 80));
         result.put("toolsUsed", List.copyOf(used));
         Map<String, Object> context = new LinkedHashMap<>();
         context.put("visitType", enumValue(value, "visitType", "UNKNOWN", "UNKNOWN", "FIRST_VISIT", "FOLLOW_UP"));
-        context.put("hospitalChoice", enumValue(value, "hospitalChoice", "UNDECIDED", "UNDECIDED", "SAME_HOSPITAL", "OTHER_HOSPITAL"));
-        context.put("facilityPreference", enumValue(value, "facilityPreference", "UNDECIDED", "UNDECIDED", "CLINIC", "LARGE", "ANY"));
+        context.put(
+            "hospitalChoice",
+            enumValue(value, "hospitalChoice", "UNDECIDED", "UNDECIDED", "SAME_HOSPITAL", "OTHER_HOSPITAL")
+        );
+        context.put(
+            "facilityPreference",
+            enumValue(value, "facilityPreference", "UNDECIDED", "UNDECIDED", "CLINIC", "LARGE", "ANY")
+        );
         context.put("searchScope", enumValue(value, "searchScope", "UNDECIDED", "UNDECIDED", "LOCAL", "NATIONWIDE"));
-        if (value.path("searchRegion").asText().length() > 80) throw new OpenAiClient.Unavailable();
+        if (value.path("searchRegion").asText().length() > 80)
+            throw new OpenAiClient.Unavailable();
         context.put("searchRegion", value.path("searchRegion").asText());
-        context.put("departmentCode", department); context.put("reservationId", ""); context.put("scopeConfirmationRequired", false);
-        context.put("recommendationIds", cards.stream().map(card -> card.get("id")).toList());
+        context.put("departmentCode", department);
+        context.put("reservationId", "");
+        context.put("scopeConfirmationRequired", false);
+        context.put(
+            "recommendationIds",
+            cards
+                .stream()
+                .map(card -> card.get("id"))
+                .toList()
+        );
         // Retain only advisory IDs across intervening conversation, never old DB facts or permission.
         // Every later use must call a read tool again. A new search/department clears this reference.
-        if (cards.isEmpty() && !Boolean.TRUE.equals(ui.get("searched")) && department.equals(hints.get("departmentCode"))) {
+        if (
+            cards.isEmpty() &&
+            !Boolean.TRUE.equals(ui.get("searched")) &&
+            department.equals(hints.get("departmentCode"))
+        ) {
             for (String key : List.of("recommendationIds", "selectedHospitalId", "selectedDoctorId", "selectedDate"))
-                if (hints.containsKey(key)) context.put(key, hints.get(key));
+                if (hints.containsKey(key))
+                    context.put(key, hints.get(key));
         }
         JsonNode suggestion = value.path("bookingSuggestion");
         String hospitalId = suggestion.path("hospitalId").asText();
         if (!hospitalId.isBlank() && cards.stream().anyMatch(card -> hospitalId.equals(card.get("id")))) {
-            Map<String, Object> draft = new LinkedHashMap<>(); draft.put("hospitalId", hospitalId);
-            String doctorId = suggestion.path("doctorId").asText(), slotId = suggestion.path("slotId").asText();
-            if (verifiedDoctor(ui.get("doctors"), doctorId, hospitalId, department) && hospitalId.equals(ui.get("hospitalId"))) {
-                draft.put("doctorId", doctorId); context.put("selectedDoctorId", doctorId);
+            Map<String, Object> draft = new LinkedHashMap<>();
+            draft.put("hospitalId", hospitalId);
+            String doctorId = suggestion.path("doctorId").asText(),
+                slotId = suggestion.path("slotId").asText();
+            if (
+                verifiedDoctor(ui.get("doctors"), doctorId, hospitalId, department) &&
+                hospitalId.equals(ui.get("hospitalId"))
+            ) {
+                draft.put("doctorId", doctorId);
+                context.put("selectedDoctorId", doctorId);
                 String date = suggestion.path("date").asText();
                 if (!date.isBlank() && doctorId.equals(ui.get("doctorId")) && date.equals(ui.get("date"))) {
-                    draft.put("date", date); context.put("selectedDate", date);
-                    if (hasId(ui.get("slots"), slotId)) draft.put("slotId", slotId);
+                    draft.put("date", date);
+                    context.put("selectedDate", date);
+                    if (hasId(ui.get("slots"), slotId))
+                        draft.put("slotId", slotId);
                 }
             }
-            context.put("selectedHospitalId", hospitalId); result.put("bookingSuggestion", draft);
+            context.put("selectedHospitalId", hospitalId);
+            result.put("bookingSuggestion", draft);
         }
-        result.put("visitContext", context); return result;
+        result.put("visitContext", context);
+        return result;
     }
+
     private JsonNode parseAnswer(JsonNode response) {
         StringBuilder output = new StringBuilder();
-        for (JsonNode item : response.path("output")) if ("message".equals(item.path("type").asText()))
-            for (JsonNode part : item.path("content")) {
-                if ("refusal".equals(part.path("type").asText())) throw new OpenAiClient.Unavailable();
-                if ("output_text".equals(part.path("type").asText())) output.append(part.path("text").asText());
-            }
-        try { JsonNode result = mapper.readTree(output.toString()); if (result == null || !result.isObject()) throw new OpenAiClient.Unavailable(); return result; }
-        catch (Exception e) { throw new OpenAiClient.Unavailable(); }
+        for (JsonNode item : response.path("output"))
+            if ("message".equals(item.path("type").asText()))
+                for (JsonNode part : item.path("content")) {
+                    if ("refusal".equals(part.path("type").asText()))
+                        throw new OpenAiClient.Unavailable();
+                    if ("output_text".equals(part.path("type").asText()))
+                        output.append(part.path("text").asText());
+                }
+        try {
+            JsonNode result = mapper.readTree(output.toString());
+            if (result == null || !result.isObject())
+                throw new OpenAiClient.Unavailable();
+            return result;
+        } catch (Exception e) {
+            throw new OpenAiClient.Unavailable();
+        }
     }
+
     private static Map<String, Object> answerSchema() {
         Map<String, Object> fields = new LinkedHashMap<>();
-        for (String field : List.of("reply", "departmentCode", "searchRegion")) fields.put(field, Map.of("type", "string"));
+        for (String field : List.of("reply", "departmentCode", "searchRegion"))
+            fields.put(field, Map.of("type", "string"));
         fields.put("emergency", Map.of("type", "boolean"));
         fields.put("visitType", enumSchema("UNKNOWN", "FIRST_VISIT", "FOLLOW_UP"));
         fields.put("hospitalChoice", enumSchema("UNDECIDED", "SAME_HOSPITAL", "OTHER_HOSPITAL"));
@@ -241,86 +418,251 @@ public class ChatService {
         for (String field : List.of("displayHospitalIds", "showPreviousVisitIds", "followUpOptions"))
             fields.put(field, Map.of("type", "array", "items", Map.of("type", "string"), "maxItems", 3));
         Map<String, Object> draft = new LinkedHashMap<>();
-        for (String field : List.of("hospitalId", "doctorId", "date", "slotId")) draft.put(field, Map.of("type", "string"));
-        fields.put("bookingSuggestion", objectSchema(draft)); return objectSchema(fields);
+        for (String field : List.of("hospitalId", "doctorId", "date", "slotId"))
+            draft.put(field, Map.of("type", "string"));
+        fields.put("bookingSuggestion", objectSchema(draft));
+        return objectSchema(fields);
     }
-    private static Map<String, Object> objectSchema(Map<String, Object> fields) { return Map.of("type", "object", "properties", fields, "required", new ArrayList<>(fields.keySet()), "additionalProperties", false); }
-    private static Map<String, Object> enumSchema(String... values) { return Map.of("type", "string", "enum", List.of(values)); }
-    private static String enumValue(JsonNode n, String f, String fallback, String... allowed) { String v = n.path(f).asText(); return Set.of(allowed).contains(v) ? v : fallback; }
+
+    private static Map<String, Object> objectSchema(Map<String, Object> fields) {
+        return Map.of(
+            "type",
+            "object",
+            "properties",
+            fields,
+            "required",
+            new ArrayList<>(fields.keySet()),
+            "additionalProperties",
+            false
+        );
+    }
+
+    private static Map<String, Object> enumSchema(String... values) {
+        return Map.of("type", "string", "enum", List.of(values));
+    }
+
+    private static String enumValue(JsonNode n, String f, String fallback, String... allowed) {
+        String v = n.path(f).asText();
+        return Set.of(allowed).contains(v) ? v : fallback;
+    }
+
     private static List<String> strings(JsonNode node, int max, int length) {
-        if (!node.isArray() || node.size() > max) throw new OpenAiClient.Unavailable();
+        if (!node.isArray() || node.size() > max)
+            throw new OpenAiClient.Unavailable();
         List<String> values = new ArrayList<>();
         for (JsonNode item : node) {
-            if (!item.isTextual() || item.asText().length() > length || item.asText().isBlank()) throw new OpenAiClient.Unavailable();
-            if (!values.contains(item.asText())) values.add(item.asText());
+            if (
+                !item.isTextual() || item.asText().length() > length || item.asText().isBlank()
+            )
+                throw new OpenAiClient.Unavailable();
+            if (!values.contains(item.asText()))
+                values.add(item.asText());
         }
         return values;
     }
+
     @SuppressWarnings("unchecked")
     private static void collect(Map<String, Map<String, Object>> target, Object raw, String key) {
-        if (raw instanceof List<?> list) for (Object item : list)
-            if (item instanceof Map<?, ?> map && map.get(key) instanceof String id) target.put(id, (Map<String, Object>) map);
+        if (raw instanceof List<?> list)
+            for (Object item : list)
+                if (item instanceof Map<?, ?> map && map.get(key) instanceof String id)
+                    target.put(
+                            id,
+                            (Map<String, Object>) map
+                        );
     }
-    private static boolean hasId(Object raw, String id) { return !id.isBlank() && raw instanceof List<?> list && list.stream().anyMatch(item -> item instanceof Map<?, ?> m && id.equals(m.get("id"))); }
+
+    private static boolean hasId(Object raw, String id) {
+        return !id.isBlank() &&
+            raw instanceof List<?> list &&
+            list.stream().anyMatch(item -> item instanceof Map<?, ?> m && id.equals(m.get("id")));
+    }
+
     private static boolean verifiedDoctor(Object raw, String id, String hospital, String department) {
-        return !id.isBlank() && raw instanceof List<?> list && list.stream().anyMatch(item -> item instanceof Map<?, ?> row
-            && id.equals(row.get("id")) && hospital.equals(row.get("hospitalId")) && department.equals(row.get("departmentCode")));
+        return !id.isBlank() &&
+            raw instanceof List<?> list &&
+            list
+                .stream()
+                .anyMatch(
+                    item ->
+                        item instanceof Map<?, ?> row &&
+                        id.equals(row.get("id")) &&
+                        hospital.equals(row.get("hospitalId")) &&
+                        department.equals(row.get("departmentCode"))
+                );
     }
-    private String json(Object value) { try { return mapper.writeValueAsString(value); } catch (Exception e) { throw new OpenAiClient.Unavailable(); } }
+
+    private String json(Object value) {
+        try {
+            return mapper.writeValueAsString(value);
+        } catch (Exception e) {
+            throw new OpenAiClient.Unavailable();
+        }
+    }
+
     private static Map<String, Object> hints(Map<String, Object> body) {
         Map<String, Object> result = new LinkedHashMap<>();
-        if (body.get("region") != null) result.put("region", text(body.get("region"), 80));
+        if (body.get("region") != null)
+            result.put("region", text(body.get("region"), 80));
         if (body.get("visitContext") != null) {
-            if (!(body.get("visitContext") instanceof Map<?, ?> map)) throw new ApiException(400, "상담 선택 정보를 확인해 주세요.");
-            for (String key : List.of("visitType", "hospitalChoice", "facilityPreference", "searchScope", "searchRegion", "departmentCode", "reservationId", "selectedHospitalId", "selectedDoctorId", "selectedDate"))
-                if (map.get(key) != null) result.put(key, text(map.get(key), 120));
+            if (!(body.get("visitContext") instanceof Map<?, ?> map))
+                throw new ApiException(
+                    400,
+                    "상담 선택 정보를 확인해 주세요."
+                );
+            for (String key : List.of(
+                "visitType",
+                "hospitalChoice",
+                "facilityPreference",
+                "searchScope",
+                "searchRegion",
+                "departmentCode",
+                "reservationId",
+                "selectedHospitalId",
+                "selectedDoctorId",
+                "selectedDate"
+            ))
+                if (map.get(key) != null)
+                    result.put(key, text(map.get(key), 120));
             if (map.get("recommendationIds") instanceof List<?> list) {
-                if (list.size() > 3) throw new ApiException(400, "병원 선택 정보를 확인해 주세요.");
-                result.put("recommendationIds", list.stream().map(id -> text(id, 120)).toList());
+                if (list.size() > 3)
+                    throw new ApiException(400, "병원 선택 정보를 확인해 주세요.");
+                result.put(
+                    "recommendationIds",
+                    list
+                        .stream()
+                        .map(id -> text(id, 120))
+                        .toList()
+                );
             }
         }
         if (body.get("action") != null) {
-            if (!(body.get("action") instanceof Map<?, ?> action) || !(action.get("type") instanceof String type) || !ACTIONS.contains(type)) throw new ApiException(400, "상담 선택 항목을 확인해 주세요.");
-            result.put("action", Map.of("type", type, "reservationId", action.get("reservationId") == null ? "" : text(action.get("reservationId"), 120)));
+            if (
+                !(body.get("action") instanceof Map<?, ?> action) ||
+                !(action.get("type") instanceof String type) ||
+                !ACTIONS.contains(type)
+            )
+                throw new ApiException(400, "상담 선택 항목을 확인해 주세요.");
+            result.put(
+                "action",
+                Map.of(
+                    "type",
+                    type,
+                    "reservationId",
+                    action.get("reservationId") == null ? "" : text(action.get("reservationId"), 120)
+                )
+            );
         }
         return result;
     }
-    private static String text(Object raw, int length) { if (!(raw instanceof String v) || v.length() > length) throw new ApiException(400, "상담 선택 정보를 확인해 주세요."); return v.trim(); }
+
+    private static String text(Object raw, int length) {
+        if (!(raw instanceof String v) || v.length() > length)
+            throw new ApiException(
+                400,
+                "상담 선택 정보를 확인해 주세요."
+            );
+        return v.trim();
+    }
+
     static List<Map<String, String>> validateMessages(Object raw) {
-        if (!(raw instanceof List<?> list) || list.isEmpty() || list.size() > 20) throw new ApiException(400, "대화는 1~20개 메시지로 보내 주세요.");
-        List<Map<String, String>> messages = new ArrayList<>(); int total = 0;
+        if (!(raw instanceof List<?> list) || list.isEmpty() || list.size() > 20)
+            throw new ApiException(
+                400,
+                "대화는 1~20개 메시지로 보내 주세요."
+            );
+        List<Map<String, String>> messages = new ArrayList<>();
+        int total = 0;
         for (Object value : list) {
-            if (!(value instanceof Map<?, ?> m) || !(m.get("role") instanceof String role) || !(m.get("content") instanceof String original)) throw new ApiException(400, "대화 형식을 확인해 주세요.");
+            if (
+                !(value instanceof Map<?, ?> m) ||
+                !(m.get("role") instanceof String role) ||
+                !(m.get("content") instanceof String original)
+            )
+                throw new ApiException(400, "대화 형식을 확인해 주세요.");
             String content = original.trim();
-            if (!Set.of("user", "assistant").contains(role) || content.isBlank() || content.length() > 1500) throw new ApiException(400, "메시지는 1~1500자로 입력해 주세요.");
-            total += content.length(); messages.add(Map.of("role", role, "content", content));
+            if (
+                !Set.of("user", "assistant").contains(role) || content.isBlank() || content.length() > 1500
+            )
+                throw new ApiException(400, "메시지는 1~1500자로 입력해 주세요.");
+            total += content.length();
+            messages.add(Map.of("role", role, "content", content));
         }
-        if (total > 9000 || !"user".equals(messages.getLast().get("role"))) throw new ApiException(400, "대화가 길어졌습니다. 새 상담을 시작해 주세요.");
+        if (total > 9000 || !"user".equals(messages.getLast().get("role")))
+            throw new ApiException(
+                400,
+                "대화가 길어졌습니다. 새 상담을 시작해 주세요."
+            );
         return messages;
     }
+
     private static Double[] location(Object value) {
-        if (value == null) return new Double[]{null, null};
-        if (!(value instanceof Map<?, ?> map) || !(map.get("latitude") instanceof Number latitude) || !(map.get("longitude") instanceof Number longitude)) throw new ApiException(400, "현재 위치 정보를 확인해 주세요.");
-        double lat = latitude.doubleValue(), lon = longitude.doubleValue();
-        if (!Double.isFinite(lat) || !Double.isFinite(lon) || lat < 32 || lat > 40 || lon < 123 || lon > 133) throw new ApiException(400, "국내 병원을 찾을 수 있는 현재 위치를 확인해 주세요.");
-        return new Double[]{lat, lon};
+        if (value == null)
+            return new Double[] { null, null };
+        if (
+            !(value instanceof Map<?, ?> map) ||
+            !(map.get("latitude") instanceof Number latitude) ||
+            !(map.get("longitude") instanceof Number longitude)
+        )
+            throw new ApiException(400, "현재 위치 정보를 확인해 주세요.");
+        double lat = latitude.doubleValue(),
+            lon = longitude.doubleValue();
+        if (
+            !Double.isFinite(lat) || !Double.isFinite(lon) || lat < 32 || lat > 40 || lon < 123 || lon > 133
+        )
+            throw new ApiException(400, "국내 병원을 찾을 수 있는 현재 위치를 확인해 주세요.");
+        return new Double[] { lat, lon };
     }
+
     private static Map<String, Object> emergencyResponse() {
-        Map<String, Object> r = base("AI"); r.put("emergency", true); r.put("promptCare", true); r.put("stage", "EMERGENCY");
-        r.put("reply", "말씀하신 내용에 현재 응급 상황을 의심할 수 있는 표현이 있어요. 예약을 기다리지 말고 119에 연락하거나 가까운 응급실의 도움을 받으세요."); return r;
+        Map<String, Object> r = base("AI");
+        r.put("emergency", true);
+        r.put("promptCare", true);
+        r.put("stage", "EMERGENCY");
+        r.put(
+            "reply",
+            "말씀하신 내용에 현재 응급 상황을 의심할 수 있는 표현이 있어요. 예약을 기다리지 말고 119에 연락하거나 가까운 응급실의 도움을 받으세요."
+        );
+        return r;
     }
+
     private static Map<String, Object> base(String mode) {
         Map<String, Object> r = new LinkedHashMap<>();
-        r.put("mode", mode); r.put("notice", NOTICE); r.put("emergency", false); r.put("needsMoreInfo", false);
-        r.put("hospitals", List.of()); r.put("previousVisits", List.of()); r.put("departmentCode", ""); r.put("departmentName", ""); r.put("specialty", "");
-        r.put("carePreference", "UNDECIDED"); r.put("careGuidance", ""); r.put("followUpOptions", List.of()); r.put("followUpActions", List.of());
-        r.put("visitContext", Map.of("visitType", "UNKNOWN", "hospitalChoice", "UNDECIDED", "facilityPreference", "UNDECIDED"));
-        r.put("stage", "CONTEXT"); r.put("promptCare", false); r.put("toolsUsed", List.of()); return r;
+        r.put("mode", mode);
+        r.put("notice", NOTICE);
+        r.put("emergency", false);
+        r.put("needsMoreInfo", false);
+        r.put("hospitals", List.of());
+        r.put("previousVisits", List.of());
+        r.put("departmentCode", "");
+        r.put("departmentName", "");
+        r.put("specialty", "");
+        r.put("carePreference", "UNDECIDED");
+        r.put("careGuidance", "");
+        r.put("followUpOptions", List.of());
+        r.put("followUpActions", List.of());
+        r.put(
+            "visitContext",
+            Map.of("visitType", "UNKNOWN", "hospitalChoice", "UNDECIDED", "facilityPreference", "UNDECIDED")
+        );
+        r.put("stage", "CONTEXT");
+        r.put("promptCare", false);
+        r.put("toolsUsed", List.of());
+        return r;
     }
-    static boolean emergency(String text) { return EmergencyScreen.assess(List.of(text)) == EmergencyScreen.Status.PRESENT; }
+
+    static boolean emergency(String text) {
+        return EmergencyScreen.assess(List.of(text)) == EmergencyScreen.Status.PRESENT;
+    }
+
     static String keywordDepartment(String text) {
-        for (Map<String, String> d : Departments.items()) if (text.contains(d.get("name"))) return d.get("code");
+        for (Map<String, String> d : Departments.items())
+            if (text.contains(d.get("name")))
+                return d.get("code");
         return text.contains("목이") || text.contains("기침") ? "13" : "";
     }
-    static String keywordRegion(String text) { return ChatRegion.latestExplicit(text); }
+
+    static String keywordRegion(String text) {
+        return ChatRegion.latestExplicit(text);
+    }
 }

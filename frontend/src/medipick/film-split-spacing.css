@@ -1,114 +1,162 @@
 /* The recommendation sheet and appointment ticket share the same two-column frame. */
 .medipick-home .film-screen {
-  --split-card-width: min(52%, 700px);
-  --split-caption-width: min(30%, 400px);
-  --split-free-width: calc(100% - var(--split-card-width) - var(--split-caption-width));
-  --split-inner-share: 0.7;
-  --split-center-gap: calc(var(--split-free-width) / 3 * var(--split-inner-share));
-  --split-gutter: calc((var(--split-free-width) - var(--split-center-gap)) / 2);
+    --split-card-width: min(52%, 700px);
+    --split-caption-width: min(30%, 400px);
+    --split-free-width: calc(100% - var(--split-card-width) - var(--split-caption-width));
+    --split-inner-share: 0.7;
+    --split-center-gap: calc(var(--split-free-width) / 3 * var(--split-inner-share));
+    --split-gutter: calc((var(--split-free-width) - var(--split-center-gap)) / 2);
 }
 
-.medipick-home :is(.sc-reason-sheet, .film-word-frame[data-pane="reasons"]) {
-  --split-caption-height: var(--reasons-caption-height, 120px);
-  --split-panel-height: var(--reasons-natural-height, 300px);
+.medipick-home :is(.sc-reason-sheet, .film-word-frame[data-pane='reasons']) {
+    --split-caption-height: var(--reasons-caption-height, 120px);
+    --split-panel-height: var(--reasons-natural-height, 300px);
 }
-.medipick-home :is(.ls-ticket, .fv-booking, .film-word-frame[data-pane="book"]) {
-  --split-caption-height: var(--book-caption-height, 120px);
-  --split-panel-height: var(--book-natural-height, 240px);
+.medipick-home :is(.ls-ticket, .fv-booking, .film-word-frame[data-pane='book']) {
+    --split-caption-height: var(--book-caption-height, 120px);
+    --split-panel-height: var(--book-natural-height, 240px);
 }
 .medipick-home :is(.sc-reason-sheet, .ls-ticket, .fv-paper) {
-  --split-panel-base: min(var(--scene-available-height), max(var(--split-panel-height), var(--split-caption-height)));
-  --split-outer-height: calc((var(--scene-available-height) - var(--split-panel-base)) / 2);
-  --split-card-height: calc(var(--split-panel-base) + var(--split-outer-height) * 2 * var(--scene-edge-trim, .1));
+    --split-panel-base: min(
+        var(--scene-available-height),
+        max(var(--split-panel-height), var(--split-caption-height))
+    );
+    --split-outer-height: calc((var(--scene-available-height) - var(--split-panel-base)) / 2);
+    --split-card-height: calc(
+        var(--split-panel-base) + var(--split-outer-height) * 2 * var(--scene-edge-trim, 0.1)
+    );
 }
 .medipick-home .sc-reason-sheet,
 .medipick-home .fv-paper,
 .medipick-home .ls-ticket {
-  inset: 0 auto calc(100% - var(--scene-available-height)) var(--split-gutter);
-  width: var(--split-card-width);
-  height: var(--split-card-height);
-  max-height: var(--scene-available-height);
-  margin: auto 0;
+    inset: 0 auto calc(100% - var(--scene-available-height)) var(--split-gutter);
+    width: var(--split-card-width);
+    height: var(--split-card-height);
+    max-height: var(--scene-available-height);
+    margin: auto 0;
 }
 
 .medipick-home .sc-reason-sheet,
-.medipick-home .ls-ticket-body { justify-content: safe center; }
+.medipick-home .ls-ticket-body {
+    justify-content: safe center;
+}
 .medipick-home .split-panel-content {
-  display: flex;
-  flex: none;
-  flex-direction: column;
-  gap: inherit;
+    display: flex;
+    flex: none;
+    flex-direction: column;
+    gap: inherit;
 }
 .medipick-home .ls-ticket {
-  align-items: stretch;
-  padding: 0;
+    align-items: stretch;
+    padding: 0;
 }
 
-.medipick-home .film-word-frame:is([data-pane="reasons"], [data-pane="book"]) {
-  inset: 0 var(--split-gutter) calc(100% - var(--scene-available-height)) auto;
-  width: var(--split-caption-width);
-  height: fit-content;
-  margin-block: auto;
+.medipick-home .film-word-frame:is([data-pane='reasons'], [data-pane='book']) {
+    inset: 0 var(--split-gutter) calc(100% - var(--scene-available-height)) auto;
+    width: var(--split-caption-width);
+    height: fit-content;
+    margin-block: auto;
 }
-.medipick-home .film-word-frame[data-pane="book"] {
-  container-type: inline-size;
+.medipick-home .film-word-frame[data-pane='book'] {
+    container-type: inline-size;
 }
-.medipick-home .film-word-frame[data-pane="book"] h2 br { display: block; }
-.medipick-home .film-word-frame[data-pane="book"] h2 > span {
-  font-size: inherit;
-  white-space: nowrap;
+.medipick-home .film-word-frame[data-pane='book'] h2 br {
+    display: block;
+}
+.medipick-home .film-word-frame[data-pane='book'] h2 > span {
+    font-size: inherit;
+    white-space: nowrap;
 }
 
 @media (orientation: landscape) and (max-height: 560px) {
-  .medipick-home .sc-reason-sheet { gap: 3px; padding: 8px 12px; }
-  .medipick-home .sc-reason-sheet :is(.ls-filter input, .ls-filter select, .ls-candidate select) {
-    min-height: 31px;
-    padding-block: 3px;
-  }
+    .medipick-home .sc-reason-sheet {
+        gap: 3px;
+        padding: 8px 12px;
+    }
+    .medipick-home .sc-reason-sheet :is(.ls-filter input, .ls-filter select, .ls-candidate select) {
+        min-height: 31px;
+        padding-block: 3px;
+    }
 }
 
 @media (max-width: 760px) {
-  .medipick-home .ls-ticket-stub { padding-inline: 6px; text-align: center; }
-  .medipick-home .ls-ticket-body { min-width: 0; gap: clamp(5px, 1svh, 8px); }
-  .medipick-home .ls-ticket .split-panel-content { min-width: 0; max-width: 100%; }
-  .medipick-home .ls-ticket .ls-date input {
-    display: block;
-    appearance: none;
-    min-inline-size: 0;
-    max-inline-size: 100%;
-  }
-  .medipick-home .ls-ticket .ls-date input::-webkit-date-and-time-value { min-width: 0; }
-  .medipick-home .ls-ticket .ls-times { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+    .medipick-home .ls-ticket-stub {
+        padding-inline: 6px;
+        text-align: center;
+    }
+    .medipick-home .ls-ticket-body {
+        min-width: 0;
+        gap: clamp(5px, 1svh, 8px);
+    }
+    .medipick-home .ls-ticket .split-panel-content {
+        min-width: 0;
+        max-width: 100%;
+    }
+    .medipick-home .ls-ticket .ls-date input {
+        display: block;
+        appearance: none;
+        min-inline-size: 0;
+        max-inline-size: 100%;
+    }
+    .medipick-home .ls-ticket .ls-date input::-webkit-date-and-time-value {
+        min-width: 0;
+    }
+    .medipick-home .ls-ticket .ls-times {
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+    }
 }
 
 /* Center the whole stack above navigation; use the same middle-gap share as the two-column view. */
 @media (max-width: 760px) and (orientation: portrait) {
-  .medipick-home :is(.sc-reason-sheet, .ls-ticket, .fv-booking, .fv-paper, .film-word-frame[data-pane="reasons"], .film-word-frame[data-pane="book"]) {
-    --split-panel-base: min(var(--split-panel-height), var(--scene-available-height) - var(--split-caption-height) - 32px);
-    --split-free-height: calc(var(--scene-available-height) - var(--split-caption-height) - var(--split-panel-base));
-    --split-vertical-gap: calc(min(var(--scene-gap), var(--split-free-height) / 3) * var(--split-inner-share));
-    --split-outer-height: calc((var(--split-free-height) - var(--split-vertical-gap)) / 2);
-    --split-top: calc(var(--split-outer-height) * (1 - var(--scene-edge-trim, .1)));
-  }
-  .medipick-home .film-word-frame:is([data-pane="reasons"], [data-pane="book"]) {
-    inset: var(--split-top) 5.5% auto;
-    width: auto;
-    margin: 0;
-  }
-  .medipick-home .fv-paper-stage {
-    --caption-bottom: calc(var(--split-top) + var(--split-caption-height));
-    mask-image: linear-gradient(to bottom, transparent calc(var(--caption-bottom) + 4px), black calc(var(--caption-bottom) + 22px));
-  }
+    .medipick-home
+        :is(
+            .sc-reason-sheet,
+            .ls-ticket,
+            .fv-booking,
+            .fv-paper,
+            .film-word-frame[data-pane='reasons'],
+            .film-word-frame[data-pane='book']
+        ) {
+        --split-panel-base: min(
+            var(--split-panel-height),
+            var(--scene-available-height) - var(--split-caption-height) - 32px
+        );
+        --split-free-height: calc(
+            var(--scene-available-height) - var(--split-caption-height) - var(--split-panel-base)
+        );
+        --split-vertical-gap: calc(
+            min(var(--scene-gap), var(--split-free-height) / 3) * var(--split-inner-share)
+        );
+        --split-outer-height: calc((var(--split-free-height) - var(--split-vertical-gap)) / 2);
+        --split-top: calc(var(--split-outer-height) * (1 - var(--scene-edge-trim, 0.1)));
+    }
+    .medipick-home .film-word-frame:is([data-pane='reasons'], [data-pane='book']) {
+        inset: var(--split-top) 5.5% auto;
+        width: auto;
+        margin: 0;
+    }
+    .medipick-home .fv-paper-stage {
+        --caption-bottom: calc(var(--split-top) + var(--split-caption-height));
+        mask-image: linear-gradient(
+            to bottom,
+            transparent calc(var(--caption-bottom) + 4px),
+            black calc(var(--caption-bottom) + 22px)
+        );
+    }
 
-  .medipick-home .sc-reason-sheet,
-  .medipick-home .fv-paper,
-  .medipick-home .ls-ticket {
-    inset: calc(var(--split-top) + var(--split-caption-height) + var(--split-vertical-gap)) 5.5% auto;
-    width: auto;
-    margin: 0;
-  }
+    .medipick-home .sc-reason-sheet,
+    .medipick-home .fv-paper,
+    .medipick-home .ls-ticket {
+        inset: calc(var(--split-top) + var(--split-caption-height) + var(--split-vertical-gap)) 5.5%
+            auto;
+        width: auto;
+        margin: 0;
+    }
 }
 
 @media (orientation: portrait) and (max-width: 760px) and (max-height: 690px) {
-  .medipick-home .sc-reason-sheet { gap: 7px; padding-block: 12px; }
+    .medipick-home .sc-reason-sheet {
+        gap: 7px;
+        padding-block: 12px;
+    }
 }

@@ -19,12 +19,28 @@ import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ET
 
-
 ENDPOINT = 'https://apis.data.go.kr/B551182/hospInfoServicev2/getHospBasisList'
-REGIONS = frozenset(('110000', '210000', '220000', '230000', '240000',
-                     '250000', '260000', '310000', '320000', '330000',
-                     '340000', '350000', '360000', '370000', '380000',
-                     '390000', '410000'))
+REGIONS = frozenset(
+    (
+        '110000',
+        '210000',
+        '220000',
+        '230000',
+        '240000',
+        '250000',
+        '260000',
+        '310000',
+        '320000',
+        '330000',
+        '340000',
+        '350000',
+        '360000',
+        '370000',
+        '380000',
+        '390000',
+        '410000',
+    )
+)
 MAX_XML_BYTES = 8 * 1024 * 1024
 MAX_INPUT_BYTES = 32 * 1024
 PAGE_SIZE = 100
@@ -36,7 +52,11 @@ class FetchError(Exception):
 
     def __init__(self, reason, result_code=None):
         super().__init__(reason)
-        self.result_code = result_code if isinstance(result_code, str) and re.fullmatch(r'[0-9]{2}', result_code) else None
+        self.result_code = (
+            result_code
+            if isinstance(result_code, str) and re.fullmatch(r'[0-9]{2}', result_code)
+            else None
+        )
 
     def result(self):
         result = {'ok': False, 'reason': str(self)}
@@ -59,9 +79,19 @@ def validate_request(value):
     province = value.get('provinceCode')
     district = value.get('districtCode', '')
     page = value.get('pageNo')
-    if not isinstance(name, str) or not name.strip() or len(name) > 500 or any(ord(c) < 32 for c in name):
+    if (
+        not isinstance(name, str)
+        or not name.strip()
+        or len(name) > 500
+        or any(ord(c) < 32 for c in name)
+    ):
         raise FetchError('invalid_hospital_name')
-    if not isinstance(identity, str) or not identity or identity.strip() != identity or len(identity) > 1000:
+    if (
+        not isinstance(identity, str)
+        or not identity
+        or identity.strip() != identity
+        or len(identity) > 1000
+    ):
         raise FetchError('invalid_hospital_identity')
     if not isinstance(province, str) or province not in REGIONS:
         raise FetchError('invalid_province_code')
@@ -71,8 +101,14 @@ def validate_request(value):
         raise FetchError('invalid_page_number')
     if type(value.get('numOfRows')) is not int or value['numOfRows'] != PAGE_SIZE:
         raise FetchError('invalid_page_size')
-    return {'name': name.strip(), 'externalId': identity, 'provinceCode': province,
-            'districtCode': district, 'pageNo': page, 'numOfRows': PAGE_SIZE}
+    return {
+        'name': name.strip(),
+        'externalId': identity,
+        'provinceCode': province,
+        'districtCode': district,
+        'pageNo': page,
+        'numOfRows': PAGE_SIZE,
+    }
 
 
 def integer(text, reason, minimum=0):
@@ -128,7 +164,11 @@ def parse_page(payload, request):
     for item in items:
         row = {}
         for field in item:
-            if len(field) or field.tag in row or not re.fullmatch(r'[A-Za-z][A-Za-z0-9_]*', field.tag):
+            if (
+                len(field)
+                or field.tag in row
+                or not re.fullmatch(r'[A-Za-z][A-Za-z0-9_]*', field.tag)
+            ):
                 raise FetchError('invalid_raw_field')
             value = field.text or ''
             if len(value) > 16384:
@@ -148,18 +188,27 @@ def parse_page(payload, request):
             if not row.get('addr', '').strip():
                 raise FetchError('missing_hospital_address')
             matched = row
-    return {'ok': True, 'pageNo': page, 'numOfRows': PAGE_SIZE,
-            'totalCount': total, 'fetchedAt': dt.datetime.now(dt.timezone.utc).isoformat(),
-            'matched': matched}
+    return {
+        'ok': True,
+        'pageNo': page,
+        'numOfRows': PAGE_SIZE,
+        'totalCount': total,
+        'fetchedAt': dt.datetime.now(dt.timezone.utc).isoformat(),
+        'matched': matched,
+    }
 
 
 def fetch_page(value, key, opener=None):
     request = validate_request(value)
     if not isinstance(key, str) or not key.strip() or len(key) > 4096:
         raise FetchError('missing_hira_key')
-    parameters = {'serviceKey': urllib.parse.unquote(key.strip()),
-                  'pageNo': request['pageNo'], 'numOfRows': PAGE_SIZE,
-                  'yadmNm': request['name'], 'sidoCd': request['provinceCode']}
+    parameters = {
+        'serviceKey': urllib.parse.unquote(key.strip()),
+        'pageNo': request['pageNo'],
+        'numOfRows': PAGE_SIZE,
+        'yadmNm': request['name'],
+        'sidoCd': request['provinceCode'],
+    }
     if request['districtCode']:
         parameters['sgguCd'] = request['districtCode']
     url = ENDPOINT + '?' + urllib.parse.urlencode(parameters)
@@ -177,7 +226,11 @@ def fetch_page(value, key, opener=None):
     except (TimeoutError, socket.timeout):
         raise FetchError('upstream_timeout') from None
     except urllib.error.URLError as error:
-        reason = 'upstream_timeout' if isinstance(error.reason, (TimeoutError, socket.timeout)) else 'upstream_transport_failed'
+        reason = (
+            'upstream_timeout'
+            if isinstance(error.reason, (TimeoutError, socket.timeout))
+            else 'upstream_transport_failed'
+        )
         raise FetchError(reason) from None
     except (ConnectionError, OSError):
         raise FetchError('upstream_transport_failed') from None

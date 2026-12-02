@@ -10,17 +10,15 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.springframework.boot.DefaultApplicationArguments;
 import org.springframework.data.mongodb.core.MongoTemplate;
-
 import java.util.Date;
 import java.util.List;
 import java.util.UUID;
-
 import static org.junit.jupiter.api.Assertions.*;
 
 /** Real local MongoDB only; never opens or drops the application's database. */
-@EnabledIfEnvironmentVariable(named = "MONGODB_TEST_URI",
-        matches = "^mongodb://(?:127\\.0\\.0\\.1|localhost):\\d+/.*$")
+@EnabledIfEnvironmentVariable(named = "MONGODB_TEST_URI", matches = "^mongodb://(?:127\\.0\\.0\\.1|localhost):\\d+/.*$")
 class HospitalIndexesMongoTest {
+
     private MongoClient client;
     private MongoTemplate mongo;
     private String database;
@@ -41,13 +39,15 @@ class HospitalIndexesMongoTest {
         if (mongo != null && database != null && database.matches("hospital_schema_test_[a-f0-9]{32}")) {
             mongo.getDb().drop();
         }
-        if (client != null) client.close();
+        if (client != null)
+            client.close();
     }
 
     @Test
     void detailStartupBackfillLeavesTheBasicHospitalCollectionUnchanged() {
-        Document basic = hospital("basic", "basic-source").append("active", true)
-                .append("apiFields", new Document("yadmNm", "기본 병원"));
+        Document basic = hospital("basic", "basic-source")
+            .append("active", true)
+            .append("apiFields", new Document("yadmNm", "기본 병원"));
         mongo.getCollection("hospitals").insertOne(basic);
         insert(hospital("selected", "selected-source").append("latitude", 37.25).append("longitude", 127.05));
         migrate();
@@ -60,20 +60,25 @@ class HospitalIndexesMongoTest {
     void enforcesProviderExternalIdentityWithNamedUniqueIndex() {
         migrate();
         mongo.getCollection("hospitalDetails").insertOne(hospital("one", "shared"));
-        assertThrows(MongoWriteException.class,
-                () -> mongo.getCollection("hospitalDetails").insertOne(hospital("two", "shared")));
+        assertThrows(MongoWriteException.class, () ->
+            mongo.getCollection("hospitalDetails").insertOne(hospital("two", "shared"))
+        );
         mongo.getCollection("hospitalDetails").insertOne(hospital("three", "shared").append("provider", "SAMPLE"));
-        Document index = mongo.getCollection("hospitalDetails").listIndexes()
-                .into(new java.util.ArrayList<>()).stream()
-                .filter(row -> "hospital_provider_external_v1".equals(row.getString("name"))).findFirst().orElseThrow();
+        Document index = mongo
+            .getCollection("hospitalDetails")
+            .listIndexes()
+            .into(new java.util.ArrayList<>())
+            .stream()
+            .filter(row -> "hospital_provider_external_v1".equals(row.getString("name")))
+            .findFirst()
+            .orElseThrow();
         assertEquals(Boolean.TRUE, index.getBoolean("unique"));
         assertEquals(new Document("provider", 1).append("externalId", 1), index.get("key"));
     }
 
     @Test
     void backfillsFiniteLocationAndPreservesExistingLocationAndOtherFields() {
-        insert(hospital("valid", "a").append("latitude", 37.25).append("longitude", 127.05)
-                .append("custom", "keep"));
+        insert(hospital("valid", "a").append("latitude", 37.25).append("longitude", 127.05).append("custom", "keep"));
         insert(hospital("invalid", "b").append("latitude", Double.NaN).append("longitude", 127));
         insert(hospital("range", "c").append("latitude", 95).append("longitude", 127));
         Document location = new Document("custom", "original");
@@ -103,28 +108,42 @@ class HospitalIndexesMongoTest {
         assertNotNull(storedUnknown);
         assertTrue(storedUnknown.containsKey("basePeriod"));
         assertNull(storedUnknown.get("basePeriod"));
-        assertEquals("2026-2028", mongo.getCollection("hospitalEvidence")
-                .find(new Document("_id", "known")).first().getString("basePeriod"));
+        assertEquals(
+            "2026-2028",
+            mongo.getCollection("hospitalEvidence").find(new Document("_id", "known")).first().getString("basePeriod")
+        );
     }
 
     @Test
     void derivesBasicTimeFromBasicEvidenceAndSynchronizesOnlyNewerMatchingFacts() {
-        Date old = new Date(1000), newer = new Date(2000), detail = new Date(9000);
-        Document embedded = fact("basic", "h", "BASIC", old).append("basePeriod", "known-period").append("extra", "keep");
+        Date old = new Date(1000),
+            newer = new Date(2000),
+            detail = new Date(9000);
+        Document embedded = fact("basic", "h", "BASIC", old)
+            .append("basePeriod", "known-period")
+            .append("extra", "keep");
         Document designation = fact("designation", "h", "DESIGNATION", detail).append("basePeriod", null);
         insert(hospital("h", "a").append("fetchedAt", detail).append("evidence", List.of(embedded, designation)));
         mongo.getCollection("hospitalEvidence").insertOne(fact("basic", "h", "BASIC", newer));
-        insert(hospital("fallback", "b").append("fetchedAt", detail)
-                .append("evidence", List.of(fact("fallback-basic", "fallback", "BASIC", old))));
+        insert(
+            hospital("fallback", "b")
+                .append("fetchedAt", detail)
+                .append("evidence", List.of(fact("fallback-basic", "fallback", "BASIC", old)))
+        );
         insert(hospital("unknown", "c").append("fetchedAt", detail));
         insert(hospital("preserved", "d").append("basicFetchedAt", old).append("fetchedAt", detail));
         Document onlyDetail = fact("only-detail", "restore", "DEPARTMENT", detail).append("basePeriod", null);
         insert(hospital("restore", "e").append("evidence", List.of(onlyDetail)));
         mongo.getCollection("hospitalEvidence").insertOne(fact("restore-basic", "restore", "BASIC", newer));
-        insert(hospital("upgrade-period", "f").append("evidence",
-                List.of(fact("upgrade-basic", "upgrade-period", "BASIC", old).append("basePeriod", null))));
-        mongo.getCollection("hospitalEvidence").insertOne(fact("upgrade-basic", "upgrade-period", "BASIC", newer)
-                .append("basePeriod", "source-period"));
+        insert(
+            hospital("upgrade-period", "f").append(
+                "evidence",
+                List.of(fact("upgrade-basic", "upgrade-period", "BASIC", old).append("basePeriod", null))
+            )
+        );
+        mongo
+            .getCollection("hospitalEvidence")
+            .insertOne(fact("upgrade-basic", "upgrade-period", "BASIC", newer).append("basePeriod", "source-period"));
         migrate();
         assertEquals(newer, get("h").getDate("basicFetchedAt"));
         List<Document> updated = get("h").getList("evidence", Document.class);
@@ -142,8 +161,10 @@ class HospitalIndexesMongoTest {
         assertEquals("BASIC", restored.getLast().getString("kind"));
         assertEquals(newer, restored.getLast().getDate("fetchedAt"));
         assertEquals(newer, get("restore").getDate("basicFetchedAt"));
-        assertEquals("source-period", get("upgrade-period").getList("evidence", Document.class)
-                .getFirst().getString("basePeriod"));
+        assertEquals(
+            "source-period",
+            get("upgrade-period").getList("evidence", Document.class).getFirst().getString("basePeriod")
+        );
     }
 
     @Test
@@ -158,15 +179,30 @@ class HospitalIndexesMongoTest {
     }
 
     private Document hospital(String id, String externalId) {
-        return new Document("_id", id).append("provider", "HIRA").append("externalId", externalId).append("name", "Test hospital");
+        return new Document("_id", id)
+            .append("provider", "HIRA")
+            .append("externalId", externalId)
+            .append("name", "Test hospital");
     }
 
     private Document fact(String id, String hospitalId, String kind, Date fetchedAt) {
-        return new Document("_id", id).append("hospitalId", hospitalId).append("kind", kind)
-                .append("value", id).append("sourceUrl", "https://example.test/source").append("fetchedAt", fetchedAt);
+        return new Document("_id", id)
+            .append("hospitalId", hospitalId)
+            .append("kind", kind)
+            .append("value", id)
+            .append("sourceUrl", "https://example.test/source")
+            .append("fetchedAt", fetchedAt);
     }
 
-    private void insert(Document document) { mongo.getCollection("hospitalDetails").insertOne(document); }
-    private Document get(String id) { return mongo.getCollection("hospitalDetails").find(new Document("_id", id)).first(); }
-    private void migrate() { new HospitalIndexes(mongo).run(new DefaultApplicationArguments(new String[0])); }
+    private void insert(Document document) {
+        mongo.getCollection("hospitalDetails").insertOne(document);
+    }
+
+    private Document get(String id) {
+        return mongo.getCollection("hospitalDetails").find(new Document("_id", id)).first();
+    }
+
+    private void migrate() {
+        new HospitalIndexes(mongo).run(new DefaultApplicationArguments(new String[0]));
+    }
 }

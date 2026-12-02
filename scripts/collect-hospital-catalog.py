@@ -18,22 +18,50 @@ import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ET
 
-
 ENDPOINT = 'https://apis.data.go.kr/B551182/hospInfoServicev2/getHospBasisList'
-DEPARTMENTS = {'01': '내과', '02': '신경과', '03': '정신건강의학과', '04': '외과',
-               '05': '정형외과', '06': '신경외과', '10': '산부인과', '11': '소아청소년과',
-               '12': '안과', '13': '이비인후과', '14': '피부과', '15': '비뇨의학과',
-               '21': '재활의학과', '23': '가정의학과', '49': '치과', '80': '한방내과'}
+DEPARTMENTS = {
+    '01': '내과',
+    '02': '신경과',
+    '03': '정신건강의학과',
+    '04': '외과',
+    '05': '정형외과',
+    '06': '신경외과',
+    '10': '산부인과',
+    '11': '소아청소년과',
+    '12': '안과',
+    '13': '이비인후과',
+    '14': '피부과',
+    '15': '비뇨의학과',
+    '21': '재활의학과',
+    '23': '가정의학과',
+    '49': '치과',
+    '80': '한방내과',
+}
 # HIRA province codes, not the two-digit administrative address codes.
-REGIONS = {'110000': '서울', '210000': '부산', '220000': '인천', '230000': '대구',
-           '240000': '광주', '250000': '대전', '260000': '울산', '310000': '경기',
-           '320000': '강원', '330000': '충북', '340000': '충남', '350000': '전북',
-           '360000': '전남광주', '370000': '경북', '380000': '경남', '390000': '제주',
-           '410000': '세종'}
+REGIONS = {
+    '110000': '서울',
+    '210000': '부산',
+    '220000': '인천',
+    '230000': '대구',
+    '240000': '광주',
+    '250000': '대전',
+    '260000': '울산',
+    '310000': '경기',
+    '320000': '강원',
+    '330000': '충북',
+    '340000': '충남',
+    '350000': '전북',
+    '360000': '전남광주',
+    '370000': '경북',
+    '380000': '경남',
+    '390000': '제주',
+    '410000': '세종',
+}
 KST = dt.timezone(dt.timedelta(hours=9))
 TRANSIENT_RESULT_CODES = frozenset(('01', '02', '04', '05', '99'))
 DAY_REGIONS = {
-    'monday': ('110000',), 'tuesday': ('310000',),
+    'monday': ('110000',),
+    'tuesday': ('310000',),
     'wednesday': ('210000', '360000', '380000'),
     'thursday': ('220000', '230000', '370000'),
     'friday': ('250000', '340000', '350000'),
@@ -48,16 +76,29 @@ class CollectionError(Exception):
         super().__init__(reason)
         # Upstream messages can contain request details. Keep only a two-digit
         # ASCII result code for diagnostics, never the raw message or URL.
-        self.result_code = result_code if isinstance(result_code, str) and len(result_code) == 2 and all('0' <= char <= '9' for char in result_code) else None
+        self.result_code = (
+            result_code
+            if isinstance(result_code, str)
+            and len(result_code) == 2
+            and all('0' <= char <= '9' for char in result_code)
+            else None
+        )
 
     def diagnostic_fields(self):
-        return {'reason': str(self), **({'resultCode': self.result_code} if self.result_code is not None else {})}
+        return {
+            'reason': str(self),
+            **({'resultCode': self.result_code} if self.result_code is not None else {}),
+        }
 
 
 def normalize_regions(regions=None):
     if regions is None:
         return tuple(REGIONS)
-    if not isinstance(regions, (list, tuple)) or not regions or any(not isinstance(region, str) or region not in REGIONS for region in regions):
+    if (
+        not isinstance(regions, (list, tuple))
+        or not regions
+        or any(not isinstance(region, str) or region not in REGIONS for region in regions)
+    ):
         raise CollectionError('invalid_region_selection')
     if len(set(regions)) != len(regions):
         raise CollectionError('invalid_region_selection')
@@ -114,9 +155,11 @@ def directory_lock(directory):
     try:
         if os.name == 'nt':
             import msvcrt
+
             msvcrt.locking(stream.fileno(), msvcrt.LK_NBLCK, 1)
         else:
             import fcntl
+
             fcntl.flock(stream.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
     except OSError:
         stream.close()
@@ -137,7 +180,11 @@ def positive_integer(text, name, allow_zero=False):
 
 
 def parse_page(payload, page, size):
-    if len(payload) > 8 * 1024 * 1024 or b'<!DOCTYPE' in payload.upper() or b'<!ENTITY' in payload.upper():
+    if (
+        len(payload) > 8 * 1024 * 1024
+        or b'<!DOCTYPE' in payload.upper()
+        or b'<!ENTITY' in payload.upper()
+    ):
         raise CollectionError('invalid_xml_size_or_declaration')
     try:
         root = ET.fromstring(payload)
@@ -157,7 +204,11 @@ def parse_page(payload, page, size):
     total = positive_integer(body.findtext('totalCount'), 'total', True)
     if body.findtext('pageNo') and positive_integer(body.findtext('pageNo'), 'page') != page:
         raise CollectionError('page_number_mismatch')
-    reported_size = positive_integer(body.findtext('numOfRows'), 'page_size') if body.findtext('numOfRows') else size
+    reported_size = (
+        positive_integer(body.findtext('numOfRows'), 'page_size')
+        if body.findtext('numOfRows')
+        else size
+    )
     rows = []
     for item in body.findall('./items/item'):
         row = {}
@@ -165,13 +216,23 @@ def parse_page(payload, page, size):
             if len(field) or field.tag in row or '.' in field.tag or '$' in field.tag:
                 raise CollectionError('invalid_raw_field')
             row[field.tag] = field.text or ''
-        if not row.get('ykiho') or row['ykiho'].strip() != row['ykiho'] or not row.get('yadmNm', '').strip():
+        if (
+            not row.get('ykiho')
+            or row['ykiho'].strip() != row['ykiho']
+            or not row.get('yadmNm', '').strip()
+        ):
             raise CollectionError('missing_hospital_identity')
         rows.append(row)
     if len({row['ykiho'] for row in rows}) != len(rows):
         raise CollectionError('duplicate_hospital_in_page')
-    return {'page': page, 'requestedSize': size, 'reportedSize': reported_size,
-            'total': total, 'fetchedAt': timestamp(), 'rows': rows}
+    return {
+        'page': page,
+        'requestedSize': size,
+        'reportedSize': reported_size,
+        'total': total,
+        'fetchedAt': timestamp(),
+        'rows': rows,
+    }
 
 
 class Client:
@@ -208,7 +269,7 @@ class Client:
                 raise CollectionError('collection_canceled')
             if self.calls >= self.maximum_calls:
                 raise CollectionError('local_daily_request_budget_reached')
-            time.sleep(max(0, .5 - (time.monotonic() - self.last_request)))
+            time.sleep(max(0, 0.5 - (time.monotonic() - self.last_request)))
             self.last_request = time.monotonic()
             self.calls += 1
             atomic_json(self.budget_file, {'dateKst': self.budget_date, 'calls': self.calls})
@@ -227,7 +288,11 @@ class Client:
 
 
 def validate_page(document, page, size, total, region=None):
-    if document.get('page') != page or document.get('requestedSize') != size or document.get('reportedSize') != size:
+    if (
+        document.get('page') != page
+        or document.get('requestedSize') != size
+        or document.get('reportedSize') != size
+    ):
         raise CollectionError('page_parameters_mismatch')
     if document.get('total') != total:
         raise CollectionError('source_total_changed')
@@ -238,7 +303,9 @@ def validate_page(document, page, size, total, region=None):
     for row in document['rows']:
         if not isinstance(row, dict) or not row.get('ykiho') or not row.get('yadmNm'):
             raise CollectionError('invalid_saved_row')
-        if any(not isinstance(key, str) or not isinstance(value, str) for key, value in row.items()):
+        if any(
+            not isinstance(key, str) or not isinstance(value, str) for key, value in row.items()
+        ):
             raise CollectionError('invalid_saved_fields')
         if region is not None and row.get('sidoCd') != region:
             raise CollectionError('hospital_region_mismatch')
@@ -262,7 +329,14 @@ def collect_scope(client, directory, code, initial_size, workers, region):
         first = client.page(code, 1, initial_size, region)
         size = initial_size
         validate_page(first, 1, size, first['total'], region)
-        manifest = {'region': region, 'scope': scope, 'size': size, 'total': first['total'], 'pages': {}, 'startedAt': timestamp()}
+        manifest = {
+            'region': region,
+            'scope': scope,
+            'size': size,
+            'total': first['total'],
+            'pages': {},
+            'startedAt': timestamp(),
+        }
         atomic_json(manifest_path, manifest)
         path = folder / 'page-1.json'
         manifest['pages']['1'] = atomic_json(path, first)
@@ -301,7 +375,9 @@ def collect_scope(client, directory, code, initial_size, workers, region):
             if page is not None:
                 pending[pool.submit(client.page, code, page, size, region)] = page
         while pending:
-            finished, _ = concurrent.futures.wait(pending, return_when=concurrent.futures.FIRST_COMPLETED)
+            finished, _ = concurrent.futures.wait(
+                pending, return_when=concurrent.futures.FIRST_COMPLETED
+            )
             for future in finished:
                 page = pending.pop(future)
                 document = future.result()
@@ -314,7 +390,15 @@ def collect_scope(client, directory, code, initial_size, workers, region):
                     times[row['ykiho']] = document['fetchedAt']
                 manifest['pages'][str(page)] = atomic_json(folder / f'page-{page}.json', document)
                 atomic_json(manifest_path, manifest)
-                emit('page_saved', region=region, scope=scope, page=page, pages=page_count, rows=len(data), total=total)
+                emit(
+                    'page_saved',
+                    region=region,
+                    scope=scope,
+                    page=page,
+                    pages=page_count,
+                    rows=len(data),
+                    total=total,
+                )
             while len(pending) < workers:
                 page = next(iterator, None)
                 if page is None:
@@ -344,7 +428,12 @@ def import_basic_cache(folder):
     audit = json.loads((folder / 'summary.json').read_text(encoding='utf-8'))
     payload = (folder / 'hospitals.jsonl').read_bytes()
     digest = hashlib.sha256(payload).hexdigest()
-    if manifest.get('status') != 'complete' or not audit.get('complete') or audit.get('duplicateRows') != 0 or audit.get('missingPages'):
+    if (
+        manifest.get('status') != 'complete'
+        or not audit.get('complete')
+        or audit.get('duplicateRows') != 0
+        or audit.get('missingPages')
+    ):
         raise CollectionError('basic_cache_incomplete')
     if digest != audit.get('sha256') or digest != manifest.get('exportSha256'):
         raise CollectionError('basic_cache_checksum_mismatch')
@@ -384,9 +473,17 @@ def collect_regional_catalog(client, directory, page_size, workers, basic_cache=
             raise CollectionError('empty_regional_catalog')
 
     for completed_regions, region in enumerate(selected, 1):
-        emit('region_started', region=region, name=REGIONS[region], completed=completed_regions - 1, total=len(selected))
+        emit(
+            'region_started',
+            region=region,
+            name=REGIONS[region],
+            completed=completed_regions - 1,
+            total=len(selected),
+        )
         if cached_regions is None:
-            basic, fetched, basic_times = collect_scope(client, directory, '', page_size, workers, region)
+            basic, fetched, basic_times = collect_scope(
+                client, directory, '', page_size, workers, region
+            )
         else:
             basic = cached_regions[region]
             fetched = {identity: cached_times[identity] for identity in basic}
@@ -394,7 +491,9 @@ def collect_regional_catalog(client, directory, page_size, workers, basic_cache=
             if confirmation['total'] != len(basic):
                 raise CollectionError('basic_cache_source_total_changed')
             validate_page(confirmation, 1, 1, len(basic), region)
-            basic_times = scope_time_range(fetched.values() if fetched else [confirmation['fetchedAt']])
+            basic_times = scope_time_range(
+                fetched.values() if fetched else [confirmation['fetchedAt']]
+            )
         if any(identity in data for identity in basic):
             raise CollectionError('duplicate_hospital_across_regions')
         data.update(basic)
@@ -403,16 +502,27 @@ def collect_regional_catalog(client, directory, page_size, workers, basic_cache=
         region_counts = {'basic': len(basic)}
         region_times = {'basic': basic_times}
         for code in DEPARTMENTS:
-            department_rows, _, department_times = collect_scope(client, directory, code, page_size, workers, region)
+            department_rows, _, department_times = collect_scope(
+                client, directory, code, page_size, workers, region
+            )
             for identity in department_rows:
                 if identity not in basic:
-                    raise CollectionError('department_hospital_missing_from_regional_basic_snapshot')
+                    raise CollectionError(
+                        'department_hospital_missing_from_regional_basic_snapshot'
+                    )
                 memberships[identity].add(code)
             region_counts[code] = len(department_rows)
             region_times[code] = department_times
         region_scopes[region] = {'scopeCounts': region_counts, 'scopeTimes': region_times}
-        emit('region_complete', region=region, name=REGIONS[region], completed=completed_regions,
-             total=len(selected), rows=len(basic), collectedRows=len(data))
+        emit(
+            'region_complete',
+            region=region,
+            name=REGIONS[region],
+            completed=completed_regions,
+            total=len(selected),
+            rows=len(basic),
+            collectedRows=len(data),
+        )
 
     if not data and len(selected) == len(REGIONS):
         raise CollectionError('empty_regional_catalog')
@@ -424,13 +534,35 @@ def collect_regional_catalog(client, directory, page_size, workers, basic_cache=
             raise CollectionError('regional_total_changed_during_classification')
         validate_page(confirmation, 1, 1, expected, region)
     scopes = ['basic', *DEPARTMENTS]
-    scope_counts = {code: sum(summary['scopeCounts'][code] for summary in region_scopes.values()) for code in scopes}
-    scope_times = {code: scope_time_range([value for summary in region_scopes.values()
-                                         for value in summary['scopeTimes'][code].values()]) for code in scopes}
+    scope_counts = {
+        code: sum(summary['scopeCounts'][code] for summary in region_scopes.values())
+        for code in scopes
+    }
+    scope_times = {
+        code: scope_time_range(
+            [
+                value
+                for summary in region_scopes.values()
+                for value in summary['scopeTimes'][code].values()
+            ]
+        )
+        for code in scopes
+    }
     return data, times, memberships, scope_counts, scope_times, region_scopes
 
 
-def export_catalog(directory, data, times, memberships, scope_counts, calls, scope_times, region_scopes, regions=None, recovery=None):
+def export_catalog(
+    directory,
+    data,
+    times,
+    memberships,
+    scope_counts,
+    calls,
+    scope_times,
+    region_scopes,
+    regions=None,
+    recovery=None,
+):
     selected = normalize_regions(regions)
     maximum_age_hours = 48
     completed_at = timestamp()
@@ -442,12 +574,21 @@ def export_catalog(directory, data, times, memberships, scope_counts, calls, sco
         raise CollectionError('incomplete_scope_times')
     checked_times = {}
     for code, values in scope_times.items():
-        checked_times[code] = scope_time_range([values['firstFetchedAt'], values['lastFetchedAt']], maximum_age_hours)
-    all_times = scope_time_range([value for timespan in checked_times.values() for value in timespan.values()], maximum_age_hours)
+        checked_times[code] = scope_time_range(
+            [values['firstFetchedAt'], values['lastFetchedAt']], maximum_age_hours
+        )
+    all_times = scope_time_range(
+        [value for timespan in checked_times.values() for value in timespan.values()],
+        maximum_age_hours,
+    )
     if recovery is not None:
         week_start = week_start_date(recovery['weekStartKst'])
         start = dt.datetime.combine(week_start, dt.time(), KST)
-        if dt.datetime.fromisoformat(all_times['firstFetchedAt']) < start or dt.datetime.fromisoformat(all_times['lastFetchedAt']) >= start + dt.timedelta(days=7):
+        if dt.datetime.fromisoformat(
+            all_times['firstFetchedAt']
+        ) < start or dt.datetime.fromisoformat(all_times['lastFetchedAt']) >= start + dt.timedelta(
+            days=7
+        ):
             raise CollectionError('recovery_time_outside_week')
     if set(region_scopes) != set(selected) or (not data and len(selected) == len(REGIONS)):
         raise CollectionError('incomplete_region_scopes')
@@ -464,14 +605,23 @@ def export_catalog(directory, data, times, memberships, scope_counts, calls, sco
                 raise CollectionError('invalid_department_membership')
             actual_counts[region][code] += 1
     for region, summary in region_scopes.items():
-        if set(summary.get('scopeTimes', {})) != set(checked_times) or summary.get('scopeCounts') != actual_counts[region]:
+        if (
+            set(summary.get('scopeTimes', {})) != set(checked_times)
+            or summary.get('scopeCounts') != actual_counts[region]
+        ):
             raise CollectionError('incomplete_region_scopes')
         for values in summary['scopeTimes'].values():
             scope_time_range([values['firstFetchedAt'], values['lastFetchedAt']], maximum_age_hours)
     for code in checked_times:
         total = sum(summary['scopeCounts'][code] for summary in region_scopes.values())
-        combined_times = scope_time_range([value for summary in region_scopes.values()
-                                          for value in summary['scopeTimes'][code].values()], maximum_age_hours)
+        combined_times = scope_time_range(
+            [
+                value
+                for summary in region_scopes.values()
+                for value in summary['scopeTimes'][code].values()
+            ],
+            maximum_age_hours,
+        )
         if total != scope_counts.get(code) or combined_times != checked_times[code]:
             raise CollectionError('regional_scope_summary_mismatch')
     destination = directory / 'catalog.jsonl'
@@ -479,20 +629,40 @@ def export_catalog(directory, data, times, memberships, scope_counts, calls, sco
     digest = hashlib.sha256()
     with temporary.open('wb') as stream:
         for identity in sorted(data):
-            row = {'apiFields': data[identity], 'departmentCodes': sorted(memberships[identity]), 'fetchedAt': times[identity]}
-            encoded = (json.dumps(row, ensure_ascii=False, separators=(',', ':')) + '\n').encode('utf-8')
+            row = {
+                'apiFields': data[identity],
+                'departmentCodes': sorted(memberships[identity]),
+                'fetchedAt': times[identity],
+            }
+            encoded = (json.dumps(row, ensure_ascii=False, separators=(',', ':')) + '\n').encode(
+                'utf-8'
+            )
             stream.write(encoded)
             digest.update(encoded)
         stream.flush()
         os.fsync(stream.fileno())
     os.replace(temporary, destination)
-    manifest = {'schemaVersion': 4 if recovery is not None else 2 if regions is None else 3, 'complete': True, 'source': 'hospInfoServicev2/getHospBasisList',
-                'scope': 'nationwide-with-department-memberships' if regions is None else 'regions-with-department-memberships',
-                **({'regions': list(selected)} if regions is not None else {}), 'rows': len(data),
-                'departments': DEPARTMENTS, 'scopeCounts': scope_counts, 'requestCount': calls,
-                **all_times, 'scopeTimes': checked_times, 'regionScopes': region_scopes,
-                **({'recovery': recovery} if recovery is not None else {}),
-                'completedAt': completed_at, 'sha256': digest.hexdigest()}
+    manifest = {
+        'schemaVersion': 4 if recovery is not None else 2 if regions is None else 3,
+        'complete': True,
+        'source': 'hospInfoServicev2/getHospBasisList',
+        'scope': (
+            'nationwide-with-department-memberships'
+            if regions is None
+            else 'regions-with-department-memberships'
+        ),
+        **({'regions': list(selected)} if regions is not None else {}),
+        'rows': len(data),
+        'departments': DEPARTMENTS,
+        'scopeCounts': scope_counts,
+        'requestCount': calls,
+        **all_times,
+        'scopeTimes': checked_times,
+        'regionScopes': region_scopes,
+        **({'recovery': recovery} if recovery is not None else {}),
+        'completedAt': completed_at,
+        'sha256': digest.hexdigest(),
+    }
     atomic_json(directory / 'catalog-manifest.json', manifest)
     emit('catalog_complete', rows=len(data), requests=calls, sha256=manifest['sha256'])
     return manifest
@@ -509,16 +679,29 @@ def week_start_date(value):
 
 
 def validate_recovery(recovery, regions):
-    if not isinstance(recovery, dict) or set(recovery) != {'mode', 'weekStartKst', 'originalDay', 'attempt', 'recoveredAt'}:
+    if not isinstance(recovery, dict) or set(recovery) != {
+        'mode',
+        'weekStartKst',
+        'originalDay',
+        'attempt',
+        'recoveredAt',
+    }:
         raise CollectionError('invalid_recovery_metadata')
-    if recovery['mode'] != 'sunday-failed-requests' or type(recovery['attempt']) is not int or recovery['attempt'] != 1 or recovery['originalDay'] not in DAY_REGIONS:
+    if (
+        recovery['mode'] != 'sunday-failed-requests'
+        or type(recovery['attempt']) is not int
+        or recovery['attempt'] != 1
+        or recovery['originalDay'] not in DAY_REGIONS
+    ):
         raise CollectionError('invalid_recovery_metadata')
     if any(region not in DAY_REGIONS[recovery['originalDay']] for region in regions):
         raise CollectionError('invalid_recovery_regions')
     start = week_start_date(recovery['weekStartKst'])
     try:
         recovered = dt.datetime.fromisoformat(recovery['recoveredAt'])
-        if recovered.tzinfo is None or recovered.astimezone(KST).date() != start + dt.timedelta(days=6):
+        if recovered.tzinfo is None or recovered.astimezone(KST).date() != start + dt.timedelta(
+            days=6
+        ):
             raise ValueError()
     except (TypeError, ValueError):
         raise CollectionError('invalid_recovery_date') from None
@@ -529,7 +712,11 @@ def request_key(region, scope, page, size):
 
 
 def document_checksum(document):
-    return hashlib.sha256(json.dumps(document, ensure_ascii=False, sort_keys=True, separators=(',', ':')).encode('utf-8')).hexdigest()
+    return hashlib.sha256(
+        json.dumps(document, ensure_ascii=False, sort_keys=True, separators=(',', ':')).encode(
+            'utf-8'
+        )
+    ).hexdigest()
 
 
 class WeeklyBatch:
@@ -552,8 +739,14 @@ class WeeklyBatch:
             raise CollectionError('collect_not_allowed_on_sunday')
         if mode == 'retry' and utc_now().astimezone(KST).date() != start + dt.timedelta(days=6):
             raise CollectionError('recovery_requires_same_week_sunday')
-        metadata = {'schemaVersion': 1, 'sourceMode': 'collect', 'weekStartKst': week_start,
-                    'originalDay': day, 'regions': list(self.regions), 'pageSize': page_size}
+        metadata = {
+            'schemaVersion': 1,
+            'sourceMode': 'collect',
+            'weekStartKst': week_start,
+            'originalDay': day,
+            'regions': list(self.regions),
+            'pageSize': page_size,
+        }
         path = directory / 'batch.json'
         if path.exists():
             existing = json.loads(path.read_text(encoding='utf-8'))
@@ -567,20 +760,38 @@ class WeeklyBatch:
     def path(self, key):
         if key.get('region') not in self.regions or key.get('scope') not in ('basic', *DEPARTMENTS):
             raise CollectionError('invalid_request_checkpoint')
-        if type(key.get('page')) is not int or key['page'] < 1 or type(key.get('size')) is not int or key['size'] not in (1, self.page_size):
+        if (
+            type(key.get('page')) is not int
+            or key['page'] < 1
+            or type(key.get('size')) is not int
+            or key['size'] not in (1, self.page_size)
+        ):
             raise CollectionError('invalid_request_checkpoint')
-        return self.directory / 'requests' / key['region'] / key['scope'] / f"page-{key['page']}-size-{key['size']}.json"
+        return (
+            self.directory
+            / 'requests'
+            / key['region']
+            / key['scope']
+            / f"page-{key['page']}-size-{key['size']}.json"
+        )
 
     def read(self, key):
         path = self.path(key)
         if not path.exists():
             return None
         value = json.loads(path.read_text(encoding='utf-8'))
-        if any(value.get(field) != item for field, item in key.items()) or value.get('status') not in ('claimed', 'success', 'failed', 'skipped') or type(value.get('attempt')) is not int or value['attempt'] not in (0, 1):
+        if (
+            any(value.get(field) != item for field, item in key.items())
+            or value.get('status') not in ('claimed', 'success', 'failed', 'skipped')
+            or type(value.get('attempt')) is not int
+            or value['attempt'] not in (0, 1)
+        ):
             raise CollectionError('invalid_request_checkpoint')
         if value['status'] == 'success':
             document = value.get('document')
-            if not isinstance(document, dict) or value.get('documentSha256') != document_checksum(document):
+            if not isinstance(document, dict) or value.get('documentSha256') != document_checksum(
+                document
+            ):
                 raise CollectionError('request_checkpoint_checksum_mismatch')
             validate_page(document, key['page'], key['size'], document.get('total'), key['region'])
         return value
@@ -597,7 +808,11 @@ class WeeklyBatch:
         value = {**key, 'attempt': attempt, 'status': 'claimed'}
         atomic_json(self.path(key), value)
         today, week_start = utc_now().astimezone(KST).date(), week_start_date(self.week_start)
-        allowed = today == week_start + dt.timedelta(days=6) if retry else week_start <= today < week_start + dt.timedelta(days=6)
+        allowed = (
+            today == week_start + dt.timedelta(days=6)
+            if retry
+            else week_start <= today < week_start + dt.timedelta(days=6)
+        )
         if not allowed:
             value.update(status='skipped', reason='outside_request_window')
             atomic_json(self.path(key), value)
@@ -605,18 +820,35 @@ class WeeklyBatch:
             return value
         before_calls = self.client.calls
         try:
-            document = self.client.page('' if key['scope'] == 'basic' else key['scope'], key['page'], key['size'], key['region'])
+            document = self.client.page(
+                '' if key['scope'] == 'basic' else key['scope'],
+                key['page'],
+                key['size'],
+                key['region'],
+            )
             validate_page(document, key['page'], key['size'], document['total'], key['region'])
         except CollectionError as error:
-            value.update(status='skipped' if retry or self.client.calls == before_calls else 'failed', **error.diagnostic_fields())
+            value.update(
+                status='skipped' if retry or self.client.calls == before_calls else 'failed',
+                **error.diagnostic_fields(),
+            )
         except Exception:
-            value.update(status='skipped' if retry or self.client.calls == before_calls else 'failed', reason='collection_request_failed')
+            value.update(
+                status='skipped' if retry or self.client.calls == before_calls else 'failed',
+                reason='collection_request_failed',
+            )
         else:
-            value.update(status='success', document=document, documentSha256=document_checksum(document))
+            value.update(
+                status='success', document=document, documentSha256=document_checksum(document)
+            )
         atomic_json(self.path(key), value)
         if value['status'] != 'success':
-            emit('request_deferred' if value['status'] == 'failed' else 'request_skipped', **key, reason=value.get('reason', 'request_interrupted'),
-                 **({'resultCode': value['resultCode']} if 'resultCode' in value else {}))
+            emit(
+                'request_deferred' if value['status'] == 'failed' else 'request_skipped',
+                **key,
+                reason=value.get('reason', 'request_interrupted'),
+                **({'resultCode': value['resultCode']} if 'resultCode' in value else {}),
+            )
         return value
 
     def checkpoints(self):
@@ -641,21 +873,33 @@ class WeeklyBatch:
                     total = confirmation['document']['total']
                 else:
                     total = first['document']['total']
-                keys = [request_key(region, scope, page, self.page_size) for page in range(2, math.ceil(total / self.page_size) + 1)]
+                keys = [
+                    request_key(region, scope, page, self.page_size)
+                    for page in range(2, math.ceil(total / self.page_size) + 1)
+                ]
                 with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as pool:
                     list(pool.map(self.fetch, keys))
                 self.fetch(request_key(region, scope, 1, 1))
 
     def retry_failed(self):
         # Freeze the original failure list. No new query can be discovered here.
-        failed = [value for value in self.checkpoints() if value['status'] == 'failed' and value['attempt'] == 0]
+        failed = [
+            value
+            for value in self.checkpoints()
+            if value['status'] == 'failed' and value['attempt'] == 0
+        ]
         for value in failed:
-            self.fetch({field: value[field] for field in ('region', 'scope', 'page', 'size')}, retry=True)
+            self.fetch(
+                {field: value[field] for field in ('region', 'scope', 'page', 'size')}, retry=True
+            )
 
     def cached_document(self, key):
         value = self.read(key)
         if value is None:
-            self.missing_requests[tuple(key.values())] = {**key, 'reason': 'not_requested_during_week'}
+            self.missing_requests[tuple(key.values())] = {
+                **key,
+                'reason': 'not_requested_during_week',
+            }
         if value is None or value['status'] != 'success':
             raise CollectionError('incomplete_cached_scope')
         return value['document']
@@ -690,7 +934,14 @@ class WeeklyBatch:
             for identity in rows:
                 memberships[identity].add(scope)
             counts[scope], scope_times[scope] = len(rows), fetched_times
-        return basic, times, memberships, counts, scope_times, {region: {'scopeCounts': counts, 'scopeTimes': scope_times}}
+        return (
+            basic,
+            times,
+            memberships,
+            counts,
+            scope_times,
+            {region: {'scopeCounts': counts, 'scopeTimes': scope_times}},
+        )
 
     def run(self, workers=2):
         if self.mode == 'collect':
@@ -700,13 +951,34 @@ class WeeklyBatch:
         complete, deferred = [], []
         for region in self.regions:
             try:
-                data, times, memberships, counts, scope_times, region_scopes = self.assemble_region(region)
-                recovery = {'mode': 'sunday-failed-requests', 'weekStartKst': self.week_start, 'originalDay': self.day,
-                            'attempt': 1, 'recoveredAt': timestamp()} if self.mode == 'retry' else None
+                data, times, memberships, counts, scope_times, region_scopes = self.assemble_region(
+                    region
+                )
+                recovery = (
+                    {
+                        'mode': 'sunday-failed-requests',
+                        'weekStartKst': self.week_start,
+                        'originalDay': self.day,
+                        'attempt': 1,
+                        'recoveredAt': timestamp(),
+                    }
+                    if self.mode == 'retry'
+                    else None
+                )
                 target = self.directory / 'ready' / region
                 target.mkdir(parents=True, exist_ok=True)
-                export_catalog(target, data, times, memberships, counts, self.client.calls - self.starting_calls,
-                               scope_times, region_scopes, regions=[region], recovery=recovery)
+                export_catalog(
+                    target,
+                    data,
+                    times,
+                    memberships,
+                    counts,
+                    self.client.calls - self.starting_calls,
+                    scope_times,
+                    region_scopes,
+                    regions=[region],
+                    recovery=recovery,
+                )
             except CollectionError as error:
                 deferred.append(region)
                 emit('region_deferred', region=region, **error.diagnostic_fields())
@@ -721,19 +993,41 @@ class WeeklyBatch:
                 if 'resultCode' in value:
                     item['resultCode'] = value['resultCode']
                 (failures if value['status'] == 'failed' else skipped).append(item)
-        result = {'mode': self.mode, 'weekStartKst': self.week_start, 'originalDay': self.day,
-                  'completeRegions': complete, 'deferredRegions': deferred, 'failedRequests': failures,
-                  'skippedRequests': skipped, 'requests': self.client.calls - self.starting_calls}
+        result = {
+            'mode': self.mode,
+            'weekStartKst': self.week_start,
+            'originalDay': self.day,
+            'completeRegions': complete,
+            'deferredRegions': deferred,
+            'failedRequests': failures,
+            'skippedRequests': skipped,
+            'requests': self.client.calls - self.starting_calls,
+        }
         atomic_json(self.directory / 'result.json', result)
-        emit('batch_complete', mode=self.mode, completeRegions=complete, deferredRegions=deferred,
-             failedRequests=len(failures), skippedRequests=len(skipped), requests=result['requests'])
+        emit(
+            'batch_complete',
+            mode=self.mode,
+            completeRegions=complete,
+            deferredRegions=deferred,
+            failedRequests=len(failures),
+            skippedRequests=len(skipped),
+            requests=result['requests'],
+        )
         return result
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--directory', type=Path, default=Path('.runtime/hospital-catalog') / dt.datetime.now(KST).date().isoformat())
-    parser.add_argument('--regions', required=True, help='Comma-separated HIRA region codes from the original weekday group')
+    parser.add_argument(
+        '--directory',
+        type=Path,
+        default=Path('.runtime/hospital-catalog') / dt.datetime.now(KST).date().isoformat(),
+    )
+    parser.add_argument(
+        '--regions',
+        required=True,
+        help='Comma-separated HIRA region codes from the original weekday group',
+    )
     parser.add_argument('--day', required=True, choices=tuple(DAY_REGIONS))
     parser.add_argument('--week-start', required=True)
     parser.add_argument('--mode', choices=('collect', 'retry'), default='collect')
@@ -742,15 +1036,25 @@ def main():
     parser.add_argument('--workers', type=int, choices=(1, 2), default=2)
     parser.add_argument('--maximum-calls', type=int, default=10000)
     args = parser.parse_args()
-    if not 1 <= args.page_size <= 1000 or not 1 <= args.timeout <= 300 or not 1 <= args.maximum_calls <= 10000:
+    if (
+        not 1 <= args.page_size <= 1000
+        or not 1 <= args.timeout <= 300
+        or not 1 <= args.maximum_calls <= 10000
+    ):
         parser.error('Invalid page size, timeout, or maximum calls')
-    regions = normalize_regions([region.strip() for region in args.regions.split(',')]) if args.regions is not None else None
+    regions = (
+        normalize_regions([region.strip() for region in args.regions.split(',')])
+        if args.regions is not None
+        else None
+    )
     key = os.environ.get('HIRA_HOSPITAL_KEY', '').strip()
     if not key:
         raise CollectionError('missing_hospital_api_key')
     with directory_lock(args.directory):
         client = Client(key, args.directory, args.timeout, args.maximum_calls)
-        WeeklyBatch(client, args.directory, regions, args.day, args.week_start, args.page_size, args.mode).run(args.workers)
+        WeeklyBatch(
+            client, args.directory, regions, args.day, args.week_start, args.page_size, args.mode
+        ).run(args.workers)
 
 
 if __name__ == '__main__':

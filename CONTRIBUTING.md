@@ -66,6 +66,7 @@ PR을 열면 GitHub가 고정 번호를 발급합니다. PR 제목과 최종 squ
 - Backend는 기능별 패키지 안에 컨트롤러·서비스를 두고, `MongoTemplate`으로 MongoDB 문서를 조회·저장합니다. 기존 요청·응답 타입과 저장 구조를 따릅니다.
 - Frontend는 `frontend/src`의 화면·공통 모듈과 `medipick/`의 홈 장면으로 구성합니다. 공통 API 호출과 오류 처리는 `api.ts`에서 관리합니다.
 - Java 클래스·React 컴포넌트는 PascalCase, 함수·변수는 camelCase, 상수는 UPPER_SNAKE_CASE를 사용합니다. 코드 식별자는 영어, 설명은 한국어로 적어도 됩니다.
+- 소스 코드는 공백 4칸 들여쓰기를 사용하고, 메서드와 조건문·반복문을 읽기 쉽게 줄바꿈합니다. JSON·YAML 설정은 2칸을 유지하며 `.editorconfig`를 따릅니다.
 - 현재 코딩 형식을 따르고 lockfile과 Gradle Wrapper를 함께 관리합니다. 자동 검사는 TypeScript·Vite·Java 빌드와 테스트를 사용하며 별도 포매터·린터 설정은 없습니다.
 - 비밀 값은 로컬 환경변수·배포 서비스 설정에만 둡니다. `.env.example`에는 변수명·빈 비밀값·공개 가능한 기본값을 넣습니다.
 - `VITE_` 변수는 브라우저에 공개됩니다. OpenAI 키·공공 API 키·DB URI·JWT 비밀값을 넣지 않습니다.

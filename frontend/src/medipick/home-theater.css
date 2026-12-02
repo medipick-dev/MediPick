@@ -1,89 +1,136 @@
 /* Keep the deployed opening's title, actions and chapter navigation in place. */
 .medipick-home .film-screen {
-  --intro-art-fit: min(58vw, 62svh, 650px);
-  --intro-art-width: var(--intro-art-fit);
-  --intro-mark-height: calc(var(--intro-art-width) * .56);
-  --intro-gap: max(8px, calc((var(--scene-available-height) - var(--intro-caption-height, 160px) - var(--intro-mark-height)) / 3));
-  --intro-camera-offset: calc(var(--intro-art-width) * var(--opening, 0) * .06);
-  --intro-caption-top: calc(var(--intro-gap) * 2 + var(--intro-mark-height) + var(--intro-camera-offset));
-  --intro-trim: calc(max(0px, var(--scene-available-height) - var(--intro-caption-top) - var(--intro-caption-height, 160px)) * var(--scene-edge-trim));
+    --intro-art-fit: min(58vw, 62svh, 650px);
+    --intro-art-width: var(--intro-art-fit);
+    --intro-mark-height: calc(var(--intro-art-width) * 0.56);
+    --intro-gap: max(
+        8px,
+        calc(
+            (
+                    var(--scene-available-height) - var(--intro-caption-height, 160px) -
+                        var(--intro-mark-height)
+                ) /
+                3
+        )
+    );
+    --intro-camera-offset: calc(var(--intro-art-width) * var(--opening, 0) * 0.06);
+    --intro-caption-top: calc(
+        var(--intro-gap) * 2 + var(--intro-mark-height) + var(--intro-camera-offset)
+    );
+    --intro-trim: calc(
+        max(
+                0px,
+                var(--scene-available-height) - var(--intro-caption-top) -
+                    var(--intro-caption-height, 160px)
+            ) *
+            var(--scene-edge-trim)
+    );
 
-  /* Reframe the 3:2 film by its opaque silhouette. The pin fills 43% of the
+    /* Reframe the 3:2 film by its opaque silhouette. The pin fills 43% of the
      film width vertically, while the original mark filled 57% of its square. */
-  --pin-film-width: calc(var(--intro-art-width) * (1.33 + .316 * var(--opening)));
-  --pin-film-height: calc(var(--pin-film-width) * 2 / 3);
-  --intro-art-center-y: calc(var(--intro-gap) + var(--intro-camera-offset) - var(--intro-trim) + var(--intro-art-width) * (.279 - .007 * var(--opening)));
-  --pin-film-top: calc(var(--intro-art-center-y) - var(--pin-film-width) * (.279 + .003 * var(--opening)));
-  --pin-offset-x: calc(var(--intro-art-width) * (-.025 - .026 * var(--opening)) - 4px + 11px * var(--opening) - .033 * var(--pin-film-width));
+    --pin-film-width: calc(var(--intro-art-width) * (1.33 + 0.316 * var(--opening)));
+    --pin-film-height: calc(var(--pin-film-width) * 2 / 3);
+    --intro-art-center-y: calc(
+        var(--intro-gap) + var(--intro-camera-offset) - var(--intro-trim) + var(--intro-art-width) *
+            (0.279 - 0.007 * var(--opening))
+    );
+    --pin-film-top: calc(
+        var(--intro-art-center-y) - var(--pin-film-width) * (0.279 + 0.003 * var(--opening))
+    );
+    --pin-offset-x: calc(
+        var(--intro-art-width) * (-0.025 - 0.026 * var(--opening)) - 4px + 11px * var(--opening) -
+            0.033 * var(--pin-film-width)
+    );
 }
 .medipick-home .fv-opening-ground,
 .medipick-home .fv-backdrops::after {
-  position: absolute;
-  pointer-events: none;
-  opacity: calc((1 - .2 * var(--opening)) * var(--fv-ground-exit));
+    position: absolute;
+    pointer-events: none;
+    opacity: calc((1 - 0.2 * var(--opening)) * var(--fv-ground-exit));
 }
 .medipick-home .fv-opening-ground {
-  --map-bleed: 4vmax;
-  z-index: -2;
-  inset: calc(-1 * var(--map-bleed));
-  background-position: center;
-  background-size: cover;
-  background-repeat: no-repeat;
-  /* The pin render places its tip at (50%, 74%) of the film. */
-  transform-origin: calc(50% + var(--pin-offset-x)) calc(var(--map-bleed) + var(--pin-film-top) + .74 * var(--pin-film-height));
+    --map-bleed: 4vmax;
+    z-index: -2;
+    inset: calc(-1 * var(--map-bleed));
+    background-position: center;
+    background-size: cover;
+    background-repeat: no-repeat;
+    /* The pin render places its tip at (50%, 74%) of the film. */
+    transform-origin: calc(50% + var(--pin-offset-x))
+        calc(var(--map-bleed) + var(--pin-film-top) + 0.74 * var(--pin-film-height));
 }
 .medipick-home .fv-opening-wave {
-  display: block;
-  width: 100%;
-  height: 100%;
-  visibility: hidden;
+    display: block;
+    width: 100%;
+    height: 100%;
+    visibility: hidden;
 }
-.medipick-home .fv-opening-wave[data-painted] { visibility: visible; }
+.medipick-home .fv-opening-wave[data-painted] {
+    visibility: visible;
+}
 .medipick-home .fv-backdrops::after {
-  content: '';
-  z-index: -1;
-  inset: 0;
-  background:
-    radial-gradient(ellipse 56% 29% at 50% 72%, #f5f7f8e8 4%, #f5f7f8a8 48%, transparent 100%),
-    linear-gradient(180deg, #f6f8f9a8, #f1f4f64a 42%, #f1f4f670);
+    content: '';
+    z-index: -1;
+    inset: 0;
+    background:
+        radial-gradient(ellipse 56% 29% at 50% 72%, #f5f7f8e8 4%, #f5f7f8a8 48%, transparent 100%),
+        linear-gradient(180deg, #f6f8f9a8, #f1f4f64a 42%, #f1f4f670);
 }
 @media (prefers-reduced-motion: no-preference) {
-  .medipick-home .fv-opening-ground {
-    transform: translateY(calc(1.4cqh * var(--fv-aim))) scale(calc(1 + .08 * var(--opening) + .15 * var(--fv-aim)));
-  }
+    .medipick-home .fv-opening-ground {
+        transform: translateY(calc(1.4cqh * var(--fv-aim)))
+            scale(calc(1 + 0.08 * var(--opening) + 0.15 * var(--fv-aim)));
+    }
 }
 .medipick-home .fv-sculpture-stage {
-  left: calc(50% + var(--pin-offset-x));
-  top: calc(var(--pin-film-top) + var(--pin-film-height) / 2);
-  width: var(--pin-film-width);
+    left: calc(50% + var(--pin-offset-x));
+    top: calc(var(--pin-film-top) + var(--pin-film-height) / 2);
+    width: var(--pin-film-width);
 }
 .medipick-home .film-intro {
-  top: calc(var(--intro-caption-top) + var(--intro-trim));
+    top: calc(var(--intro-caption-top) + var(--intro-trim));
 }
-.medipick-home .film-word-frame h2 { color: #17293e; }
+.medipick-home .film-word-frame h2 {
+    color: #17293e;
+}
 .medipick-home .film-search form {
-  border-color: #c6d3e0; box-shadow: 0 9px 30px #23394d0c;
+    border-color: #c6d3e0;
+    box-shadow: 0 9px 30px #23394d0c;
 }
 
 @media (max-width: 760px) {
-  .medipick-home .film-screen { --intro-art-fit: min(78vw, 53svh); }
+    .medipick-home .film-screen {
+        --intro-art-fit: min(78vw, 53svh);
+    }
 }
 @media (max-width: 760px) and (orientation: portrait) {
-  .medipick-home .film-visual {
-    /* Align the rotating pin's cross with the title and the camera moving through it. */
-    --pin-offset-x: calc((.5 - var(--hole-u)) * var(--pin-film-width));
-  }
+    .medipick-home .film-visual {
+        /* Align the rotating pin's cross with the title and the camera moving through it. */
+        --pin-offset-x: calc((0.5 - var(--hole-u)) * var(--pin-film-width));
+    }
 }
 @media (max-height: 560px) and (orientation: landscape) {
-  .medipick-home .film-screen { --intro-art-fit: min(49vw, 52svh); }
+    .medipick-home .film-screen {
+        --intro-art-fit: min(49vw, 52svh);
+    }
 }
 @media (prefers-reduced-motion: reduce) {
-  .medipick-home .film-screen {
-    --intro-art-width: min(var(--intro-art-fit), (var(--scene-available-height) - var(--intro-caption-height, 160px) - clamp(30px, 9svh, 90px)) / .74);
-    --intro-mark-height: calc(var(--intro-art-width) * .74);
-    --intro-camera-offset: 0px;
-    --pin-film-width: calc(var(--intro-art-width) * 1.72);
-    --pin-film-top: calc(var(--intro-gap) - var(--intro-trim) + .369 * var(--intro-art-width) - .279 * var(--pin-film-width));
-    --pin-offset-x: calc(-.003 * var(--intro-art-width) - .033 * var(--pin-film-width));
-  }
+    .medipick-home .film-screen {
+        --intro-art-width: min(
+            var(--intro-art-fit),
+            (
+                    var(--scene-available-height) - var(--intro-caption-height, 160px) -
+                        clamp(30px, 9svh, 90px)
+                ) /
+                0.74
+        );
+        --intro-mark-height: calc(var(--intro-art-width) * 0.74);
+        --intro-camera-offset: 0px;
+        --pin-film-width: calc(var(--intro-art-width) * 1.72);
+        --pin-film-top: calc(
+            var(--intro-gap) - var(--intro-trim) + 0.369 * var(--intro-art-width) - 0.279 *
+                var(--pin-film-width)
+        );
+        --pin-offset-x: calc(-0.003 * var(--intro-art-width) - 0.033 * var(--pin-film-width));
+    }
 }

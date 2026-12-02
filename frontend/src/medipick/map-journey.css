@@ -1,79 +1,120 @@
 .medipick-home .sc-reasons-stage .sc-reason-sheet {
-  border-color: #bccbd7;
-  border-top-color: #e1ebf3;
-  background: linear-gradient(136deg, #fff 35%, #f4f8fb);
-  box-shadow: 0 2px 0 #d9e5ed, 0 4px 0 #b3c5d2, 0 5px 0 #96aabc, 0 24px 48px -27px #1e385a82;
+    border-color: #bccbd7;
+    border-top-color: #e1ebf3;
+    background: linear-gradient(136deg, #fff 35%, #f4f8fb);
+    box-shadow:
+        0 2px 0 #d9e5ed,
+        0 4px 0 #b3c5d2,
+        0 5px 0 #96aabc,
+        0 24px 48px -27px #1e385a82;
 }
 .medipick-home .sc-map-stage .ls-map::before {
-  background: radial-gradient(ellipse at 55% 26%, #fff 5%, #eef4f6 64%, #e0e8ec);
-  opacity: clamp(0, calc((var(--flight) - .15) / .42), 1);
+    background: radial-gradient(ellipse at 55% 26%, #fff 5%, #eef4f6 64%, #e0e8ec);
+    opacity: clamp(0, calc((var(--flight) - 0.15) / 0.42), 1);
 }
 .medipick-home .sc-map-stage .ls-map {
-  --flight: var(--map-flight, var(--map-opening, 1));
-  --paper-growth: calc(var(--flight) * (.32 + .68 * var(--flight)));
-  --paper-end-width: max(210vw, 330svh);
-  --tile-arrival: clamp(0, calc((var(--flight) - .66) / .30), 1);
-  --dock-arrival: clamp(0, calc((var(--flight) - .72) / .20), 1);
+    --flight: var(--map-flight, var(--map-opening, 1));
+    --paper-growth: calc(var(--flight) * (0.32 + 0.68 * var(--flight)));
+    --paper-end-width: max(210vw, 330svh);
+    --tile-arrival: clamp(0, calc((var(--flight) - 0.66) / 0.3), 1);
+    --dock-arrival: clamp(0, calc((var(--flight) - 0.72) / 0.2), 1);
 }
 .journey-atlas-stage {
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  overflow: hidden;
-  pointer-events: none;
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    overflow: hidden;
+    pointer-events: none;
 }
 .journey-atlas-shot {
-  position: absolute;
-  opacity: clamp(0, calc(var(--flight) / .04), 1);
-  width: calc(var(--atlas-origin-size) * (1 - var(--paper-growth)) + var(--paper-end-width) * var(--paper-growth));
-  aspect-ratio: 17 / 11;
-  left: var(--atlas-center-x);
-  top: var(--atlas-center-y);
-  transform: translate(-50%, -50%);
+    position: absolute;
+    opacity: clamp(0, calc(var(--flight) / 0.04), 1);
+    width: calc(
+        var(--atlas-origin-size) * (1 - var(--paper-growth)) + var(--paper-end-width) *
+            var(--paper-growth)
+    );
+    aspect-ratio: 17 / 11;
+    left: var(--atlas-center-x);
+    top: var(--atlas-center-y);
+    transform: translate(-50%, -50%);
 }
-.journey-map-sequence, .journey-map-poster {
-  position: absolute;
-  inset: 0;
-  background-repeat: no-repeat;
+.journey-map-sequence,
+.journey-map-poster {
+    position: absolute;
+    inset: 0;
+    background-repeat: no-repeat;
 }
 .journey-map-poster {
-  background-image: url('/medipick/map-open.webp');
-  background-size: 100% 100%;
+    background-image: url('/medipick/map-open.webp');
+    background-size: 100% 100%;
 }
 /* A sheet of eight columns and six rows; moving back to a previous scroll
    position selects exactly the same baked perspective, lighting and shadow. */
 @media (prefers-reduced-motion: no-preference) {
-  .medipick-home .sc-map-stage .hospital-map-canvas {
-    mask-image: radial-gradient(ellipse calc(25% + 115% * var(--tile-arrival)) calc(32% + 100% * var(--tile-arrival)) at center,
-      #000 58%, transparent 94%);
-  }
-  .journey-map-sequence {
-    background-image: url('/medipick/map-journey.webp');
-    background-size: 800% 600%;
-    background-position: var(--map-frame-x, 100%) var(--map-frame-y, 100%);
-  }
-  .journey-map-poster { opacity: clamp(0, calc((var(--flight) - .985) / .015), 1); }
+    .medipick-home .sc-map-stage .hospital-map-canvas {
+        mask-image: radial-gradient(
+            ellipse calc(25% + 115% * var(--tile-arrival)) calc(32% + 100% * var(--tile-arrival)) at
+                center,
+            #000 58%,
+            transparent 94%
+        );
+    }
+    .journey-map-sequence {
+        background-image: url('/medipick/map-journey.webp');
+        background-size: 800% 600%;
+        background-position: var(--map-frame-x, 100%) var(--map-frame-y, 100%);
+    }
+    .journey-map-poster {
+        opacity: clamp(0, calc((var(--flight) - 0.985) / 0.015), 1);
+    }
 }
 
 /* The real tile layer dissolves in above the print. Keep its positioning
    context untouched so its marker, attribution, and links remain aligned. */
-.medipick-home .sc-map-stage .hospital-map-canvas { opacity: var(--tile-arrival); }
-.medipick-home .sc-map-stage .ls-map :is(.hospital-location-details, .hospital-map-help, .hospital-map-status, .ls-map-controls, .map-unavailable, .ls-map-empty) {
-  opacity: var(--dock-arrival);
+.medipick-home .sc-map-stage .hospital-map-canvas {
+    opacity: var(--tile-arrival);
 }
-.medipick-home .sc-map-stage .hospital-map-frame:has(.hospital-map-status) .hospital-map-canvas { visibility: hidden; }
-.medipick-home .ls-map:has(.hospital-map-canvas):not(:has(.hospital-map-status)) .journey-atlas-stage {
-  opacity: calc(1 - var(--tile-arrival));
+.medipick-home
+    .sc-map-stage
+    .ls-map
+    :is(
+        .hospital-location-details,
+        .hospital-map-help,
+        .hospital-map-status,
+        .ls-map-controls,
+        .map-unavailable,
+        .ls-map-empty
+    ) {
+    opacity: var(--dock-arrival);
+}
+.medipick-home .sc-map-stage .hospital-map-frame:has(.hospital-map-status) .hospital-map-canvas {
+    visibility: hidden;
+}
+.medipick-home
+    .ls-map:has(.hospital-map-canvas):not(:has(.hospital-map-status))
+    .journey-atlas-stage {
+    opacity: calc(1 - var(--tile-arrival));
 }
 .medipick-home .sc-map-stage .ls-map .hospital-location-details,
 .medipick-home .sc-map-stage .ls-map .map-unavailable {
-  box-shadow: inset 0 2px #7d9bc4, 0 -8px 24px -19px #223f688c;
+    box-shadow:
+        inset 0 2px #7d9bc4,
+        0 -8px 24px -19px #223f688c;
 }
 .medipick-home .sc-map-stage .ls-map .ls-map-controls {
-  box-shadow: 0 2px 0 #d8e2ec, 0 3px 0 #adc0d0, 0 16px 28px -19px #1a355a7d;
+    box-shadow:
+        0 2px 0 #d8e2ec,
+        0 3px 0 #adc0d0,
+        0 16px 28px -19px #1a355a7d;
 }
-.medipick-home .sc-map-stage .hospital-map-status > svg { color: #245dcc; }
+.medipick-home .sc-map-stage .hospital-map-status > svg {
+    color: #245dcc;
+}
 
 @media (prefers-reduced-motion: reduce) {
-  .medipick-home .sc-map-stage .ls-map { --flight: 1; --tile-arrival: 1; --dock-arrival: 1; }
+    .medipick-home .sc-map-stage .ls-map {
+        --flight: 1;
+        --tile-arrival: 1;
+        --dock-arrival: 1;
+    }
 }

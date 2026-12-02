@@ -29,26 +29,52 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @ExtendWith(SpringExtension.class)
 @ContextConfiguration(classes = ControllerLoggingAspectTest.TestConfig.class)
 class ControllerLoggingAspectTest {
-    @Configuration @EnableAspectJAutoProxy
+
+    @Configuration
+    @EnableAspectJAutoProxy
     static class TestConfig {
-        @Bean ControllerLoggingAspect aspect() { return new ControllerLoggingAspect(); }
-        @Bean ExampleController controller() { return new ExampleController(); }
+
+        @Bean
+        ControllerLoggingAspect aspect() {
+            return new ControllerLoggingAspect();
+        }
+
+        @Bean
+        ExampleController controller() {
+            return new ExampleController();
+        }
     }
 
     @RestController
     static class ExampleController {
+
         static final ApiException CONFLICT = new ApiException(409, "이미 처리한 요청입니다.");
-        @PostMapping("/api/example") public Map<String, String> echo(@RequestBody Map<String, String> value) { return value; }
-        @GetMapping("/api/example/conflict") public void conflict() { throw CONFLICT; }
-        @GetMapping("/api/example/unexpected") public void unexpected() { throw new IllegalStateException("private-db-host-and-password"); }
+
+        @PostMapping("/api/example")
+        public Map<String, String> echo(@RequestBody Map<String, String> value) {
+            return value;
+        }
+
+        @GetMapping("/api/example/conflict")
+        public void conflict() {
+            throw CONFLICT;
+        }
+
+        @GetMapping("/api/example/unexpected")
+        public void unexpected() {
+            throw new IllegalStateException("private-db-host-and-password");
+        }
     }
 
-    @Autowired ExampleController controller;
+    @Autowired
+    ExampleController controller;
+
     private final Logger logger = (Logger) LoggerFactory.getLogger(ControllerLoggingAspect.class);
     private ListAppender<ILoggingEvent> appender;
     private MockMvc mvc;
 
-    @BeforeEach void setUp() {
+    @BeforeEach
+    void setUp() {
         appender = new ListAppender<>();
         appender.start();
         logger.addAppender(appender);
@@ -56,9 +82,14 @@ class ControllerLoggingAspectTest {
         assertTrue(AopUtils.isAopProxy(controller));
     }
 
-    @AfterEach void tearDown() { logger.detachAppender(appender); appender.stop(); }
+    @AfterEach
+    void tearDown() {
+        logger.detachAppender(appender);
+        appender.stop();
+    }
 
-    @Test void proxiedSuccessReturnsTheOriginalObjectAndLogsNoPersonalInputOrResult() {
+    @Test
+    void proxiedSuccessReturnsTheOriginalObjectAndLogsNoPersonalInputOrResult() {
         Map<String, String> value = Map.of("email", "private-person@example.com", "password", "private-password");
         assertSame(value, controller.echo(value));
         String message = onlyMessage();
@@ -66,27 +97,32 @@ class ControllerLoggingAspectTest {
         assertFalse(message.contains("private"));
     }
 
-    @Test void proxiedFailureRethrowsTheExactExceptionWithoutLoggingItsMessage() {
+    @Test
+    void proxiedFailureRethrowsTheExactExceptionWithoutLoggingItsMessage() {
         assertSame(ExampleController.CONFLICT, assertThrows(ApiException.class, () -> controller.conflict()));
         assertTrue(onlyMessage().matches("Controller ExampleController.conflict outcome=error elapsedMs=\\d+"));
         assertFalse(onlyMessage().contains(ExampleController.CONFLICT.getMessage()));
     }
 
-    @Test void controllerAdviceKeepsBusinessAndUnexpectedErrorContractsAfterAop() throws Exception {
+    @Test
+    void controllerAdviceKeepsBusinessAndUnexpectedErrorContractsAfterAop() throws Exception {
         mvc.perform(get("/api/example/conflict"))
-                .andExpect(status().isConflict()).andExpect(jsonPath("$.message").value("이미 처리한 요청입니다."));
+            .andExpect(status().isConflict())
+            .andExpect(jsonPath("$.message").value("이미 처리한 요청입니다."));
         mvc.perform(get("/api/example/unexpected"))
-                .andExpect(status().isInternalServerError())
-                .andExpect(jsonPath("$.message").value("요청을 처리하지 못했습니다. 잠시 후 다시 시도해 주세요."));
+            .andExpect(status().isInternalServerError())
+            .andExpect(jsonPath("$.message").value("요청을 처리하지 못했습니다. 잠시 후 다시 시도해 주세요."));
         assertEquals(2, appender.list.size());
         assertTrue(appender.list.stream().allMatch(event -> event.getFormattedMessage().contains("outcome=error")));
         assertTrue(appender.list.stream().allMatch(event -> event.getThrowableProxy() == null));
         assertTrue(appender.list.stream().noneMatch(event -> event.getFormattedMessage().contains("private-db")));
     }
 
-    @Test void malformedJsonStillReturns400WithoutInvokingTheControllerAspect() throws Exception {
+    @Test
+    void malformedJsonStillReturns400WithoutInvokingTheControllerAspect() throws Exception {
         mvc.perform(post("/api/example").contentType("application/json").content("{"))
-                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.message").value("입력 형식을 확인해 주세요."));
+            .andExpect(status().isBadRequest())
+            .andExpect(jsonPath("$.message").value("입력 형식을 확인해 주세요."));
         assertTrue(appender.list.isEmpty());
     }
 

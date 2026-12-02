@@ -12,18 +12,16 @@ import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.data.mongodb.core.MongoTemplate;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
-
 import java.util.Date;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
-
 import static org.junit.jupiter.api.Assertions.*;
 
 /** Guard checks are read-only and run only against an explicitly selected local test database. */
-@EnabledIfEnvironmentVariable(named = "MONGODB_TEST_URI",
-        matches = "^mongodb://(?:127\\.0\\.0\\.1|localhost):\\d+/.*$")
+@EnabledIfEnvironmentVariable(named = "MONGODB_TEST_URI", matches = "^mongodb://(?:127\\.0\\.0\\.1|localhost):\\d+/.*$")
 class HospitalStorageLayoutGuardMongoTest {
+
     private MongoClient client;
     private MongoTemplate mongo;
 
@@ -35,8 +33,10 @@ class HospitalStorageLayoutGuardMongoTest {
 
     @AfterEach
     void tearDown() {
-        if (mongo != null) mongo.getDb().drop();
-        if (client != null) client.close();
+        if (mongo != null)
+            mongo.getDb().drop();
+        if (client != null)
+            client.close();
     }
 
     @Test
@@ -55,8 +55,10 @@ class HospitalStorageLayoutGuardMongoTest {
 
     @Test
     void anyLegacyCatalogBlocksStartupAndPreservesTheLegacyLayout() {
-        Document details = new Document("_id", "existing").append("source", "LIVE")
-                .append("evidence", List.of()).append("detailFetchedAt", new Date(1));
+        Document details = new Document("_id", "existing")
+            .append("source", "LIVE")
+            .append("evidence", List.of())
+            .append("detailFetchedAt", new Date(1));
         mongo.insert(details, "hospitals");
         mongo.createCollection("hospitalBasicCatalog");
         Set<String> before = mongo.getCollectionNames();
@@ -68,9 +70,11 @@ class HospitalStorageLayoutGuardMongoTest {
 
     @Test
     void legacyDetailsWithoutTheOldCatalogStillBlockStartupWithoutMutation() {
-        Document details = new Document("_id", "existing").append("provider", "HIRA")
-                .append("externalId", "existing").append("name", "보존할 병원")
-                .append("detailFetchedAt", new Date(1));
+        Document details = new Document("_id", "existing")
+            .append("provider", "HIRA")
+            .append("externalId", "existing")
+            .append("name", "보존할 병원")
+            .append("detailFetchedAt", new Date(1));
         mongo.insert(details, "hospitals");
         assertThrows(IllegalStateException.class, this::validate);
         assertEquals(Set.of("hospitals"), mongo.getCollectionNames());
@@ -87,10 +91,16 @@ class HospitalStorageLayoutGuardMongoTest {
 
     @Test
     void unifiedHospitalAndDetailsCanKeepTheirSharedId() {
-        Document basic = basic().append("active", false).append("storageVersion", 2)
-                .append("userId", "owner").append("businessNumber", "1234567890").append("status", "INACTIVE");
-        Document details = new Document("_id", "same-id").append("detailComplete", true)
-                .append("detailFetchedAt", new Date(1)).append("evidence", List.of());
+        Document basic = basic()
+            .append("active", false)
+            .append("storageVersion", 2)
+            .append("userId", "owner")
+            .append("businessNumber", "1234567890")
+            .append("status", "INACTIVE");
+        Document details = new Document("_id", "same-id")
+            .append("detailComplete", true)
+            .append("detailFetchedAt", new Date(1))
+            .append("evidence", List.of());
         mongo.insert(basic, "hospitals");
         mongo.insert(details, "hospitalDetails");
         validate();
@@ -107,10 +117,12 @@ class HospitalStorageLayoutGuardMongoTest {
     }
 
     @ParameterizedTest
-    @CsvSource({"BRIDGE,hospitalRegistrations", "FINAL,hospitals"})
+    @CsvSource({ "BRIDGE,hospitalRegistrations", "FINAL,hospitals" })
     void missingCollectionSelectedByMarkerBlocksStartupWithoutCreatingIt(String phase, String collection) {
-        Document state = new Document("_id", HospitalStorage.STATE_ID).append("version", 2)
-                .append("phase", phase).append("collection", collection);
+        Document state = new Document("_id", HospitalStorage.STATE_ID)
+            .append("version", 2)
+            .append("phase", phase)
+            .append("collection", collection);
         mongo.insert(state, HospitalStorage.STATE_COLLECTION);
         assertThrows(IllegalStateException.class, this::validate);
         assertEquals(Set.of(HospitalStorage.STATE_COLLECTION), mongo.getCollectionNames());
@@ -119,8 +131,9 @@ class HospitalStorageLayoutGuardMongoTest {
 
     @Test
     void storageMarkerChoosesOnlyTheVerifiedCollectionAndStopsReadsDuringCutover() {
-        Document state = new Document("_id", HospitalStorage.STATE_ID).append("phase", "BRIDGE")
-                .append("collection", "hospitalRegistrations");
+        Document state = new Document("_id", HospitalStorage.STATE_ID)
+            .append("phase", "BRIDGE")
+            .append("collection", "hospitalRegistrations");
         mongo.save(state, HospitalStorage.STATE_COLLECTION);
         assertEquals("hospitalRegistrations", HospitalStorage.collection(mongo));
         mongo.save(state.append("phase", "MIGRATING"), HospitalStorage.STATE_COLLECTION);
@@ -135,8 +148,11 @@ class HospitalStorageLayoutGuardMongoTest {
         Document state = new Document("_id", HospitalStorage.STATE_ID).append("phase", "MIGRATING");
         mongo.save(state, HospitalStorage.STATE_COLLECTION);
         var response = new MockHttpServletResponse();
-        new HospitalStorageFilter(mongo).doFilter(new MockHttpServletRequest("POST", "/api/auth/hospital/register"),
-                response, (request, ignored) -> fail("Handler ran during migration"));
+        new HospitalStorageFilter(mongo).doFilter(
+            new MockHttpServletRequest("POST", "/api/auth/hospital/register"),
+            response,
+            (request, ignored) -> fail("Handler ran during migration")
+        );
         assertEquals(503, response.getStatus());
         assertEquals("30", response.getHeader("Retry-After"));
         assertEquals(Set.of(HospitalStorage.STATE_COLLECTION), mongo.getCollectionNames());
@@ -144,8 +160,10 @@ class HospitalStorageLayoutGuardMongoTest {
     }
 
     private Document basic() {
-        return new Document("_id", "same-id").append("provider", "HIRA").append("active", true)
-                .append("apiFields", new Document("ykiho", "source-id").append("yadmNm", "기본 병원"));
+        return new Document("_id", "same-id")
+            .append("provider", "HIRA")
+            .append("active", true)
+            .append("apiFields", new Document("ykiho", "source-id").append("yadmNm", "기본 병원"));
     }
 
     private void validate() {

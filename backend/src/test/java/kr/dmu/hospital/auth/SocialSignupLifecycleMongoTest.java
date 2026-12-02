@@ -29,6 +29,7 @@ import static org.junit.jupiter.api.Assertions.*;
 /** Temporary signup authorizations are tested only in a disposable loopback database. */
 @EnabledIfEnvironmentVariable(named = "MONGODB_TEST_URI", matches = ".+")
 class SocialSignupLifecycleMongoTest {
+
     private static final String SECRET = "signup-lifecycle-test-signing-secret-at-least-32-characters";
     private MongoClient client;
     private SimpleMongoClientDatabaseFactory factory;
@@ -37,7 +38,8 @@ class SocialSignupLifecycleMongoTest {
     private SocialMemberService social;
     private String database;
 
-    @BeforeEach void setUp() {
+    @BeforeEach
+    void setUp() {
         String uri = System.getenv("MONGODB_TEST_URI");
         assertTrue(uri.startsWith("mongodb://"));
         for (String host : new ConnectionString(uri).getHosts()) {
@@ -52,13 +54,19 @@ class SocialSignupLifecycleMongoTest {
         social = new SocialMemberService(mongo);
     }
 
-    @AfterEach void tearDown() {
+    @AfterEach
+    void tearDown() {
         SecurityContextHolder.clearContext();
-        if (mongo != null && database != null && database.startsWith("hospital_signup_lifecycle_test_")) mongo.getDb().drop();
-        if (client != null) client.close();
+        if (mongo != null && database != null && database.startsWith("hospital_signup_lifecycle_test_"))
+            mongo
+                .getDb()
+                .drop();
+        if (client != null)
+            client.close();
     }
 
-    @Test void oauthCreatesOnlyTemporaryAuthorizationAndReauthenticationRevokesItsPriorToken() {
+    @Test
+    void oauthCreatesOnlyTemporaryAuthorizationAndReauthenticationRevokesItsPriorToken() {
         Document first = signup();
         String firstToken = token(first);
         assertTrue(auth.authenticate(firstToken).isSignupPending());
@@ -78,17 +86,23 @@ class SocialSignupLifecycleMongoTest {
         assertEquals(1, count("social_signups"));
     }
 
-    @Test void expirationRejectsAuthenticationAndExchangeWithoutWaitingForTtlDeletion() {
+    @Test
+    void expirationRejectsAuthenticationAndExchangeWithoutWaitingForTtlDeletion() {
         Document pending = signup();
         String pendingToken = token(pending);
         expire(pending);
         assertThrows(JwtException.class, () -> auth.authenticate(pendingToken));
-        assertEquals(401, assertThrows(ApiException.class,
-                () -> auth.issueSocialSession(pending.getString("_id"), pending.getInteger("tokenVersion"), true)).getStatus());
+        assertEquals(
+            401,
+            assertThrows(ApiException.class, () ->
+                auth.issueSocialSession(pending.getString("_id"), pending.getInteger("tokenVersion"), true)
+            ).getStatus()
+        );
         assertEquals(0, count("users"));
     }
 
-    @Test void renewingExpiredAuthorizationDoesNotReviveItsOldJwt() {
+    @Test
+    void renewingExpiredAuthorizationDoesNotReviveItsOldJwt() {
         Document pending = signup();
         String oldToken = token(pending);
         expire(pending);
@@ -100,7 +114,8 @@ class SocialSignupLifecycleMongoTest {
         assertEquals(0, count("users"));
     }
 
-    @Test void logoutCancelsTemporarySignupAndLaterOAuthCannotReviveTheCanceledToken() {
+    @Test
+    void logoutCancelsTemporarySignupAndLaterOAuthCannotReviveTheCanceledToken() {
         Document pending = signup();
         String oldToken = token(pending);
         signIn(oldToken);
@@ -114,7 +129,8 @@ class SocialSignupLifecycleMongoTest {
         assertThrows(JwtException.class, () -> auth.authenticate(oldToken));
     }
 
-    @Test void completionCreatesANewMemberAndCannotPromoteOrReplayTheOldSignupToken() {
+    @Test
+    void completionCreatesANewMemberAndCannotPromoteOrReplayTheOldSignupToken() {
         Document pending = signup();
         String pendingToken = token(pending);
         signIn(pendingToken);
@@ -132,9 +148,15 @@ class SocialSignupLifecycleMongoTest {
         assertEquals("01012345678", stored.getString("phone"));
         assertEquals(true, stored.getBoolean("profileComplete"));
         assertThrows(JwtException.class, () -> auth.authenticate(pendingToken));
-        assertEquals(401, assertThrows(ApiException.class,
-                () -> auth.issueSocialSession(pending.getString("_id"), pending.getInteger("tokenVersion"), true)).getStatus());
-        assertThrows(ApiException.class, () -> auth.completeSocialProfile(TestContactProofs.socialSignup(mongo, profile())));
+        assertEquals(
+            401,
+            assertThrows(ApiException.class, () ->
+                auth.issueSocialSession(pending.getString("_id"), pending.getInteger("tokenVersion"), true)
+            ).getStatus()
+        );
+        assertThrows(ApiException.class, () ->
+            auth.completeSocialProfile(TestContactProofs.socialSignup(mongo, profile()))
+        );
         assertEquals(1, count("users"));
         Document relogin = signup();
         assertEquals(member.getId(), relogin.getString("_id"));
@@ -142,19 +164,26 @@ class SocialSignupLifecycleMongoTest {
         assertEquals(0, count("social_signups"));
     }
 
-    @Test void failureAfterSignupConsumptionRollsBackBothMemberCreationAndTemporaryDeletion() {
+    @Test
+    void failureAfterSignupConsumptionRollsBackBothMemberCreationAndTemporaryDeletion() {
         Document pending = signup();
         String pendingToken = token(pending);
         signIn(pendingToken);
         MongoTemplate failingMongo = new MongoTemplate(factory) {
-            @Override public DeleteResult remove(Query query, String collectionName) {
+            @Override
+            public DeleteResult remove(Query query, String collectionName) {
                 DeleteResult result = super.remove(query, collectionName);
-                if ("social_signups".equals(collectionName)) throw new IllegalStateException("Forced failure after signup consumption");
+                if ("social_signups".equals(collectionName))
+                    throw new IllegalStateException(
+                        "Forced failure after signup consumption"
+                    );
                 return result;
             }
         };
         AuthService failingAuth = new AuthService(failingMongo, new BCryptPasswordEncoder(), SECRET);
-        assertThrows(IllegalStateException.class, () -> failingAuth.completeSocialProfile(TestContactProofs.socialSignup(mongo, profile())));
+        assertThrows(IllegalStateException.class, () ->
+            failingAuth.completeSocialProfile(TestContactProofs.socialSignup(mongo, profile()))
+        );
         assertEquals(0, count("users"));
         assertEquals(1, count("social_signups"));
         assertTrue(auth.authenticate(pendingToken).isSignupPending());
@@ -163,12 +192,14 @@ class SocialSignupLifecycleMongoTest {
         assertEquals(0, count("social_signups"));
     }
 
-    @Test void completionBetweenSignInLookupAndTemporaryInsertDoesNotLeaveAnOrphanSignup() {
+    @Test
+    void completionBetweenSignInLookupAndTemporaryInsertDoesNotLeaveAnOrphanSignup() {
         Document pending = signup();
         signIn(token(pending));
         AtomicBoolean completeAfterFirstLookup = new AtomicBoolean(true);
         MongoTemplate racingMongo = new MongoTemplate(factory) {
-            @Override public <T> T findOne(Query query, Class<T> entityClass, String collectionName) {
+            @Override
+            public <T> T findOne(Query query, Class<T> entityClass, String collectionName) {
                 T result = super.findOne(query, entityClass, collectionName);
                 if ("users".equals(collectionName) && result == null && completeAfterFirstLookup.getAndSet(false)) {
                     auth.completeSocialProfile(TestContactProofs.socialSignup(mongo, profile()));
@@ -176,7 +207,10 @@ class SocialSignupLifecycleMongoTest {
                 return result;
             }
         };
-        Document result = new SocialMemberService(racingMongo).signIn("google", Map.of("sub", "stable-provider-subject"));
+        Document result = new SocialMemberService(racingMongo).signIn(
+            "google",
+            Map.of("sub", "stable-provider-subject")
+        );
         assertTrue(result.getBoolean("profileComplete"));
         assertNotEquals(pending.getString("_id"), result.getString("_id"));
         assertEquals("직접 입력 이름", result.getString("name"));
@@ -184,19 +218,34 @@ class SocialSignupLifecycleMongoTest {
         assertEquals(0, count("social_signups"));
     }
 
-    private Document signup() { return social.signIn("google", Map.of("sub", "stable-provider-subject")); }
-    private String token(Document pending) {
-        return (String) auth.issueSocialSession(pending.getString("_id"), pending.getInteger("tokenVersion"), true).get("token");
+    private Document signup() {
+        return social.signIn("google", Map.of("sub", "stable-provider-subject"));
     }
+
+    private String token(Document pending) {
+        return (String) auth
+            .issueSocialSession(pending.getString("_id"), pending.getInteger("tokenVersion"), true)
+            .get("token");
+    }
+
     private void signIn(String token) {
         SecurityContextHolder.getContext().setAuthentication(
-                new UsernamePasswordAuthenticationToken(auth.authenticate(token), null, List.of()));
+            new UsernamePasswordAuthenticationToken(auth.authenticate(token), null, List.of())
+        );
     }
+
     private void expire(Document pending) {
-        mongo.updateFirst(Query.query(Criteria.where("_id").is(pending.getString("_id"))),
-                new Update().set("expiresAt", Date.from(Instant.now().minusSeconds(5))), "social_signups");
+        mongo.updateFirst(
+            Query.query(Criteria.where("_id").is(pending.getString("_id"))),
+            new Update().set("expiresAt", Date.from(Instant.now().minusSeconds(5))),
+            "social_signups"
+        );
     }
-    private long count(String collection) { return mongo.getCollection(collection).countDocuments(); }
+
+    private long count(String collection) {
+        return mongo.getCollection(collection).countDocuments();
+    }
+
     private Map<String, Object> profile() {
         return Map.of("name", "직접 입력 이름", "email", "manual@example.test", "phone", "010-1234-5678");
     }

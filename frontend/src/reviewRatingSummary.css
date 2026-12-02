@@ -1,18 +1,24 @@
 .review-rating-summary {
-  display: inline-flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 5px;
-  margin-block: 5px;
-  font-size: 0.875rem;
-  font-weight: 650;
-  color: var(--ink);
-  font-variant-numeric: tabular-nums;
+    display: inline-flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 5px;
+    margin-block: 5px;
+    font-size: 0.875rem;
+    font-weight: 650;
+    color: var(--ink);
+    font-variant-numeric: tabular-nums;
 }
-.review-rating-summary svg { color: #99600d; fill: #f6c56c; }
-.review-rating-summary.unrated, .review-rating-count {
-  color: var(--muted);
-  font-size: 0.75rem;
-  font-weight: 400;
+.review-rating-summary svg {
+    color: #99600d;
+    fill: #f6c56c;
 }
-.doctor-card .review-rating-summary { justify-content: center; }
+.review-rating-summary.unrated,
+.review-rating-count {
+    color: var(--muted);
+    font-size: 0.75rem;
+    font-weight: 400;
+}
+.doctor-card .review-rating-summary {
+    justify-content: center;
+}

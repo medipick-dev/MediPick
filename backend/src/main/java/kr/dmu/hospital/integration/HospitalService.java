@@ -31,6 +31,7 @@ import kr.dmu.hospital.auth.HospitalName;
 
 @Service
 public class HospitalService {
+
     private static final String DETAIL_SOURCE = "https://www.data.go.kr/data/15001699/openapi.do";
     private final MongoTemplate mongo;
     private final HiraClient hira;
@@ -51,20 +52,45 @@ public class HospitalService {
         return search(query, region, department, exactName, 1, 15);
     }
 
-    public Map<String, Object> search(String query, String region, String department, boolean exactName, int page, int pageSize) {
+    public Map<String, Object> search(
+        String query,
+        String region,
+        String department,
+        boolean exactName,
+        int page,
+        int pageSize
+    ) {
         return search(query, region, department, exactName, page, pageSize, "RATING");
     }
 
-    public Map<String, Object> search(String query, String region, String department, boolean exactName, int page, int pageSize, String sort) {
-        if (page < 1 || pageSize < 1 || pageSize > 100) throw new ApiException(400, "페이지 정보를 확인해 주세요.");
-        if (sort == null || !List.of("RATING", "REVIEWS", "NAME").contains(sort)) throw new ApiException(400, "병원 정렬 기준을 확인해 주세요.");
+    public Map<String, Object> search(
+        String query,
+        String region,
+        String department,
+        boolean exactName,
+        int page,
+        int pageSize,
+        String sort
+    ) {
+        if (page < 1 || pageSize < 1 || pageSize > 100)
+            throw new ApiException(400, "페이지 정보를 확인해 주세요.");
+        if (sort == null || !List.of("RATING", "REVIEWS", "NAME").contains(sort))
+            throw new ApiException(
+                400,
+                "병원 정렬 기준을 확인해 주세요."
+            );
         query = clean(query, 80);
         region = clean(region, 80);
         department = clean(department, 2);
-        if (!department.isBlank() && !Departments.contains(department)) throw new ApiException(400, "지원하는 진료과를 선택해 주세요.");
+        if (!department.isBlank() && !Departments.contains(department))
+            throw new ApiException(
+                400,
+                "지원하는 진료과를 선택해 주세요."
+            );
         List<Criteria> filters = searchFilters(query, region, exactName);
         filters.add(Criteria.where("status").is("ACTIVE"));
-        if (!department.isBlank()) filters.add(Criteria.where("departmentCodes").is(department));
+        if (!department.isBlank())
+            filters.add(Criteria.where("departmentCodes").is(department));
         filters.add(Criteria.where("provider").is("HIRA"));
         filters.add(Criteria.where("active").is(true));
         Criteria matches = new Criteria().andOperator(filters.toArray(Criteria[]::new));
@@ -77,26 +103,46 @@ public class HospitalService {
         if ("NAME".equals(sort)) {
             Query selection = Query.query(matches).with(Sort.by("name", "_id")).skip(offset).limit(pageSize);
             List<Document> rows = mongo.find(HospitalCatalog.publicFields(selection), Document.class, collection);
-            for (Document row : rows) items.add(searchHospital(row));
+            for (Document row : rows)
+                items.add(searchHospital(row));
             ReviewRatings.addHospitalRatings(mongo, items);
         } else {
             List<Document> ranked = rankedHospitals(collection, matches, sort, offset, pageSize);
-            List<String> ids = ranked.stream().map(row -> row.getString("_id")).toList();
+            List<String> ids = ranked
+                .stream()
+                .map(row -> row.getString("_id"))
+                .toList();
             Map<String, Document> hospitals = new LinkedHashMap<>();
-            if (!ids.isEmpty()) for (Document row : mongo.find(HospitalCatalog.publicFields(
-                    Query.query(new Criteria().andOperator(matches, Criteria.where("_id").in(ids)))), Document.class, collection)) hospitals.put(row.getString("_id"), row);
+            if (!ids.isEmpty())
+                for (Document row : mongo.find(
+                    HospitalCatalog.publicFields(
+                        Query.query(new Criteria().andOperator(matches, Criteria.where("_id").in(ids)))
+                    ),
+                    Document.class,
+                    collection
+                ))
+                    hospitals.put(row.getString("_id"), row);
             for (Document rank : ranked) {
                 Document hospital = hospitals.get(rank.getString("_id"));
-                if (hospital == null) continue;
+                if (hospital == null)
+                    continue;
                 Map<String, Object> item = searchHospital(hospital);
                 Number count = (Number) rank.get("_reviewCount");
-                item.put("averageRating", count.longValue() == 0 ? null : ((Number) rank.get("_averageRating")).doubleValue());
+                item.put(
+                    "averageRating",
+                    count.longValue() == 0 ? null : ((Number) rank.get("_averageRating")).doubleValue()
+                );
                 item.put("reviewCount", count);
                 items.add(item);
             }
         }
-        Map<String, Object> result = result(items, "CACHE", items.isEmpty() ? "등록된 병원 중 검색 결과를 찾지 못했어요. 지역이나 병원명을 바꿔 보세요."
-                : "메디픽 등록 병원입니다. 기본 정보는 가입 시 공공 API로 확인하며 진료과와 일정은 병원에서 관리합니다.");
+        Map<String, Object> result = result(
+            items,
+            "CACHE",
+            items.isEmpty()
+                ? "등록된 병원 중 검색 결과를 찾지 못했어요. 지역이나 병원명을 바꿔 보세요."
+                : "메디픽 등록 병원입니다. 기본 정보는 가입 시 공공 API로 확인하며 진료과와 일정은 병원에서 관리합니다."
+        );
         result.put("total", total);
         result.put("page", actualPage);
         result.put("pageSize", pageSize);
@@ -107,54 +153,96 @@ public class HospitalService {
     }
 
     private Map<String, Object> searchHospital(Document row) {
-        return publicHospital(RegisteredHospitals.withManagedDepartments(HospitalCatalog.combine(row, null), row), "CACHE");
+        return publicHospital(
+            RegisteredHospitals.withManagedDepartments(HospitalCatalog.combine(row, null), row),
+            "CACHE"
+        );
     }
 
-    private List<Document> rankedHospitals(String collection, Criteria matches, String sort, long offset, int pageSize) {
-        Document average = new Document("$ifNull", List.of(new Document("$arrayElemAt", List.of("$_hospitalRatings.average", 0)), -1));
+    private List<Document> rankedHospitals(
+        String collection,
+        Criteria matches,
+        String sort,
+        long offset,
+        int pageSize
+    ) {
+        Document average = new Document(
+            "$ifNull",
+            List.of(new Document("$arrayElemAt", List.of("$_hospitalRatings.average", 0)), -1)
+        );
         // Match Math.round(average * 10) / 10.0, including .05 ties; Mongo $round uses different ties-to-even rules.
-        Document rounded = new Document("$divide", List.of(new Document("$floor", new Document("$add",
-                List.of(new Document("$multiply", List.of(average, 10)), 0.5))), 10));
-        Document fields = new Document("_averageRating", rounded).append("_reviewCount",
-                new Document("$ifNull", List.of(new Document("$arrayElemAt", List.of("$_hospitalRatings.count", 0)), 0)));
-        Document order = "REVIEWS".equals(sort) ? new Document("_reviewCount", -1).append("_averageRating", -1)
-                : new Document("_averageRating", -1).append("_reviewCount", -1);
+        Document rounded = new Document(
+            "$divide",
+            List.of(
+                new Document(
+                    "$floor",
+                    new Document("$add", List.of(new Document("$multiply", List.of(average, 10)), 0.5))
+                ),
+                10
+            )
+        );
+        Document fields = new Document("_averageRating", rounded).append(
+            "_reviewCount",
+            new Document("$ifNull", List.of(new Document("$arrayElemAt", List.of("$_hospitalRatings.count", 0)), 0))
+        );
+        Document order = "REVIEWS".equals(sort)
+            ? new Document("_reviewCount", -1).append("_averageRating", -1)
+            : new Document("_averageRating", -1).append("_reviewCount", -1);
         order.append("name", 1).append("_id", 1);
-        return mongo.getCollection(collection).aggregate(List.of(new Document("$match", matches.getCriteriaObject()),
-                new Document("$project", new Document("_id", 1).append("name", 1)), ReviewRatings.hospitalRatingLookup(),
-                new Document("$set", fields), new Document("$sort", order), new Document("$skip", offset),
-                new Document("$limit", pageSize))).into(new ArrayList<>());
+        return mongo
+            .getCollection(collection)
+            .aggregate(
+                List.of(
+                    new Document("$match", matches.getCriteriaObject()),
+                    new Document("$project", new Document("_id", 1).append("name", 1)),
+                    ReviewRatings.hospitalRatingLookup(),
+                    new Document("$set", fields),
+                    new Document("$sort", order),
+                    new Document("$skip", offset),
+                    new Document("$limit", pageSize)
+                )
+            )
+            .into(new ArrayList<>());
     }
 
     private List<Criteria> searchFilters(String name, String region, boolean exactName) {
         List<Criteria> filters = new ArrayList<>();
         if (!name.isBlank()) {
             Criteria field = Criteria.where("name");
-            if (exactName) filters.add(field.is(name));
+            if (exactName)
+                filters.add(field.is(name));
             else {
                 String pattern = namePattern(name);
-                if (!pattern.isEmpty()) filters.add(field.regex(pattern, "i"));
+                if (!pattern.isEmpty())
+                    filters.add(field.regex(pattern, "i"));
             }
         }
         if (!region.isBlank()) {
             String[] tokens = region.split("\\s+");
-            for (int i = 0; i < tokens.length; i++) filters.add(Criteria.where("address").regex(regionPattern(tokens[i], i == 0), "i"));
+            for (int i = 0; i < tokens.length; i++)
+                filters.add(
+                    Criteria.where("address").regex(regionPattern(tokens[i], i == 0), "i")
+                );
         }
         return filters;
     }
 
     private String namePattern(String name) {
         StringBuilder pattern = new StringBuilder();
-        name.codePoints().filter(ch -> !Character.isWhitespace(ch) && !Character.isSpaceChar(ch)).forEach(ch -> {
-            if (!pattern.isEmpty()) pattern.append("[\\s\\p{Z}]*");
-            pattern.append(Pattern.quote(new String(Character.toChars(ch))));
-        });
+        name.codePoints()
+            .filter(ch -> !Character.isWhitespace(ch) && !Character.isSpaceChar(ch))
+            .forEach(ch -> {
+                if (!pattern.isEmpty())
+                    pattern.append("[\\s\\p{Z}]*");
+                pattern.append(Pattern.quote(new String(Character.toChars(ch))));
+            });
         return pattern.toString();
     }
 
     private String regionPattern(String token, boolean firstToken) {
         // A province leads the address. Later tokens remain local-area fragments (for example, 경기 광주).
-        if (!firstToken) return Pattern.quote(token);
+        if (!firstToken)
+            return Pattern.quote(token);
         List<String> alternatives = switch (token) {
             case "서울", "서울시", "서울특별시" -> List.of("서울", "서울시", "서울특별시");
             case "부산", "부산시", "부산광역시" -> List.of("부산", "부산시", "부산광역시");
@@ -175,17 +263,24 @@ public class HospitalService {
             case "제주", "제주도", "제주특별자치도" -> List.of("제주", "제주도", "제주특별자치도");
             default -> List.of();
         };
-        if (alternatives.isEmpty()) return Pattern.quote(token);
-        return "^[\\s\\p{Z}]*(?:" + String.join("|", alternatives.stream().map(Pattern::quote).toList()) + ")(?=[\\s\\p{Z}]|$)";
+        if (alternatives.isEmpty())
+            return Pattern.quote(token);
+        return "^[\\s\\p{Z}]*(?:" +
+            String.join("|", alternatives.stream().map(Pattern::quote).toList()) +
+            ")(?=[\\s\\p{Z}]|$)";
     }
 
     public Map<String, Object> detail(String id) {
         RegisteredHospitals.require(mongo, id);
         Document hospital = materialize(id);
-        if ("SAMPLE".equals(hospital.getString("source"))) return registeredView(hospital, "SAMPLE");
+        if ("SAMPLE".equals(hospital.getString("source")))
+            return registeredView(hospital, "SAMPLE");
         Object detailTime = hospital.get("detailFetchedAt");
-        if (hospital.getBoolean("detailComplete", true) && detailTime instanceof Date date
-                && date.toInstant().isAfter(Instant.now().minusSeconds(3600))) {
+        if (
+            hospital.getBoolean("detailComplete", true) &&
+            detailTime instanceof Date date &&
+            date.toInstant().isAfter(Instant.now().minusSeconds(3600))
+        ) {
             return registeredView(hospital, "CACHE");
         }
         if (!hira.detailsConfigured()) {
@@ -195,9 +290,15 @@ public class HospitalService {
         }
         try {
             String ykiho = hospital.getString("externalId");
-            CompletableFuture<List<Map<String, String>>> departmentRows = CompletableFuture.supplyAsync(() -> hira.detail("getDgsbjtInfo2.8", ykiho));
-            CompletableFuture<DetailResult> specialRows = CompletableFuture.supplyAsync(() -> optionalDetails("getSpclDiagInfo2.8", ykiho));
-            CompletableFuture<DetailResult> designationRows = CompletableFuture.supplyAsync(() -> optionalDetails("getSpclHospAsgFldList2.8", ykiho));
+            CompletableFuture<List<Map<String, String>>> departmentRows = CompletableFuture.supplyAsync(() ->
+                hira.detail("getDgsbjtInfo2.8", ykiho)
+            );
+            CompletableFuture<DetailResult> specialRows = CompletableFuture.supplyAsync(() ->
+                optionalDetails("getSpclDiagInfo2.8", ykiho)
+            );
+            CompletableFuture<DetailResult> designationRows = CompletableFuture.supplyAsync(() ->
+                optionalDetails("getSpclHospAsgFldList2.8", ykiho)
+            );
             List<Map<String, String>> rows = departmentRows.join();
             List<Document> departments = new ArrayList<>();
             List<Document> evidence = new ArrayList<>();
@@ -215,13 +316,28 @@ public class HospitalService {
             addOptionalEvidence(id, special.rows(), "SPECIAL", "특수진료", evidence, now);
             addOptionalEvidence(id, designation.rows(), "DESIGNATION", "전문병원 지정 분야", evidence, now);
             Set<String> refreshedKinds = new HashSet<>(Set.of("DEPARTMENT"));
-            if (special.successful()) refreshedKinds.add("SPECIAL");
-            if (designation.successful()) refreshedKinds.add("DESIGNATION");
-            Document saved = saveDetails(id, departments, evidence, refreshedKinds,
-                    special.successful() && designation.successful(), now);
+            if (special.successful())
+                refreshedKinds.add("SPECIAL");
+            if (designation.successful())
+                refreshedKinds.add("DESIGNATION");
+            Document saved = saveDetails(
+                id,
+                departments,
+                evidence,
+                refreshedKinds,
+                special.successful() && designation.successful(),
+                now
+            );
             boolean complete = saved.getBoolean("detailComplete", true);
-            Map<String, Object> result = registeredView(HospitalCatalog.require(mongo, id), complete ? "LIVE" : "CACHE");
-            if (!complete) result.put("notice", "일부 상세정보를 새로 확인하지 못해 해당 항목은 이전 근거를 유지했습니다. 각 근거의 조회 시각을 확인해 주세요.");
+            Map<String, Object> result = registeredView(
+                HospitalCatalog.require(mongo, id),
+                complete ? "LIVE" : "CACHE"
+            );
+            if (!complete)
+                result.put(
+                    "notice",
+                    "일부 상세정보를 새로 확인하지 못해 해당 항목은 이전 근거를 유지했습니다. 각 근거의 조회 시각을 확인해 주세요."
+                );
             return result;
         } catch (HiraClient.UpstreamUnavailable | CompletionException unavailable) {
             Map<String, Object> result = registeredView(HospitalCatalog.require(mongo, id), "CACHE");
@@ -240,59 +356,111 @@ public class HospitalService {
     }
 
     private Map<String, Object> registeredView(Document hospital, String source) {
-        Map<String, Object> view = publicHospital(RegisteredHospitals.withManagedDepartments(hospital,
-                RegisteredHospitals.require(mongo, hospital.getString("_id"))), source);
+        Map<String, Object> view = publicHospital(
+            RegisteredHospitals.withManagedDepartments(
+                hospital,
+                RegisteredHospitals.require(mongo, hospital.getString("_id"))
+            ),
+            source
+        );
         ReviewRatings.addHospitalRatings(mongo, List.of(view));
         return view;
     }
 
-    private void addOptionalEvidence(String id, List<Map<String, String>> rows, String kind, String label, List<Document> evidence, Date now) {
+    private void addOptionalEvidence(
+        String id,
+        List<Map<String, String>> rows,
+        String kind,
+        String label,
+        List<Document> evidence,
+        Date now
+    ) {
         for (Map<String, String> row : rows) {
-            String value = first(row, "srchCdNm", "spclCdNm", "spclDiagNm", "spclHospAsgFldNm", "spclHospAsgFldCdNm", "dgsbjtCdNm");
-            if (!value.isBlank()) evidence.add(evidence(id, kind, label, value, DETAIL_SOURCE, now));
+            String value = first(
+                row,
+                "srchCdNm",
+                "spclCdNm",
+                "spclDiagNm",
+                "spclHospAsgFldNm",
+                "spclHospAsgFldCdNm",
+                "dgsbjtCdNm"
+            );
+            if (!value.isBlank())
+                evidence.add(evidence(id, kind, label, value, DETAIL_SOURCE, now));
         }
     }
 
     private Document materialize(String id) {
         Document hospital = HospitalCatalog.require(mongo, id);
-        if ("SAMPLE".equals(hospital.getString("source"))) return hospital;
-        if (mongo.exists(Query.query(Criteria.where("_id").is(id)), "hospitalDetails")) return hospital;
+        if ("SAMPLE".equals(hospital.getString("source")))
+            return hospital;
+        if (mongo.exists(Query.query(Criteria.where("_id").is(id)), "hospitalDetails"))
+            return hospital;
         return writeTogether(() -> {
             Document current = HospitalCatalog.require(mongo, id);
             Update insert = new Update();
             for (Map.Entry<String, Object> entry : current.entrySet()) {
-                if (!"_id".equals(entry.getKey())) insert.setOnInsert(entry.getKey(), entry.getValue());
+                if (!"_id".equals(entry.getKey()))
+                    insert.setOnInsert(entry.getKey(), entry.getValue());
             }
-            boolean created = mongo.upsert(Query.query(Criteria.where("_id").is(id)), insert, "hospitalDetails").getUpsertedId() != null;
+            boolean created =
+                mongo.upsert(Query.query(Criteria.where("_id").is(id)), insert, "hospitalDetails").getUpsertedId() !=
+                null;
             if (created && current.get("evidence") instanceof List<?> facts) {
-                for (Object value : facts) if (value instanceof Document fact && "BASIC".equals(fact.getString("kind"))) mongo.save(fact, "hospitalEvidence");
+                for (Object value : facts)
+                    if (value instanceof Document fact && "BASIC".equals(fact.getString("kind")))
+                        mongo.save(
+                            fact,
+                            "hospitalEvidence"
+                        );
             }
             return HospitalCatalog.require(mongo, id);
         });
     }
 
-    private Document saveDetails(String id, List<Document> departments, List<Document> facts,
-                                 Set<String> refreshedKinds, boolean complete, Date now) {
+    private Document saveDetails(
+        String id,
+        List<Document> departments,
+        List<Document> facts,
+        Set<String> refreshedKinds,
+        boolean complete,
+        Date now
+    ) {
         return writeTogether(() -> {
             Document current = mongo.findById(id, Document.class, "hospitalDetails");
-            if (current == null) throw new ApiException(404, "병원 정보를 찾을 수 없습니다. 다시 검색해 주세요.");
-            if (current.get("detailFetchedAt") instanceof Date previous && previous.after(now)) return current;
+            if (current == null)
+                throw new ApiException(404, "병원 정보를 찾을 수 없습니다. 다시 검색해 주세요.");
+            if (current.get("detailFetchedAt") instanceof Date previous && previous.after(now))
+                return current;
             // The timestamp orders concurrent responses; only complete results get the one-hour cache shortcut.
-            Update update = new Update().set("detailFetchedAt", now).set("detailComplete", complete)
-                    .set("fetchedAt", latestFetchedAt(current, now))
-                    .set("evidence", mergeEvidence(current, facts, refreshedKinds)).set("departments", departments);
+            Update update = new Update()
+                .set("detailFetchedAt", now)
+                .set("detailComplete", complete)
+                .set("fetchedAt", latestFetchedAt(current, now))
+                .set("evidence", mergeEvidence(current, facts, refreshedKinds))
+                .set("departments", departments);
             Document primaryDepartment = null;
             for (Document department : departments) {
-                if (department.getString("code").equals(current.getString("departmentCode"))) primaryDepartment = department;
+                if (department.getString("code").equals(current.getString("departmentCode")))
+                    primaryDepartment =
+                        department;
             }
-            if (primaryDepartment == null) update.unset("departmentCode").unset("departmentName");
-            else update.set("departmentName", primaryDepartment.getString("name"));
+            if (primaryDepartment == null)
+                update.unset("departmentCode").unset("departmentName");
+            else
+                update.set("departmentName", primaryDepartment.getString("name"));
             mongo.updateFirst(Query.query(Criteria.where("_id").is(id)), update, "hospitalDetails");
             List<Object> currentFactIds = new ArrayList<>();
-            for (Document fact : facts) currentFactIds.add(fact.get("_id"));
-            mongo.remove(Query.query(Criteria.where("hospitalId").is(id).and("kind").in(refreshedKinds)
-                    .and("_id").nin(currentFactIds)), "hospitalEvidence");
-            for (Document fact : facts) mongo.save(fact, "hospitalEvidence");
+            for (Document fact : facts)
+                currentFactIds.add(fact.get("_id"));
+            mongo.remove(
+                Query.query(
+                    Criteria.where("hospitalId").is(id).and("kind").in(refreshedKinds).and("_id").nin(currentFactIds)
+                ),
+                "hospitalEvidence"
+            );
+            for (Document fact : facts)
+                mongo.save(fact, "hospitalEvidence");
             return mongo.findById(id, Document.class, "hospitalDetails");
         });
     }
@@ -301,7 +469,8 @@ public class HospitalService {
         List<Document> merged = new ArrayList<>();
         if (current != null && current.get("evidence") instanceof List<?> existing) {
             for (Object value : existing) {
-                if (value instanceof Document fact && !replacedKinds.contains(fact.getString("kind"))) merged.add(fact);
+                if (value instanceof Document fact && !replacedKinds.contains(fact.getString("kind")))
+                    merged.add(fact);
             }
         }
         merged.addAll(replacement);
@@ -309,16 +478,32 @@ public class HospitalService {
     }
 
     private static Date latestFetchedAt(Document current, Date now) {
-        return current != null && current.get("fetchedAt") instanceof Date previous && previous.after(now) ? previous : now;
+        return current != null && current.get("fetchedAt") instanceof Date previous && previous.after(now)
+            ? previous
+            : now;
     }
 
     public static Map<String, Object> publicHospital(Document row, String source) {
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("id", row.getString("_id"));
-        for (String field : List.of("name", "address", "tel", "departmentCode", "departmentName", "departments", "evidence", "fetchedAt", "location", "latitude", "longitude")) {
-            if (row.containsKey(field)) result.put(field, jsonValue(row.get(field)));
+        for (String field : List.of(
+            "name",
+            "address",
+            "tel",
+            "departmentCode",
+            "departmentName",
+            "departments",
+            "evidence",
+            "fetchedAt",
+            "location",
+            "latitude",
+            "longitude"
+        )) {
+            if (row.containsKey(field))
+                result.put(field, jsonValue(row.get(field)));
         }
-        if (row.get("name") instanceof String name) result.put("name", HospitalName.displayName(name));
+        if (row.get("name") instanceof String name)
+            result.put("name", HospitalName.displayName(name));
         result.putIfAbsent("departments", List.of());
         result.putIfAbsent("evidence", List.of());
         result.put("source", source);
@@ -326,16 +511,19 @@ public class HospitalService {
     }
 
     private static Object jsonValue(Object value) {
-        if (value instanceof Date date) return date.toInstant().toString();
+        if (value instanceof Date date)
+            return date.toInstant().toString();
         if (value instanceof Map<?, ?> map) {
             Map<String, Object> result = new LinkedHashMap<>();
             for (Map.Entry<?, ?> entry : map.entrySet()) {
                 String key = String.valueOf(entry.getKey());
-                if (!key.equals("_id") && !key.equals("hospitalId")) result.put(key, jsonValue(entry.getValue()));
+                if (!key.equals("_id") && !key.equals("hospitalId"))
+                    result.put(key, jsonValue(entry.getValue()));
             }
             return result;
         }
-        if (value instanceof List<?> list) return list.stream().map(HospitalService::jsonValue).toList();
+        if (value instanceof List<?> list)
+            return list.stream().map(HospitalService::jsonValue).toList();
         return value;
     }
 
@@ -344,14 +532,23 @@ public class HospitalService {
         result.put("items", items);
         result.put("source", source);
         result.put("message", message);
-        if (!items.isEmpty()) result.put("fetchedAt", items.getFirst().get("fetchedAt"));
+        if (!items.isEmpty())
+            result.put("fetchedAt", items.getFirst().get("fetchedAt"));
         return result;
     }
+
     private static Document evidence(String id, String kind, String label, String value, String source, Date now) {
         String evidenceId = UUID.nameUUIDFromBytes((id + kind + value).getBytes(StandardCharsets.UTF_8)).toString();
-        return new Document("_id", evidenceId).append("hospitalId", id).append("kind", kind).append("label", label)
-                .append("value", value).append("sourceUrl", source).append("basePeriod", null).append("fetchedAt", now);
+        return new Document("_id", evidenceId)
+            .append("hospitalId", id)
+            .append("kind", kind)
+            .append("label", label)
+            .append("value", value)
+            .append("sourceUrl", source)
+            .append("basePeriod", null)
+            .append("fetchedAt", now);
     }
+
     private <T> T writeTogether(Supplier<T> operation) {
         for (int attempt = 0; attempt < 8; attempt++) {
             try {
@@ -362,25 +559,43 @@ public class HospitalService {
             } catch (RuntimeException error) {
                 boolean retry = false;
                 for (Throwable cause = error; cause != null; cause = cause.getCause()) {
-                    if (cause instanceof DuplicateKeyException) retry = true;
-                    if (cause instanceof MongoException mongoError && (mongoError.hasErrorLabel("TransientTransactionError")
-                            || mongoError.hasErrorLabel("UnknownTransactionCommitResult") || mongoError.getCode() == 112)) retry = true;
+                    if (cause instanceof DuplicateKeyException)
+                        retry = true;
+                    if (
+                        cause instanceof MongoException mongoError &&
+                        (mongoError.hasErrorLabel("TransientTransactionError") ||
+                            mongoError.hasErrorLabel("UnknownTransactionCommitResult") ||
+                            mongoError.getCode() == 112)
+                    )
+                        retry = true;
                 }
-                if (!retry || attempt == 7) throw error;
-                try { Thread.sleep(20L * (attempt + 1)); }
-                catch (InterruptedException interrupted) { Thread.currentThread().interrupt(); throw error; }
+                if (!retry || attempt == 7)
+                    throw error;
+                try {
+                    Thread.sleep(20L * (attempt + 1));
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                    throw error;
+                }
             }
         }
         throw new IllegalStateException("병원 캐시를 저장하지 못했습니다.");
     }
+
     private static String first(Map<String, String> row, String... keys) {
-        for (String key : keys) if (row.get(key) != null && !row.get(key).isBlank()) return row.get(key);
+        for (String key : keys)
+            if (row.get(key) != null && !row.get(key).isBlank())
+                return row.get(key);
         return "";
     }
+
     private static String clean(String value, int max) {
-        if (value == null) return "";
-        if (value.length() > max) throw new ApiException(400, "검색 조건이 너무 깁니다.");
+        if (value == null)
+            return "";
+        if (value.length() > max)
+            throw new ApiException(400, "검색 조건이 너무 깁니다.");
         return value.trim();
     }
-    private record DetailResult(List<Map<String, String>> rows, boolean successful) { }
+
+    private record DetailResult(List<Map<String, String>> rows, boolean successful) {}
 }

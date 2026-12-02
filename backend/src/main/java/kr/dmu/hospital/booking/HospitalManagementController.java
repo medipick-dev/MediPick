@@ -3,22 +3,28 @@ package kr.dmu.hospital.booking;
 import kr.dmu.hospital.common.ApiException;
 import org.bson.Document;
 import org.springframework.web.bind.annotation.*;
-
 import java.util.List;
 import java.util.Map;
 
 @RestController
 @RequestMapping("/api/hospital/manage")
 public class HospitalManagementController {
+
     private final BookingService booking;
 
-    public HospitalManagementController(BookingService booking) { this.booking = booking; }
+    public HospitalManagementController(BookingService booking) {
+        this.booking = booking;
+    }
 
     @GetMapping("/hospital")
-    public Document hospital() { return booking.managedHospital(); }
+    public Document hospital() {
+        return booking.managedHospital();
+    }
 
     @GetMapping("/doctors")
-    public Map<String, List<Document>> doctors() { return Map.of("items", booking.managedDoctors()); }
+    public Map<String, List<Document>> doctors() {
+        return Map.of("items", booking.managedDoctors());
+    }
 
     @PostMapping("/doctors")
     public Document createDoctor(@RequestBody Map<String, Object> body) {
@@ -27,11 +33,19 @@ public class HospitalManagementController {
 
     @PatchMapping("/doctors/{id}")
     public Document editDoctor(@PathVariable String id, @RequestBody Map<String, Object> body) {
-        return booking.editDoctor(id, text(body, "name"), text(body, "departmentCode"), optionalText(body, "specialty"), bool(body, "active"));
+        return booking.editDoctor(
+            id,
+            text(body, "name"),
+            text(body, "departmentCode"),
+            optionalText(body, "specialty"),
+            bool(body, "active")
+        );
     }
 
     @DeleteMapping("/doctors/{id}")
-    public Document deleteDoctor(@PathVariable String id) { return booking.deleteDoctor(id); }
+    public Document deleteDoctor(@PathVariable String id) {
+        return booking.deleteDoctor(id);
+    }
 
     @GetMapping("/slots")
     public Map<String, List<Document>> slots(@RequestParam String doctorId, @RequestParam String date) {
@@ -40,8 +54,17 @@ public class HospitalManagementController {
 
     @PostMapping("/slots")
     public Map<String, List<Document>> createSlots(@RequestBody Map<String, Object> body) {
-        return Map.of("items", booking.createManagedSlots(text(body, "doctorId"), text(body, "date"), text(body, "startTime"),
-                text(body, "endTime"), integer(body, "intervalMinutes"), integer(body, "capacity")));
+        return Map.of(
+            "items",
+            booking.createManagedSlots(
+                text(body, "doctorId"),
+                text(body, "date"),
+                text(body, "startTime"),
+                text(body, "endTime"),
+                integer(body, "intervalMinutes"),
+                integer(body, "capacity")
+            )
+        );
     }
 
     @PatchMapping("/slots/{id}")
@@ -50,23 +73,35 @@ public class HospitalManagementController {
     }
 
     @GetMapping("/reservations")
-    public Map<String, List<Document>> reservations(@RequestParam(required = false) String date, @RequestParam(required = false) String status) {
+    public Map<String, List<Document>> reservations(
+        @RequestParam(required = false) String date,
+        @RequestParam(required = false) String status
+    ) {
         return Map.of("items", booking.managedReservations(date, status));
     }
 
     @PatchMapping("/reservations/{id}")
-    public Document changeReservation(@PathVariable String id, @RequestHeader(name = "Idempotency-Key", required = false) String key,
-                                      @RequestBody Map<String, Object> body) {
+    public Document changeReservation(
+        @PathVariable String id,
+        @RequestHeader(name = "Idempotency-Key", required = false) String key,
+        @RequestBody Map<String, Object> body
+    ) {
         return booking.changeManagedReservation(id, key, text(body, "slotId"));
     }
 
     @DeleteMapping("/reservations/{id}")
-    public Document cancelReservation(@PathVariable String id, @RequestHeader(name = "Idempotency-Key", required = false) String key) {
+    public Document cancelReservation(
+        @PathVariable String id,
+        @RequestHeader(name = "Idempotency-Key", required = false) String key
+    ) {
         return booking.cancelManagedReservation(id, key);
     }
 
     @PostMapping("/reservations/{id}/complete")
-    public Document completeReservation(@PathVariable String id, @RequestHeader(name = "Idempotency-Key", required = false) String key) {
+    public Document completeReservation(
+        @PathVariable String id,
+        @RequestHeader(name = "Idempotency-Key", required = false) String key
+    ) {
         return booking.completeManagedReservation(id, key);
     }
 
@@ -78,8 +113,13 @@ public class HospitalManagementController {
     }
 
     private String optionalText(Map<String, Object> body, String name) {
-        if (body == null || body.get(name) == null) return "";
-        if (!(body.get(name) instanceof String value) || value.length() > 200) throw new ApiException(400, "입력 값을 확인해 주세요: " + name);
+        if (body == null || body.get(name) == null)
+            return "";
+        if (!(body.get(name) instanceof String value) || value.length() > 200)
+            throw new ApiException(
+                400,
+                "입력 값을 확인해 주세요: " + name
+            );
         return value.trim();
     }
 
@@ -91,7 +131,11 @@ public class HospitalManagementController {
     }
 
     private boolean bool(Map<String, Object> body, String name) {
-        if (body == null || !(body.get(name) instanceof Boolean value)) throw new ApiException(400, "설정 값을 확인해 주세요: " + name);
+        if (body == null || !(body.get(name) instanceof Boolean value))
+            throw new ApiException(
+                400,
+                "설정 값을 확인해 주세요: " + name
+            );
         return value;
     }
 }

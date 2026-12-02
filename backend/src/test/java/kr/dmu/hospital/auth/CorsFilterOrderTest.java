@@ -25,33 +25,53 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
 /** Exercises the actual servlet-container order with an in-memory mock, never a Mongo server. */
-@SpringBootTest(classes = CorsFilterOrderTest.TestApplication.class,
-        webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
-        properties = {"server.address=127.0.0.1", "server.port=0"})
+@SpringBootTest(
+    classes = CorsFilterOrderTest.TestApplication.class,
+    webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
+    properties = { "server.address=127.0.0.1", "server.port=0" }
+)
 class CorsFilterOrderTest {
+
     @Configuration
-    @EnableAutoConfiguration(exclude = {MongoAutoConfiguration.class, MongoDataAutoConfiguration.class})
-    @Import({SocialLoginSecurityTest.TestConfig.class, HospitalStorageFilter.class, ControllerLoggingAspect.class})
+    @EnableAutoConfiguration(exclude = { MongoAutoConfiguration.class, MongoDataAutoConfiguration.class })
+    @Import({ SocialLoginSecurityTest.TestConfig.class, HospitalStorageFilter.class, ControllerLoggingAspect.class })
     static class TestApplication {
-        @Bean MongoTemplate mongo() { return mock(MongoTemplate.class); }
+
+        @Bean
+        MongoTemplate mongo() {
+            return mock(MongoTemplate.class);
+        }
     }
 
     private static final String ALLOWED_ORIGIN = "http://127.0.0.1:5174";
-    @Autowired TestRestTemplate client;
-    @Autowired MongoTemplate mongo;
-    @Autowired AuthController controller;
 
-    @BeforeEach void setUp() {
+    @Autowired
+    TestRestTemplate client;
+
+    @Autowired
+    MongoTemplate mongo;
+
+    @Autowired
+    AuthController controller;
+
+    @BeforeEach
+    void setUp() {
         reset(mongo);
         assertTrue(AopUtils.isAopProxy(controller));
     }
 
-    @Test void allowedPreflightCompletesBeforeStorageAndAuthenticationEvenDuringMaintenance() {
+    @Test
+    void allowedPreflightCompletesBeforeStorageAndAuthenticationEvenDuringMaintenance() {
         maintenance();
         HttpHeaders headers = origin(ALLOWED_ORIGIN);
         headers.setAccessControlRequestMethod(HttpMethod.POST);
         headers.setAccessControlRequestHeaders(java.util.List.of("Authorization", "Content-Type", "Idempotency-Key"));
-        var response = client.exchange("/api/reservations", HttpMethod.OPTIONS, new HttpEntity<>(headers), String.class);
+        var response = client.exchange(
+            "/api/reservations",
+            HttpMethod.OPTIONS,
+            new HttpEntity<>(headers),
+            String.class
+        );
         assertEquals(HttpStatus.OK, response.getStatusCode());
         assertEquals(ALLOWED_ORIGIN, response.getHeaders().getAccessControlAllowOrigin());
         assertTrue(response.getHeaders().getAccessControlAllowMethods().contains(HttpMethod.POST));
@@ -59,7 +79,8 @@ class CorsFilterOrderTest {
         verifyNoInteractions(mongo);
     }
 
-    @Test void rejectedOriginsAndHeadersNeverReachStorage() {
+    @Test
+    void rejectedOriginsAndHeadersNeverReachStorage() {
         HttpHeaders headers = origin("https://untrusted.example");
         var response = client.exchange("/api/health", HttpMethod.GET, new HttpEntity<>(headers), String.class);
         assertEquals(HttpStatus.FORBIDDEN, response.getStatusCode());
@@ -73,9 +94,15 @@ class CorsFilterOrderTest {
         verifyNoInteractions(mongo);
     }
 
-    @Test void maintenanceResponseRetainsCorsAndOriginalStatusBodyAndRetryHeader() {
+    @Test
+    void maintenanceResponseRetainsCorsAndOriginalStatusBodyAndRetryHeader() {
         maintenance();
-        var response = client.exchange("/api/auth/register", HttpMethod.POST, new HttpEntity<>(origin(ALLOWED_ORIGIN)), String.class);
+        var response = client.exchange(
+            "/api/auth/register",
+            HttpMethod.POST,
+            new HttpEntity<>(origin(ALLOWED_ORIGIN)),
+            String.class
+        );
         assertEquals(HttpStatus.SERVICE_UNAVAILABLE, response.getStatusCode());
         assertEquals(ALLOWED_ORIGIN, response.getHeaders().getAccessControlAllowOrigin());
         assertEquals("30", response.getHeaders().getFirst(HttpHeaders.RETRY_AFTER));
@@ -83,8 +110,14 @@ class CorsFilterOrderTest {
         verify(mongo).findById(HospitalStorage.STATE_ID, Document.class, HospitalStorage.STATE_COLLECTION);
     }
 
-    @Test void unauthenticatedResponseStillUsesSecurityJsonAndCors() {
-        var response = client.exchange("/api/reservations", HttpMethod.GET, new HttpEntity<>(origin(ALLOWED_ORIGIN)), String.class);
+    @Test
+    void unauthenticatedResponseStillUsesSecurityJsonAndCors() {
+        var response = client.exchange(
+            "/api/reservations",
+            HttpMethod.GET,
+            new HttpEntity<>(origin(ALLOWED_ORIGIN)),
+            String.class
+        );
         assertEquals(HttpStatus.UNAUTHORIZED, response.getStatusCode());
         assertEquals(ALLOWED_ORIGIN, response.getHeaders().getAccessControlAllowOrigin());
         assertEquals("{\"message\":\"로그인이 필요합니다.\"}", response.getBody());
@@ -97,7 +130,8 @@ class CorsFilterOrderTest {
     }
 
     private void maintenance() {
-        when(mongo.findById(HospitalStorage.STATE_ID, Document.class, HospitalStorage.STATE_COLLECTION))
-                .thenReturn(new Document("phase", "MIGRATING"));
+        when(mongo.findById(HospitalStorage.STATE_ID, Document.class, HospitalStorage.STATE_COLLECTION)).thenReturn(
+            new Document("phase", "MIGRATING")
+        );
     }
 }
