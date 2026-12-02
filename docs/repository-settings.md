@@ -9,7 +9,7 @@
 | 저장소 | 당시 `DavidPark04/hospital-reservation`, 비공개. 현재 주소는 [medipick-dev/MediPick](https://github.com/medipick-dev/MediPick) |
 | 기본 브랜치 | `main` |
 | 통합 브랜치 | `develop` |
-| 공동 작업자 | `kdh0381` 초대 발송, 수락 대기. 수락 후 공동 작업 가능 |
+| 공동 작업자 | 당시 `kdh0381`(현재 `do-hyng`) 초대 발송, 수락 대기. 수락 후 공동 작업 가능 |
 | PR 필수 | `main`, `develop` 모두 적용 |
 | 승인 | 필수 승인 0명, 상대 리뷰 선택, 작성자 병합 가능 |
 | 검사 | `Repository checks` 성공, 최신 대상 브랜치 반영 |
@@ -35,7 +35,7 @@
 
 이후 `Application checks`에 `Frontend build`와 `Backend tests`를 추가했습니다. 백엔드 검사에는 임시 MongoDB replica set을 사용하는 테스트, 테스트 생략 여부 확인, Docker 이미지 빌드가 포함됩니다.
 
-2026-11-21에는 저장소를 공개하고 `kdh0381` 공동 작업자 권한으로 PR 작성·검사 확인·병합을 진행했습니다. 당시 소유자는 `DavidPark04`였으며 현재 소유자는 `medipick-dev` 조직입니다.
+2026-11-21에는 저장소를 공개하고 당시 `kdh0381`(현재 `do-hyng`) 공동 작업자 권한으로 PR 작성·검사 확인·병합을 진행했습니다. 당시 소유자는 `DavidPark04`였으며 현재 소유자는 `medipick-dev` 조직입니다.
 
 메디픽 UI를 운영에 반영한 프로젝트는 `0381kdh-8885/medipick`입니다. [운영 반영 PR #42](https://github.com/medipick-dev/MediPick/pull/42) · [메디픽 운영 사이트](https://medi-pick.vercel.app)
 
@@ -56,3 +56,5 @@ GitHub Actions의 배포 작업은 `VERCEL_ORG_ID`, `VERCEL_PROJECT_ID`, 배포 
 운영 배포와 01시 병원 정보 갱신은 고정 저장소 ID를 검증하고, GitHub API 요청에는 현재 `GITHUB_REPOSITORY` 주소를 사용합니다. 같은 이름을 재사용한 다른 저장소나 fork는 ID가 달라 실행되지 않습니다. 이름 변경 전 실행 기록도 같은 ID라면 검사할 수 있습니다.
 
 배포·갱신의 성공 여부는 각 워크플로 실행 결과로 확인합니다. Vercel 운영 주소와 MongoDB 데이터베이스 이름은 변경하지 않습니다.
+
+2026-12-02 김도형의 GitHub 계정명을 `kdh0381`에서 [do-hyng](https://github.com/do-hyng)로 변경했습니다. 저장소는 계속 `medipick-dev/MediPick` 조직 소유이며 주소와 ID는 동일합니다. 개인 프로필 링크는 새 계정명으로 갱신하고, 위 초기 작업 이력에는 당시 계정명을 함께 남깁니다. GitHub 계정명 변경은 별도로 관리하는 Vercel 팀·프로젝트 이름이나 운영 도메인의 변경을 뜻하지 않습니다.
