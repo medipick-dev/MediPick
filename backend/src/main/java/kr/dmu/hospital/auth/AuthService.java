@@ -235,7 +235,8 @@ public class AuthService {
                     user == null || user.getInteger("tokenVersion", 0) != current.getTokenVersion()
                 )
                     throw passwordSessionExpired();
-                if (normalized.equals(MemberIdentity.normalizedEmail(user.getString("email")))) {
+                String currentEmail = user.getString("email");
+                if (currentEmail != null && normalized.equals(MemberIdentity.normalizedEmail(currentEmail))) {
                     throw new ApiException(400, "새 이메일 주소를 입력해 주세요.");
                 }
                 if (
@@ -264,6 +265,7 @@ public class AuthService {
                 Update update = new Update()
                     .set("email", email)
                     .set("emailNormalized", normalized)
+                    .set("memberIdentityClaimed", true)
                     .set("emailSource", "USER")
                     .set("emailVerified", true)
                     .inc("tokenVersion", 1);

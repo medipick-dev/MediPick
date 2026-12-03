@@ -137,6 +137,48 @@ class ChatRegionTest {
     }
 
     @Test
+    void provinceAndBareCityNamesKeepTheirCityAndFurtherDetails() {
+        Map<String, String> cases = Map.ofEntries(
+            Map.entry("경기 화성", "경기도 화성시"),
+            Map.entry("경기도권 화성", "경기도 화성시"),
+            Map.entry("충북 청주", "충청북도 청주시"),
+            Map.entry("충청북도 청주 흥덕구", "충청북도 청주시 흥덕구"),
+            Map.entry("전북 전주", "전북특별자치도 전주시"),
+            Map.entry("전라북도 전주 완산구", "전북특별자치도 전주시 완산구"),
+            Map.entry("경기화성", "경기도 화성시"),
+            Map.entry("경기 화성 동탄동", "경기도 화성시 동탄동"),
+            Map.entry("강원 고성", "강원 고성군"),
+            Map.entry("경남 고성", "경상남도 고성군")
+        );
+        cases.forEach((input, expected) -> {
+            assertEquals(expected, ChatRegion.normalize(input), input);
+            assertEquals(expected, ChatRegion.latestExplicit(input + "에서 찾아주세요"), input);
+            assertTrue(ChatRegion.supports(expected, input + "에서 진료받고 싶어요"), input);
+        });
+        assertFalse(ChatRegion.supports("경기도 화성시 동탄동", "경기 화성에서 찾아주세요"));
+        assertFalse(ChatRegion.supports("강원 고성군", "경남 고성에서 찾아주세요"));
+    }
+
+    @Test
+    void cityAliasesDoNotAcceptSymptomsRequestsOrDiscardNegation() {
+        for (String fragment : List.of(
+            "경기 허리 통증",
+            "충북 두통",
+            "전북 기침",
+            "충북 청주에서 찾아주세요",
+            "경기 화성 말고",
+            "전북 전주 제외",
+            "경기 청주"
+        ))
+            assertEquals("", ChatRegion.normalize(fragment), fragment);
+        assertEquals("경기도 화성시", ChatRegion.latestExplicit("충북 청주 말고 경기 화성에서 찾아주세요"));
+        assertFalse(ChatRegion.supports("충청북도 청주시", "충북 청주 말고 경기 화성에서 찾아주세요"));
+        assertEquals("", ChatRegion.latestExplicit("충북 청주에서는 안 받고 싶어요"));
+        assertEquals("광주", ChatRegion.normalize("광주"));
+        assertEquals("경기도 광주시", ChatRegion.normalize("경기 광주"));
+    }
+
+    @Test
     void latestRequestExtractsExplicitAreaDespiteParticlesAndClinicalText() {
         for (String request : List.of(
             "경기도권에서 받고 싶어",

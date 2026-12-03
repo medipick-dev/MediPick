@@ -1,6 +1,7 @@
 package kr.dmu.hospital.auth;
 
 import kr.dmu.hospital.integration.HospitalStorage;
+import kr.dmu.hospital.common.DatabaseMigrations;
 import com.mongodb.client.model.IndexOptions;
 import com.mongodb.MongoException;
 import java.util.ArrayList;
@@ -12,10 +13,13 @@ import java.util.concurrent.TimeUnit;
 import org.bson.Document;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.ApplicationRunner;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.annotation.Order;
 import org.springframework.data.mongodb.core.MongoTemplate;
 import org.springframework.data.mongodb.MongoTransactionManager;
 import org.springframework.data.mongodb.core.query.Criteria;
+import org.springframework.data.mongodb.core.query.BasicQuery;
 import org.springframework.data.mongodb.core.query.Query;
 import org.springframework.data.mongodb.core.query.Update;
 import org.springframework.dao.DuplicateKeyException;
@@ -26,18 +30,51 @@ import org.springframework.transaction.support.TransactionTemplate;
 @Order(5)
 public class UserIndexes implements ApplicationRunner {
 
+    static final String MEMBER_MIGRATION = "user-member-contacts-v1";
     private final MongoTemplate mongo;
     private final TransactionTemplate transaction;
+    private final DatabaseMigrations migrations;
+    private final boolean auditMemberContacts;
 
     public UserIndexes(MongoTemplate mongo) {
+        this(mongo, new DatabaseMigrations(mongo), false);
+    }
+
+    @Autowired
+    public UserIndexes(
+        MongoTemplate mongo,
+        DatabaseMigrations migrations,
+        @Value("${app.migrations.audit-member-contacts:false}") boolean auditMemberContacts
+    ) {
         this.mongo = mongo;
+        this.migrations = migrations;
+        this.auditMemberContacts = auditMemberContacts;
         transaction = new TransactionTemplate(new MongoTransactionManager(mongo.getMongoDatabaseFactory()));
         transaction.setTimeout(20);
     }
 
     @Override
     public void run(ApplicationArguments args) {
+        migrations.runOnce(MEMBER_MIGRATION, this::migrateMemberContacts);
+        ensureIndexes();
+        ensureContactIndexes();
+        if (auditMemberContacts && !memberContacts().isEmpty()) {
+            throw new IllegalStateException(
+                "Member contact fields need normalization. Review imported or manually changed member data before startup."
+            );
+        }
+    }
+
+    private void migrateMemberContacts() {
+        // Validate legacy data before index changes or member writes, and record completion only after all succeed.
         List<Document> contacts = memberContacts();
+        ensureIndexes();
+        migrateLegacySocialSignups();
+        backfillMemberContacts(contacts);
+        ensureContactIndexes();
+    }
+
+    private void ensureIndexes() {
         for (String collection : List.of(
             ContactVerificationService.CHALLENGES,
             ContactVerificationService.PROOFS,
@@ -148,8 +185,9 @@ public class UserIndexes implements ApplicationRunner {
                 .name("user_social_identity_v1")
                 .partialFilterExpression(new Document("socialIdentity", new Document("$type", "string")))
         );
-        migrateLegacySocialSignups();
-        backfillMemberContacts(contacts);
+    }
+
+    private void ensureContactIndexes() {
         try {
             mongo.getCollection("users").createIndex(
                 new Document("phone", 1),
@@ -334,8 +372,19 @@ public class UserIndexes implements ApplicationRunner {
                 }
             }
             // Validate every member above, but avoid a network write for already canonical contacts.
-            if (requiresContactBackfill(user, contact))
+            if (requiresContactBackfill(user, contact)) {
+                Document selection = new Document("_id", user.getString("_id"));
+                for (String field : List.of(
+                    "role", "authProvider", "profileComplete", "name", "phone", "email",
+                    "nameNormalized", "emailNormalized", "memberIdentityClaimed"
+                )) {
+                    selection.append(field, user.containsKey(field)
+                        ? new Document("$eq", user.get(field)).append("$exists", true)
+                        : new Document("$exists", false));
+                }
+                contact.append("selection", selection);
                 contacts.add(contact);
+            }
         }
         return contacts;
     }
@@ -389,7 +438,14 @@ public class UserIndexes implements ApplicationRunner {
                     );
                 else
                     update.unset("memberIdentityClaimed");
-                mongo.updateFirst(Query.query(Criteria.where("_id").is(contact.getString("_id"))), update, "users");
+                long matched = mongo.updateFirst(
+                    new BasicQuery(contact.get("selection", Document.class)), update, "users"
+                ).getMatchedCount();
+                if (matched == 0 && mongo.exists(Query.query(Criteria.where("_id").is(contact.getString("_id"))), "users")) {
+                    throw new IllegalStateException(
+                        "Member contacts changed during migration. Retry startup; the newer contact values were preserved."
+                    );
+                }
             }
         } catch (DuplicateKeyException conflict) {
             throw duplicateExistingMembers();

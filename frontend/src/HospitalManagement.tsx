@@ -1455,6 +1455,7 @@ function ReservationChanger({
     );
     const [slotId, setSlot] = useState('');
     const [requestKey, setRequestKey] = useState(crypto.randomUUID());
+    const requestInFlight = useRef(false);
     const activeDoctors = doctors.filter((d) => d.active !== false);
     const validDoctor = activeDoctors.some((d) => d.id === doctorId);
     const slots = useQuery({
@@ -1471,22 +1472,43 @@ function ReservationChanger({
                 Date.parse(s.startAt) > Date.now()
         ) || [];
     const save = useMutation({
-        mutationFn: () =>
+        mutationFn: ({ slotId, key }: { slotId: string; key: string }) =>
             api<HospitalReservation>(base + '/reservations/' + encodeURIComponent(reservation.id), {
                 method: 'PATCH',
-                headers: { 'Idempotency-Key': requestKey },
+                headers: { 'Idempotency-Key': key },
                 body: JSON.stringify({ slotId })
             }),
         onSuccess: saved,
-        onError: () => void slots.refetch()
+        onError: () => void slots.refetch(),
+        onSettled: () => {
+            requestInFlight.current = false;
+        }
     });
-    function resetSelection() {
-        setSlot('');
+    function changeSelection(nextDoctorId: string, nextDate: string, nextSlotId = '') {
+        if (requestInFlight.current || save.isPending) return;
+        setDoctor(nextDoctorId);
+        setDate(nextDate);
+        setSlot(nextSlotId);
         setRequestKey(crypto.randomUUID());
         save.reset();
     }
+    function dismiss() {
+        if (!requestInFlight.current && !save.isPending) close();
+    }
+    function submit(event: FormEvent) {
+        event.preventDefault();
+        if (
+            requestInFlight.current ||
+            save.isPending ||
+            !validDoctor ||
+            !available.some((s) => s.id === slotId)
+        )
+            return;
+        requestInFlight.current = true;
+        save.mutate({ slotId, key: requestKey });
+    }
     return (
-        <Modal title="예약 일정 변경" close={close} busy={save.isPending}>
+        <Modal title="예약 일정 변경" close={dismiss} busy={save.isPending}>
             <p className="dialog-copy">
                 {reservation.patientName}님의 예약
                 <br />
@@ -1494,21 +1516,13 @@ function ReservationChanger({
                 {' · '}
                 {reservation.doctorName}
             </p>
-            <form
-                className="auth-form"
-                onSubmit={(event: FormEvent) => {
-                    event.preventDefault();
-                    if (!save.isPending && available.some((s) => s.id === slotId)) save.mutate();
-                }}
-            >
+            <form className="auth-form" onSubmit={submit}>
                 <label className="field">
                     의료진
                     <select
                         value={validDoctor ? doctorId : ''}
-                        onChange={(e) => {
-                            setDoctor(e.target.value);
-                            resetSelection();
-                        }}
+                        disabled={save.isPending}
+                        onChange={(e) => changeSelection(e.target.value, date)}
                         required
                     >
                         <option value="">의료진 선택</option>
@@ -1526,10 +1540,10 @@ function ReservationChanger({
                         min={today()}
                         max={today(365)}
                         value={date}
+                        disabled={save.isPending}
                         onChange={(e) => {
                             if (e.target.value && e.target.validity.valid) {
-                                setDate(e.target.value);
-                                resetSelection();
+                                changeSelection(doctorId, e.target.value);
                             }
                         }}
                         required
@@ -1545,11 +1559,8 @@ function ReservationChanger({
                             변경할 시간
                             <select
                                 value={slotId}
-                                onChange={(e) => {
-                                    setSlot(e.target.value);
-                                    setRequestKey(crypto.randomUUID());
-                                    save.reset();
-                                }}
+                                disabled={save.isPending}
+                                onChange={(e) => changeSelection(doctorId, date, e.target.value)}
                                 required
                             >
                                 <option value="">
@@ -1569,7 +1580,7 @@ function ReservationChanger({
                     <button
                         type="button"
                         className="button secondary"
-                        onClick={close}
+                        onClick={dismiss}
                         disabled={save.isPending}
                     >
                         취소

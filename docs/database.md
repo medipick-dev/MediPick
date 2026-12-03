@@ -138,6 +138,7 @@ TTL 정리는 정확히 만료 시각에 즉시 끝난다고 가정하지 않는
 | 병원 가입 | [`hospitalBusinessClaims`](#hospitalBusinessClaims) | 같은 사업자번호의 동시 가입을 순서대로 검사하도록 제어 |
 | 병원·AI 보조 | [`hospitalDetails`](#hospitalDetails) | 선택한 병원의 상세 API 결과 캐시 |
 | 병원 운영 | [`hospitalImportRuns`](#hospitalImportRuns) | 병원 저장 구조 전환 상태와 등록 병원 기본정보 갱신·실패 재처리 기록 |
+| DB 운영 | [`schemaMigrations`](#schemaMigrations) | 기존 자료 보정의 버전별 실행·완료 기록과 동시 실행 제어 |
 | 병원·AI 보조 | [`hospitalEvidence`](#hospitalEvidence) | 병원 공공 정보의 출처와 확인 시점 |
 | 이전 추천 보조 | [`hospitalRecommendationEvidence`](#hospitalRecommendationEvidence) | 기존 웹 검색 근거 캐시. 현재 DB 기반 상담에서는 사용하지 않음 |
 | 병원·AI 보조 | [`chat_usage`](#chat_usage) | 하루 상담 횟수 카운터 |
@@ -197,7 +198,7 @@ TTL 정리는 정확히 만료 시각에 즉시 끝난다고 가정하지 않는
 
 `memberIdentityClaimed=true`는 **본인 인증·이메일 인증·전화번호 인증을 완료했다는 뜻이 아니다.** 연락처 중복 제한을 적용하기 위한 내부 값이다. 연락처 인증 여부는 `emailVerified`, `phoneVerified`로 별도 기록한다. 기존 회원의 미인증 상태도 유지할 수 있지만 새 개인 가입에는 두 인증이 필요하다.
 
-임시 개인 회원은 `testUser:true`와 생성 배치 ID로 구분하며 아이디·BCrypt 비밀번호로 로그인합니다. `test0001`의 전화번호는 `010-0001-0001`, `test2000`은 `010-2000-2000`처럼 각각 다르며 일반 회원과 동일한 전화번호·이메일 중복 제한을 적용합니다. `testUser`는 unique 인덱스나 기동 시 중복 검사를 우회하지 않습니다. 연락처는 인증 완료로 처리하지 않으며 연락처 인증·계정 정보 변경·본인 탈퇴에 사용할 수 없고 관리자가 삭제합니다. 기존 가입 방식 안내에서는 임시 회원을 제외합니다. 데이터 생성은 [별도 운영 스크립트](temporary-members.md)로만 실행하며 앱 시작이나 배포가 계정을 자동 생성하지 않습니다.
+임시 개인 회원은 `testUser:true`와 생성 배치 ID로 구분하며 아이디·BCrypt 비밀번호로 로그인합니다. `test0001`의 전화번호는 `010-0001-0001`, `test2000`은 `010-2000-2000`처럼 각각 다르며 일반 회원과 동일한 전화번호·이메일 중복 제한을 적용합니다. `testUser`는 unique 인덱스나 기존 데이터 보정·명시적 연락처 검증을 우회하지 않습니다. 연락처는 인증 완료로 처리하지 않으며 연락처 인증·계정 정보 변경·본인 탈퇴에 사용할 수 없고 관리자가 삭제합니다. 기존 가입 방식 안내에서는 임시 회원을 제외합니다. 데이터 생성은 [별도 운영 스크립트](temporary-members.md)로만 실행하며 앱 시작이나 배포가 계정을 자동 생성하지 않습니다.
 
 병원 계정에는 개인용 연락처 중복 제한을 적용하지 않는다. 같은 병원에는 계정을 하나만 허용하며 `users.hospitalId`와 `hospitals`의 병원번호·계정번호 중복 제한으로 관리한다. 조회에서 서로 다른 병원이 두 곳 이상 검증된 경우에만 같은 사업자번호의 병원별 가입을 허용한다. 병원의 소속 정보는 로그인 토큰의 표시만 믿지 않고 DB의 활성 등록과도 대조한다. 개인 `USER`와 병원 `HOSPITAL`은 본인 탈퇴가 가능하며, 병원은 현재 비밀번호를 확인하고 문자 인증은 요구하지 않는다. 병원 탈퇴는 관리자 병원 삭제와 동일하게 계정·등록 해제 및 예약 정리를 한 트랜잭션으로 처리한다. 관리자는 개인·병원 회원을 삭제할 수 있으며 모든 `ADMIN` 계정은 삭제 대상에서 보호한다.
 
@@ -849,6 +850,14 @@ TTL은 만료 문서를 MongoDB가 백그라운드에서 정리하는 기능이�
 <details>
 <summary>기존 데이터 보정·동시 처리 등 구현 세부사항</summary>
 
+<a id="schemaMigrations"></a>
+
+`schemaMigrations`는 `_id`에 보정 버전(`user-member-contacts-v1`, `hospital-detail-schema-v1`), `status`에 `RUNNING`·`COMPLETE`·`FAILED`를 저장한다. 실행 중에는 `owner`, `startedAt`, `leaseUntil`로 동시 서버의 중복 실행을 막고, 성공한 뒤에만 `completedAt`과 완료 상태를 기록한다. 완료 기록에는 TTL을 두지 않는다. 실패한 작업은 재시도하며, 중단된 서버의 2분 임대가 만료되면 다른 서버가 이어서 재실행할 수 있다. 보정 자체도 재실행해도 안전해야 하며 완료 기록을 임의로 지우지 않는다.
+
+완료된 버전은 다음 시작부터 전체 자료 조회를 건너뛴다. 최초 병원 상세 보정은 필요한 필드만 읽고 BASIC 출처를 병원 100곳씩 묶어 조회한다. 회원 최초 보정은 연락처 형식·중복을 먼저 검사하고, 검사 이후 값이 바뀌면 덮어쓰지 않고 재시도하도록 실패한다. 필수 unique·TTL 인덱스는 계속 확인하며 신규 가입·이메일 변경도 정규화와 중복 방지를 유지한다.
+
+수동 변경·자료 가져오기 이후에는 별도 검증 과정에 `MIGRATIONS_AUDIT_MEMBER_CONTACTS=true`를 사용해 전체 회원 연락처를 읽기 전용으로 검사할 수 있다. 기본값은 `false`이며, 검사에서 잘못된 형식·중복·보정되지 않은 필드를 발견하면 준비 완료를 중단한다. 정상 검증 후에는 다시 `false`로 둔다. 새벽 01시 공공 정보 갱신과 요청 시 상세 캐시 갱신은 이 보정 완료 기록과 독립적으로 계속 실행한다.
+
 신규 개인 일반·소셜 가입에는 이메일과 전화번호를 모두 요구한다. 병원 가입에는 이메일을 요구하지 않고 병원 전화번호도 심평원 기본정보에 없으면 빈칸으로 둔다. 이전 회원의 누락된 값은 임의로 만들지 않는다. 존재하는 유효한 개인 연락처에만 `memberIdentityClaimed`를 적용하며 이메일만 있는 기존 관리자도 이메일 중복 검사 대상이다.
 
 전화번호·이메일의 두 유일 인덱스를 준비한 후 구형 이름+전화번호 조합 인덱스 `user_name_phone_v1`을 제거한다. 이름은 중복 가입 차단이나 가입 방식 안내 조건에 사용하지 않는다. 가입 방식 안내는 서버가 `SIGNUP` 문자 인증으로 확인한 번호와 가입 완료 개인 회원의 전화번호가 일치하는 경우에만 제공한다.
@@ -857,7 +866,7 @@ TTL은 만료 문서를 MongoDB가 백그라운드에서 정리하는 기능이�
 
 개인 일반 회원 비밀번호 변경은 기존 `passwordHash`와 `tokenVersion`을 함께 조건으로 검사하고, 문자 인증 증명 소모·새 BCrypt 해시 저장·버전 증가를 같은 트랜잭션으로 처리한다. 새 JWT를 반환하고 이전 버전 토큰을 거절한다.
 
-구형 `users`에 남아 있는 미완료 소셜 USER 자료는 시작 시 가입 대기 저장소로 옮긴다. 예약·요청·이벤트 참조가 있거나 완료 회원의 연락처가 중복되면 자동 삭제·병합하지 않고 시작을 중단해 데이터를 보존한다. 데이터 이전 전에는 백업과 기존 상태 확인이 필요하다.
+구형 `users`에 남아 있는 미완료 소셜 USER 자료는 버전별 최초 회원 보정 때 가입 대기 저장소로 옮긴다. 예약·요청·이벤트 참조가 있거나 완료 회원의 연락처가 중복되면 자동 삭제·병합하지 않고 시작을 중단해 데이터를 보존한다. 데이터 이전 전에는 백업과 기존 상태 확인이 필요하다.
 
 소셜 가입 완료는 정식 회원 생성과 가입 대기 삭제를 하나의 트랜잭션으로 처리한다. 관리자 회원 목록에는 가입 완료 회원만 표시한다.
 
@@ -879,6 +888,7 @@ TTL은 만료 문서를 MongoDB가 백그라운드에서 정리하는 기능이�
 | 병원 가입·로그인·사업자번호 대조 | [HospitalAccountService.java](../backend/src/main/java/kr/dmu/hospital/auth/HospitalAccountService.java), [ComwelClient.java](../backend/src/main/java/kr/dmu/hospital/auth/ComwelClient.java), [HospitalBusinessMatch.java](../backend/src/main/java/kr/dmu/hospital/auth/HospitalBusinessMatch.java) |
 | 이메일·문자 인증 요청과 일회용 증명 | [ContactVerificationService.java](../backend/src/main/java/kr/dmu/hospital/auth/ContactVerificationService.java), [FirebasePhoneVerifier.java](../backend/src/main/java/kr/dmu/hospital/auth/FirebasePhoneVerifier.java), [VerificationMailSender.java](../backend/src/main/java/kr/dmu/hospital/auth/VerificationMailSender.java) |
 | 회원 중복 방지 인덱스와 인증 TTL | [UserIndexes.java](../backend/src/main/java/kr/dmu/hospital/auth/UserIndexes.java) |
+| DB 보정 버전·완료 기록과 재시도 | [DatabaseMigrations.java](../backend/src/main/java/kr/dmu/hospital/common/DatabaseMigrations.java) |
 | 입력 정보 정규화와 중복 안내 | [MemberIdentity.java](../backend/src/main/java/kr/dmu/hospital/auth/MemberIdentity.java), [MemberIdentityConflict.java](../backend/src/main/java/kr/dmu/hospital/auth/MemberIdentityConflict.java) |
 | 소셜 가입 대기와 로그인 티켓 | [SocialSignups.java](../backend/src/main/java/kr/dmu/hospital/auth/SocialSignups.java), [SocialLoginTickets.java](../backend/src/main/java/kr/dmu/hospital/auth/SocialLoginTickets.java) |
 | OAuth 왕복 검증과 소셜 탈퇴 | [MongoAuthorizationRequests.java](../backend/src/main/java/kr/dmu/hospital/auth/MongoAuthorizationRequests.java), [SocialWithdrawalService.java](../backend/src/main/java/kr/dmu/hospital/auth/SocialWithdrawalService.java) |

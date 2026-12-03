@@ -22,6 +22,8 @@ java -jar build/libs/hospital-reservation.jar
 
 Windows에서는 `gradlew.bat`을 사용합니다. 기본 API 주소는 `http://127.0.0.1:18081`, 상태 확인은 `/api/health`, OpenAPI UI는 `/swagger-ui.html`입니다. JWT_SECRET과 트랜잭션을 지원하는 MongoDB 연결이 필요합니다. MongoDB 단독 서버로는 예약·회원 삭제·가입·연락처 인증 증명 소모와 계정 변경 트랜잭션을 검증할 수 없습니다.
 
+기존 회원·병원 상세 보정은 `schemaMigrations`에 성공한 버전을 기록하고 다음 시작부터 전체 조회를 생략합니다. 필수 인덱스와 일반 요청의 검증은 유지합니다. 수동 DB 변경·가져오기 후에는 `MIGRATIONS_AUDIT_MEMBER_CONTACTS=true`로 전체 연락처를 읽기 전용 검사할 수 있으며, 이상 자료가 있으면 준비 완료를 중단합니다. 기본값은 `false`입니다. 완료 기록을 삭제해 재보정하는 대신 대상 자료와 쓰기 경로를 먼저 점검합니다. [보정 상태와 운영 규칙](../docs/database.md#schemaMigrations)을 참고하세요.
+
 ## 개인 이메일·문자 인증 설정
 
 | 환경변수 | 용도 |

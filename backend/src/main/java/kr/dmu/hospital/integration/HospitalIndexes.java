@@ -3,7 +3,9 @@ package kr.dmu.hospital.integration;
 import com.mongodb.client.MongoCollection;
 import com.mongodb.client.MongoCursor;
 import com.mongodb.client.model.IndexOptions;
+import kr.dmu.hospital.common.DatabaseMigrations;
 import org.bson.Document;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.ApplicationRunner;
 import org.springframework.core.annotation.Order;
@@ -11,7 +13,9 @@ import org.springframework.data.mongodb.core.MongoTemplate;
 import org.springframework.stereotype.Component;
 import java.util.ArrayList;
 import java.util.Date;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 
 /** Selected-hospital detail cache schema, version 1. Existing facts are retained. */
@@ -19,10 +23,18 @@ import java.util.Objects;
 @Order(5)
 public class HospitalIndexes implements ApplicationRunner {
 
+    static final String DETAIL_MIGRATION = "hospital-detail-schema-v1";
     private final MongoTemplate mongo;
+    private final DatabaseMigrations migrations;
 
     public HospitalIndexes(MongoTemplate mongo) {
+        this(mongo, new DatabaseMigrations(mongo));
+    }
+
+    @Autowired
+    public HospitalIndexes(MongoTemplate mongo, DatabaseMigrations migrations) {
         this.mongo = mongo;
+        this.migrations = migrations;
     }
 
     @Override
@@ -33,25 +45,59 @@ public class HospitalIndexes implements ApplicationRunner {
             }
         }
         MongoCollection<Document> hospitals = mongo.getCollection("hospitalDetails");
-        MongoCollection<Document> evidence = mongo.getCollection("hospitalEvidence");
         hospitals.createIndex(
             new Document("provider", 1).append("externalId", 1),
             new IndexOptions().unique(true).name("hospital_provider_external_v1")
         );
+        migrations.runOnce(DETAIL_MIGRATION, () -> backfillDetails(hospitals));
+    }
 
+    private void backfillDetails(MongoCollection<Document> hospitals) {
+        MongoCollection<Document> evidence = mongo.getCollection("hospitalEvidence");
         // A missing source period means unknown; a fetch time is never a source period.
         evidence.updateMany(
             new Document("basePeriod", new Document("$exists", false)),
             new Document("$set", new Document("basePeriod", null))
         );
-        try (MongoCursor<Document> cursor = hospitals.find().iterator()) {
+        Document fields = new Document("location", 1)
+            .append("latitude", 1)
+            .append("longitude", 1)
+            .append("basicFetchedAt", 1)
+            .append("evidence", 1);
+        try (MongoCursor<Document> cursor = hospitals.find().projection(fields).batchSize(100).iterator()) {
+            List<Document> batch = new ArrayList<>();
             while (cursor.hasNext()) {
-                backfill(hospitals, evidence, cursor.next());
+                batch.add(cursor.next());
+                if (batch.size() == 100) {
+                    backfillBatch(hospitals, evidence, batch);
+                    batch.clear();
+                }
             }
+            if (!batch.isEmpty())
+                backfillBatch(hospitals, evidence, batch);
         }
     }
 
-    private void backfill(MongoCollection<Document> hospitals, MongoCollection<Document> evidence, Document hospital) {
+    private void backfillBatch(
+        MongoCollection<Document> hospitals,
+        MongoCollection<Document> evidence,
+        List<Document> batch
+    ) {
+        List<Object> ids = batch.stream().map(hospital -> hospital.get("_id")).toList();
+        Map<Object, List<Document>> facts = new HashMap<>();
+        try (MongoCursor<Document> cursor = evidence.find(
+            new Document("hospitalId", new Document("$in", ids)).append("kind", "BASIC")
+        ).iterator()) {
+            while (cursor.hasNext()) {
+                Document fact = cursor.next();
+                facts.computeIfAbsent(fact.get("hospitalId"), ignored -> new ArrayList<>()).add(fact);
+            }
+        }
+        for (Document hospital : batch)
+            backfill(hospitals, hospital, facts.getOrDefault(hospital.get("_id"), List.of()));
+    }
+
+    private void backfill(MongoCollection<Document> hospitals, Document hospital, List<Document> basicFacts) {
         Document filter = new Document("_id", hospital.get("_id"));
         Document changes = new Document();
         if (!hospital.containsKey("location")) {
@@ -61,9 +107,6 @@ public class HospitalIndexes implements ApplicationRunner {
             changes.put("location", location(hospital));
         }
 
-        List<Document> basicFacts = evidence
-            .find(new Document("hospitalId", hospital.get("_id")).append("kind", "BASIC"))
-            .into(new ArrayList<>());
         Object originalEvidence = hospital.get("evidence");
         Date basicTime = latestTime(basicFacts);
         if (basicTime == null && originalEvidence instanceof List<?> entries) {
@@ -117,7 +160,13 @@ public class HospitalIndexes implements ApplicationRunner {
 
         if (!changes.isEmpty()) {
             // Conditional updates cannot replace fields refreshed by a concurrent request.
-            hospitals.updateOne(filter, new Document("$set", changes));
+            if (
+                hospitals.updateOne(filter, new Document("$set", changes)).getMatchedCount() == 0 &&
+                hospitals.find(new Document("_id", hospital.get("_id"))).projection(new Document("_id", 1)).first() != null
+            )
+                throw new IllegalStateException(
+                    "Hospital details changed during migration. Retry after the active update."
+                );
         }
     }
 

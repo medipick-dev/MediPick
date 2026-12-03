@@ -29,6 +29,8 @@ app:
     kakao-client-id: ${KAKAO_CLIENT_ID:}
     kakao-client-secret: ${KAKAO_CLIENT_SECRET:}
   demo-enabled: ${DEMO_ENABLED:true}
+  migrations:
+    audit-member-contacts: ${MIGRATIONS_AUDIT_MEMBER_CONTACTS:false}
   openai:
     api-key: ${OPENAI_API_KEY:}
     model: ${OPENAI_MODEL:gpt-6.1-sol}

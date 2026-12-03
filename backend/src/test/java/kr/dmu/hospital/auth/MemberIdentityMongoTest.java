@@ -11,7 +11,9 @@ import java.util.UUID;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicBoolean;
 import kr.dmu.hospital.common.ApiException;
+import kr.dmu.hospital.common.DatabaseMigrations;
 import org.bson.Document;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
@@ -282,6 +284,7 @@ class MemberIdentityMongoTest {
 
     @Test
     void legacyContactsBackfillIndependentlyWithoutInventingMissingValues() {
+        prepareLegacyMigration();
         mongo.insert(
             new Document("_id", "admin").append("name", "관리자").append("loginId", "admin").append("role", "ADMIN"),
             "users"
@@ -343,6 +346,7 @@ class MemberIdentityMongoTest {
     @ParameterizedTest
     @ValueSource(strings = { "phone", "email" })
     void conflictingLegacyContactsStopBeforeChangingOrMigratingAnyMember(String duplicateContact) {
+        prepareLegacyMigration();
         String phoneTwo = duplicateContact.equals("phone") ? "01012345678" : "01087654321";
         String emailTwo = duplicateContact.equals("email") ? " First@EXAMPLE.com " : "second@example.com";
         mongo.insert(
@@ -389,6 +393,7 @@ class MemberIdentityMongoTest {
 
     @Test
     void blankLegacyPhonesDoNotClaimTheSamePhoneWhenEmailsAreDifferent() {
+        prepareLegacyMigration();
         for (String suffix : List.of("one", "two")) {
             mongo.insert(
                 new Document("_id", "legacy-" + suffix)
@@ -549,6 +554,7 @@ class MemberIdentityMongoTest {
     @ParameterizedTest
     @ValueSource(strings = { "phone", "email" })
     void temporaryFlagCannotHideDuplicateContactsFromStartupPreflight(String field) {
+        prepareLegacyMigration();
         mongo.insert(
             new Document("_id", "test0001")
                 .append("loginId", "test0001")
@@ -606,7 +612,9 @@ class MemberIdentityMongoTest {
         startup.run(new DefaultApplicationArguments(new String[0]));
         startup.run(new DefaultApplicationArguments(new String[0]));
         verify(tracked, never()).updateFirst(any(Query.class), any(Update.class), eq("users"));
+        verify(tracked, never()).find(any(Query.class), eq(Document.class), eq("users"));
 
+        prepareLegacyMigration();
         mongo.insert(
             new Document("_id", "legacy")
                 .append("loginId", "legacy")
@@ -626,7 +634,9 @@ class MemberIdentityMongoTest {
         clearInvocations(tracked);
         startup.run(new DefaultApplicationArguments(new String[0]));
         verify(tracked, never()).updateFirst(any(Query.class), any(Update.class), eq("users"));
+        verify(tracked, never()).find(any(Query.class), eq(Document.class), eq("users"));
 
+        prepareLegacyMigration();
         mongo.insert(
             new Document("_id", "stale")
                 .append("loginId", "stale")
@@ -645,6 +655,92 @@ class MemberIdentityMongoTest {
         clearInvocations(tracked);
         startup.run(new DefaultApplicationArguments(new String[0]));
         verify(tracked, never()).updateFirst(any(Query.class), any(Update.class), eq("users"));
+        verify(tracked, never()).find(any(Query.class), eq(Document.class), eq("users"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = { "noncanonical", "invalid", "duplicate" })
+    void explicitAuditDetectsLaterContactDriftWithoutChangingMembers(String kind) {
+        auth.register(
+            TestContactProofs.signup(mongo, registration("realmember", "기존 회원", "01012345678", "real@example.com"))
+        );
+        Document imported = new Document("_id", "imported")
+            .append("loginId", "imported")
+            .append("role", "USER")
+            .append("phone", kind.equals("invalid") ? "invalid-phone" :
+                kind.equals("duplicate") ? "010-1234-5678" : "010-8765-4321");
+        mongo.insert(imported, "users");
+        MongoTemplate tracked = spy(mongo);
+        new UserIndexes(tracked).run(new DefaultApplicationArguments(new String[0]));
+        verify(tracked, never()).find(any(Query.class), eq(Document.class), eq("users"));
+        UserIndexes audit = new UserIndexes(tracked, new DatabaseMigrations(tracked), true);
+        IllegalStateException error = assertThrows(IllegalStateException.class, () ->
+            audit.run(new DefaultApplicationArguments(new String[0]))
+        );
+        assertFalse(error.getMessage().contains(imported.getString("phone")));
+        assertEquals(imported, mongo.findById("imported", Document.class, "users"));
+        verify(tracked, never()).updateFirst(any(Query.class), any(Update.class), eq("users"));
+    }
+
+    @Test
+    void failedMigrationCanRetryAndAuditAcceptsCanonicalMembersWithoutContacts() {
+        prepareLegacyMigration();
+        mongo.insert(
+            new Document("_id", "legacy").append("loginId", "legacy").append("role", "USER")
+                .append("phone", "invalid-phone"),
+            "users"
+        );
+        mongo.insert(
+            new Document("_id", "contactless").append("loginId", "contactless").append("role", "USER"),
+            "users"
+        );
+        assertThrows(IllegalStateException.class, this::indexes);
+        mongo.getCollection("users").updateOne(
+            new Document("_id", "legacy"),
+            new Document("$set", new Document("phone", "010-1234-5678"))
+        );
+        indexes();
+        assertEquals("01012345678", mongo.findById("legacy", Document.class, "users").getString("phone"));
+        assertFalse(mongo.findById("contactless", Document.class, "users").containsKey("memberIdentityClaimed"));
+        assertDoesNotThrow(() -> new UserIndexes(mongo, new DatabaseMigrations(mongo), true)
+            .run(new DefaultApplicationArguments(new String[0])));
+        assertEquals("COMPLETE", mongo.findById(UserIndexes.MEMBER_MIGRATION, Document.class,
+            DatabaseMigrations.COLLECTION).getString("status"));
+    }
+
+    @Test
+    void migrationDoesNotOverwriteAContactChangedAfterItsPreflight() {
+        prepareLegacyMigration();
+        mongo.insert(
+            new Document("_id", "legacy").append("loginId", "legacy").append("role", "USER")
+                .append("name", "Legacy Member").append("phone", "010-1234-5678")
+                .append("email", "old@example.com"),
+            "users"
+        );
+        MongoTemplate tracked = spy(mongo);
+        AtomicBoolean firstWrite = new AtomicBoolean(true);
+        doAnswer(invocation -> {
+            if (firstWrite.compareAndSet(true, false)) {
+                mongo.getCollection("users").updateOne(
+                    new Document("_id", "legacy"),
+                    new Document("$set", new Document("email", "new@example.com")
+                        .append("emailNormalized", "new@example.com").append("memberIdentityClaimed", true))
+                );
+            }
+            return invocation.callRealMethod();
+        }).when(tracked).updateFirst(any(Query.class), any(Update.class), eq("users"));
+        IllegalStateException error = assertThrows(IllegalStateException.class, () ->
+            new UserIndexes(tracked).run(new DefaultApplicationArguments(new String[0]))
+        );
+        assertTrue(error.getMessage().contains("changed during migration"));
+        Document changed = mongo.findById("legacy", Document.class, "users");
+        assertEquals("new@example.com", changed.getString("email"));
+        assertEquals("new@example.com", changed.getString("emailNormalized"));
+        assertEquals("010-1234-5678", changed.getString("phone"));
+        indexes();
+        Document retried = mongo.findById("legacy", Document.class, "users");
+        assertEquals("new@example.com", retried.getString("emailNormalized"));
+        assertEquals("01012345678", retried.getString("phone"));
     }
 
     @Test
@@ -677,6 +773,7 @@ class MemberIdentityMongoTest {
 
     @Test
     void concurrentStartupPreservesContactsAndMigratesOneTemporarySignup() throws Exception {
+        prepareLegacyMigration();
         mongo
             .getCollection("users")
             .createIndex(
@@ -832,6 +929,12 @@ class MemberIdentityMongoTest {
 
     private void indexes() {
         new UserIndexes(mongo).run(new DefaultApplicationArguments(new String[0]));
+    }
+
+    private void prepareLegacyMigration() {
+        // These fixtures add pre-upgrade documents after setUp has installed the indexes.
+        mongo.getCollection(DatabaseMigrations.COLLECTION)
+            .deleteOne(new Document("_id", UserIndexes.MEMBER_MIGRATION));
     }
 
     private long count(String collection) {

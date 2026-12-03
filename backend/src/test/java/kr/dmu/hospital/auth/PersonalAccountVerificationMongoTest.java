@@ -18,6 +18,7 @@ import org.bson.Document;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.springframework.boot.DefaultApplicationArguments;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.data.mongodb.MongoTransactionManager;
 import org.springframework.data.mongodb.core.MongoTemplate;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
@@ -166,6 +167,29 @@ class PersonalAccountVerificationMongoTest {
         assertNull(receipt(valid));
         assertNotNull(receipt(wrong));
         assertThrows(JwtException.class, () -> auth.authenticate(token));
+    }
+
+    @Test
+    void firstEmailForContactlessLegacyMemberImmediatelyClaimsItsUniqueIdentity() {
+        mongo.insert(
+            new Document("_id", "legacy").append("loginId", "legacy").append("name", "기존 회원")
+                .append("role", "USER").append("authProvider", "LOCAL")
+                .append("passwordHash", passwords.encode(CURRENT)).append("tokenVersion", 0),
+            "users"
+        );
+        String token = (String) auth.login(Map.of("loginId", "legacy", "password", CURRENT)).get("token");
+        authenticate(token);
+        String proof = TestContactProofs.seed(mongo, "EMAIL_CHANGE", "EMAIL", "legacy@example.com", "legacy", 0);
+        auth.changeEmail(Map.of("email", " Legacy@Example.com ", "emailVerificationToken", proof));
+        Document changed = mongo.findById("legacy", Document.class, "users");
+        assertEquals(true, changed.getBoolean("memberIdentityClaimed"));
+        assertEquals("legacy@example.com", changed.getString("emailNormalized"));
+        assertFalse(changed.containsKey("phone"));
+        assertThrows(DuplicateKeyException.class, () -> mongo.insert(
+            new Document("_id", "duplicate").append("loginId", "duplicate").append("role", "USER")
+                .append("memberIdentityClaimed", true).append("emailNormalized", "legacy@example.com"),
+            "users"
+        ));
     }
 
     @Test

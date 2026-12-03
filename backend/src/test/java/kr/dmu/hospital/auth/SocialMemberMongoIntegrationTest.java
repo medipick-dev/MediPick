@@ -9,6 +9,7 @@ import java.util.UUID;
 import java.util.concurrent.Callable;
 import java.util.concurrent.Executors;
 import kr.dmu.hospital.common.ApiException;
+import kr.dmu.hospital.common.DatabaseMigrations;
 import org.bson.Document;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
@@ -168,6 +169,7 @@ class SocialMemberMongoIntegrationTest {
 
     @Test
     void emailNeverLinksAccountsAndRequestCannotChooseIdentityOrAdmin() {
+        prepareLegacyMigration();
         mongo.insert(
             new Document("_id", "existing-admin")
                 .append("loginId", "admin")
@@ -367,6 +369,7 @@ class SocialMemberMongoIntegrationTest {
 
     @Test
     void legacyPendingMemberMovesToMinimalTemporarySignupWithoutChangingCompletedMembers() {
+        prepareLegacyMigration();
         Map<String, Object> completed = auth.register(
             TestContactProofs.signup(
                 mongo,
@@ -417,6 +420,7 @@ class SocialMemberMongoIntegrationTest {
     @ParameterizedTest
     @ValueSource(strings = { "reservations", "requests", "reservationEvents" })
     void legacyPendingWithReferencesIsPreservedAndMigrationStops(String collection) {
+        prepareLegacyMigration();
         Document original = new Document("_id", "legacy")
             .append("loginId", "legacy_google")
             .append("role", "USER")
@@ -437,6 +441,12 @@ class SocialMemberMongoIntegrationTest {
         );
         assertEquals(original, mongo.findById("legacy", Document.class, "users"));
         assertEquals(0, mongo.getCollection("social_signups").countDocuments());
+    }
+
+    private void prepareLegacyMigration() {
+        // Install old documents before the first migration, while retaining the fixture indexes.
+        mongo.getCollection(DatabaseMigrations.COLLECTION)
+            .deleteOne(new Document("_id", UserIndexes.MEMBER_MIGRATION));
     }
 
     @Test

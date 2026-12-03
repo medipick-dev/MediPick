@@ -1,5 +1,9 @@
 package kr.dmu.hospital.integration;
 
+import java.io.BufferedReader;
+import java.io.IOException;
+import java.io.InputStreamReader;
+import java.nio.charset.StandardCharsets;
 import java.text.Normalizer;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -13,6 +17,8 @@ import java.util.regex.Pattern;
 final class ChatRegion {
 
     private static final Map<String, String> ALIASES = new LinkedHashMap<>();
+    private static final Map<String, String> PROVINCE_CODES = new LinkedHashMap<>();
+    private static final Map<String, Map<String, String>> CITIES = loadCities();
     private static final String SHORT_AREAS =
         "수원|용인|성남|고양|과천|안양|안산|부천|광명|영통|강남|마포|송파|종로|해운대";
     private static final Pattern DETAIL = Pattern.compile(
@@ -35,24 +41,24 @@ final class ChatRegion {
     private static final List<String> ORDERED_ALIASES;
 
     static {
-        aliases("서울", "서울", "서울특별시");
-        aliases("부산", "부산", "부산광역시");
-        aliases("대구", "대구", "대구광역시");
-        aliases("인천", "인천", "인천광역시");
+        aliases("서울", "110000", "서울", "서울특별시");
+        aliases("부산", "210000", "부산", "부산광역시");
+        aliases("대구", "230000", "대구", "대구광역시");
+        aliases("인천", "220000", "인천", "인천광역시");
         // Bare 광주 is ambiguous between the metropolitan city and Gyeonggi's city.
-        aliases("광주광역시", "광주광역시");
-        aliases("대전", "대전", "대전광역시");
-        aliases("울산", "울산", "울산광역시");
-        aliases("세종", "세종", "세종시", "세종특별자치시");
-        aliases("경기도", "경기", "경기도");
-        aliases("강원", "강원", "강원도", "강원특별자치도");
-        aliases("충청북도", "충북", "충청북도");
-        aliases("충청남도", "충남", "충청남도");
-        aliases("전북특별자치도", "전북", "전라북도", "전북특별자치도");
-        aliases("전라남도", "전남", "전라남도");
-        aliases("경상북도", "경북", "경상북도");
-        aliases("경상남도", "경남", "경상남도");
-        aliases("제주특별자치도", "제주", "제주도", "제주특별자치도");
+        aliases("광주광역시", "240000", "광주광역시");
+        aliases("대전", "250000", "대전", "대전광역시");
+        aliases("울산", "260000", "울산", "울산광역시");
+        aliases("세종", "410000", "세종", "세종시", "세종특별자치시");
+        aliases("경기도", "310000", "경기", "경기도");
+        aliases("강원", "320000", "강원", "강원도", "강원특별자치도");
+        aliases("충청북도", "330000", "충북", "충청북도");
+        aliases("충청남도", "340000", "충남", "충청남도");
+        aliases("전북특별자치도", "350000", "전북", "전라북도", "전북특별자치도");
+        aliases("전라남도", "360000", "전남", "전라남도");
+        aliases("경상북도", "370000", "경북", "경상북도");
+        aliases("경상남도", "380000", "경남", "경상남도");
+        aliases("제주특별자치도", "390000", "제주", "제주도", "제주특별자치도");
         ALIASES.put("수도권", "수도권");
         ORDERED_ALIASES = ALIASES.keySet().stream().sorted(Comparator.comparingInt(String::length).reversed()).toList();
         START = Pattern.compile(
@@ -66,11 +72,44 @@ final class ChatRegion {
     private ChatRegion() {
     }
 
-    private static void aliases(String canonical, String... names) {
+    private static void aliases(String canonical, String provinceCode, String... names) {
+        PROVINCE_CODES.put(canonical, provinceCode);
         for (String name : names) {
             ALIASES.put(name, canonical);
             ALIASES.put(name + "권", canonical);
         }
+    }
+
+    private static Map<String, Map<String, String>> loadCities() {
+        Map<String, Map<String, String>> result = new LinkedHashMap<>();
+        var file = ChatRegion.class.getResourceAsStream("/hira-signup-districts.tsv");
+        if (file == null)
+            throw new IllegalStateException("HIRA 시군구 코드표가 없습니다.");
+        try (var reader = new BufferedReader(new InputStreamReader(file, StandardCharsets.UTF_8))) {
+            for (String line; (line = reader.readLine()) != null; ) {
+                if (line.startsWith("#") || line.isBlank())
+                    continue;
+                String[] fields = line.split("\t");
+                String city = fields[1].split(" ")[0];
+                if (!city.endsWith("시") && !city.endsWith("군"))
+                    continue;
+                result.computeIfAbsent(fields[0], unused -> new LinkedHashMap<>())
+                    .put(city.substring(0, city.length() - 1), city);
+            }
+        } catch (IOException error) {
+            throw new IllegalStateException("HIRA 시군구 코드표를 읽을 수 없습니다.", error);
+        }
+        return result;
+    }
+
+    private static String cityDetail(String province, String detail) {
+        Map<String, String> cities = CITIES.get(PROVINCE_CODES.get(province));
+        if (cities == null)
+            return detail;
+        int separator = detail.indexOf(' ');
+        String first = separator < 0 ? detail : detail.substring(0, separator);
+        String city = cities.get(first);
+        return city == null ? detail : city + (separator < 0 ? "" : detail.substring(separator));
     }
 
     /** Accepts an area fragment only. A whole request such as '경기도에서 받고 싶어' is rejected. */
@@ -88,10 +127,8 @@ final class ChatRegion {
             String tail = value.substring(alias.length()).trim();
             if (tail.isBlank())
                 return ALIASES.get(alias);
-            if (
-                "경기도".equals(ALIASES.get(alias)) && (tail.equals("광주") || tail.equals("광주시"))
-            )
-                return "경기도 광주시";
+            // Expand only a known city/county in this province; keep every requested detail.
+            tail = cityDetail(ALIASES.get(alias), tail);
             if (validDetails(tail, true))
                 return ALIASES.get(alias) + " " + tail;
         }
@@ -157,7 +194,7 @@ final class ChatRegion {
                 for (int length = token.length(); length > 0; length--) {
                     String part = token.substring(0, length);
                     if (
-                        (validDetails(part, true) || part.equals("광주") && normalize(fragment).equals("경기도")) &&
+                        !normalize(fragment + " " + part).isBlank() &&
                         rightBoundary(token, length)
                     ) {
                         accepted = part;

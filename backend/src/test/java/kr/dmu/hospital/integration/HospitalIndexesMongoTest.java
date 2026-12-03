@@ -1,9 +1,16 @@
 package kr.dmu.hospital.integration;
 
 import com.mongodb.MongoWriteException;
+import com.mongodb.ConnectionString;
+import com.mongodb.MongoClientSettings;
 import com.mongodb.client.MongoClient;
 import com.mongodb.client.MongoClients;
+import com.mongodb.client.MongoCollection;
+import com.mongodb.event.CommandListener;
+import com.mongodb.event.CommandStartedEvent;
+import kr.dmu.hospital.common.DatabaseMigrations;
 import org.bson.Document;
+import org.bson.conversions.Bson;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -13,7 +20,11 @@ import org.springframework.data.mongodb.core.MongoTemplate;
 import java.util.Date;
 import java.util.List;
 import java.util.UUID;
+import java.util.ArrayList;
+import java.util.concurrent.atomic.AtomicInteger;
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.*;
+import static org.mockito.ArgumentMatchers.any;
 
 /** Real local MongoDB only; never opens or drops the application's database. */
 @EnabledIfEnvironmentVariable(named = "MONGODB_TEST_URI", matches = "^mongodb://(?:127\\.0\\.0\\.1|localhost):\\d+/.*$")
@@ -22,6 +33,8 @@ class HospitalIndexesMongoTest {
     private MongoClient client;
     private MongoTemplate mongo;
     private String database;
+    private final AtomicInteger detailReads = new AtomicInteger();
+    private final AtomicInteger evidenceReads = new AtomicInteger();
 
     @BeforeEach
     void setUp() {
@@ -29,8 +42,22 @@ class HospitalIndexesMongoTest {
         if (uri == null || !uri.matches("^mongodb://(?:127\\.0\\.0\\.1|localhost):\\d+/.*$")) {
             throw new IllegalStateException("Schema tests require an explicit local MongoDB URI.");
         }
-        client = MongoClients.create(uri);
         database = "hospital_schema_test_" + UUID.randomUUID().toString().replace("-", "");
+        client = MongoClients.create(MongoClientSettings.builder()
+            .applyConnectionString(new ConnectionString(uri))
+            .addCommandListener(new CommandListener() {
+                @Override
+                public void commandStarted(CommandStartedEvent event) {
+                    if (!database.equals(event.getDatabaseName()) || !"find".equals(event.getCommandName()))
+                        return;
+                    String collection = event.getCommand().getString("find").getValue();
+                    if ("hospitalDetails".equals(collection))
+                        detailReads.incrementAndGet();
+                    if ("hospitalEvidence".equals(collection))
+                        evidenceReads.incrementAndGet();
+                }
+            })
+            .build());
         mongo = new MongoTemplate(client, database);
     }
 
@@ -168,14 +195,66 @@ class HospitalIndexesMongoTest {
     }
 
     @Test
-    void migrationIsIdempotentAndDoesNotAddCollectionsBeyondHospitalSchema() {
+    void completedMigrationSkipsDataReadsOnTheNextServerStart() {
         insert(hospital("h", "a").append("evidence", List.of(fact("basic", "h", "BASIC", new Date(1000)))));
         migrate();
         Document first = get("h");
+        detailReads.set(0);
+        evidenceReads.set(0);
         migrate();
+        assertEquals(0, detailReads.get());
+        assertEquals(0, evidenceReads.get());
         assertEquals(first, get("h"));
-        assertEquals(2, mongo.getCollectionNames().size());
+        assertEquals(3, mongo.getCollectionNames().size());
+        assertEquals("COMPLETE", mongo.getCollection(DatabaseMigrations.COLLECTION)
+            .find(new Document("_id", HospitalIndexes.DETAIL_MIGRATION)).first().getString("status"));
         assertEquals(1, mongo.getCollection("hospitalDetails").countDocuments());
+    }
+
+    @Test
+    void initialMigrationReadsEvidenceInBatchesInsteadOfOncePerHospital() {
+        List<Document> hospitals = new ArrayList<>();
+        List<Document> facts = new ArrayList<>();
+        for (int index = 0; index < 205; index++) {
+            String id = "hospital-" + index;
+            hospitals.add(hospital(id, id).append("latitude", 37).append("longitude", 127));
+            facts.add(fact("fact-" + index, id, "BASIC", new Date(1000)));
+        }
+        mongo.getCollection("hospitalDetails").insertMany(hospitals);
+        mongo.getCollection("hospitalEvidence").insertMany(facts);
+        migrate();
+        assertEquals(1, detailReads.get());
+        assertEquals(3, evidenceReads.get());
+        assertEquals(205, mongo.getCollection("hospitalDetails").countDocuments(
+            new Document("basicFetchedAt", new Date(1000))
+                .append("location", new Document("latitude", 37.0).append("longitude", 127.0))
+        ));
+    }
+
+    @Test
+    void concurrentRefreshIsPreservedAndDoesNotMarkIncompleteRepairsComplete() {
+        insert(hospital("h", "a").append("latitude", 37).append("longitude", 127)
+            .append("evidence", List.of(fact("old", "h", "BASIC", new Date(1000)))));
+        Document fresh = fact("fresh", "h", "DEPARTMENT", new Date(2000)).append("basePeriod", null);
+        MongoTemplate observed = spy(mongo);
+        MongoCollection<Document> details = spy(mongo.getCollection("hospitalDetails"));
+        doReturn(details).when(observed).getCollection("hospitalDetails");
+        doAnswer(call -> {
+            mongo.getCollection("hospitalDetails").updateOne(
+                new Document("_id", "h"),
+                new Document("$set", new Document("evidence", List.of(fresh)))
+            );
+            return call.callRealMethod();
+        }).when(details).updateOne(any(Bson.class), any(Bson.class));
+        assertThrows(IllegalStateException.class, () -> new HospitalIndexes(observed).run(
+            new DefaultApplicationArguments(new String[0])
+        ));
+        assertEquals(List.of(fresh), get("h").getList("evidence", Document.class));
+        assertEquals("FAILED", mongo.getCollection(DatabaseMigrations.COLLECTION)
+            .find(new Document("_id", HospitalIndexes.DETAIL_MIGRATION)).first().getString("status"));
+        migrate();
+        assertEquals(new Document("latitude", 37.0).append("longitude", 127.0), get("h").get("location"));
+        assertEquals(List.of(fresh), get("h").getList("evidence", Document.class));
     }
 
     private Document hospital(String id, String externalId) {

@@ -300,6 +300,50 @@ class ChatToolsTest {
     }
 
     @Test
+    void provinceAndBareCitySearchesRetainEveryExplicitAreaWithoutUsingGps() {
+        when(
+            recommendations.recommendRegistered(
+                anyString(),
+                anyString(),
+                anyString(),
+                anyBoolean(),
+                nullable(Double.class),
+                nullable(Double.class),
+                anySet()
+            )
+        ).thenReturn(Map.of("items", List.of()));
+        Map<String, String> cases = Map.of(
+            "경기 화성", "경기도 화성시",
+            "충북 청주", "충청북도 청주시",
+            "전북 전주", "전북특별자치도 전주시",
+            "충북 청주 흥덕구", "충청북도 청주시 흥덕구",
+            "경기 화성 동탄동", "경기도 화성시 동탄동"
+        );
+        cases.forEach((input, expected) -> {
+            var result = tools.execute("search_hospitals", searchArgs().put("region", input), member, 37.58, 127.0);
+            assertEquals(expected, result.facts().get("region"));
+            verify(recommendations).recommendRegistered("01", expected, "CLINIC", false, null, null, Set.of());
+        });
+        verifyNoMoreInteractions(recommendations);
+        verifyNoInteractions(history, booking);
+    }
+
+    @Test
+    void invalidProvinceCityFragmentsCannotBecomeProvinceOnlyOrGpsSearches() {
+        for (String region : List.of(
+            "경기 허리 통증",
+            "충북 두통",
+            "전북 기침",
+            "충북 청주에서 찾아주세요",
+            "경기 화성 말고",
+            "전북 전주 제외",
+            "경기 청주"
+        ))
+            assertStatus(400, () -> tools.execute("search_hospitals", searchArgs().put("region", region), member, 37.58, 127.0));
+        verifyNoInteractions(history, recommendations, booking);
+    }
+
+    @Test
     void invalidSearchConditionsCannotReachTheDatabaseServices() {
         for (ObjectNode args : List.of(
             searchArgs().put("region", ""),
