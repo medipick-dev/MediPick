@@ -125,23 +125,26 @@ flowchart LR
 
 | 자료 | 위치 |
 | --- | --- |
-| 기획서·차수별 보고서 원본 | [기획서](docs/reports/기획서.pdf) · [1차](docs/reports/1차%20보고서.pdf) · [2차](docs/reports/2차%20보고서.pdf) · [3차](docs/reports/3차%20보고서.pdf), [자료 안내](docs/reports/README.md) |
+| 기획서·차수별 보고서 원본 | [기획서](docs/reports/기획서.pdf) · [1차](docs/reports/1차%20보고서.pdf) · [2차](docs/reports/2차%20보고서.pdf) · [3차](docs/reports/3차%20보고서.pdf), [자료 안내](docs/reports/README.md). 1~3차 보고서 작성: 박다윗 |
+| 결과보고서 | [결과보고서.pdf](docs/reports/결과보고서.pdf) (2026-12-03, 18쪽), 작성: 박다윗 |
 | 기준 기획서 | [노션 서비스 기획과 범위 및 첨부 PDF](https://app.notion.com/p/879b8822a70f82f789298129ce73194d), 팀 접근 권한 필요 |
 | 저장소 계획서 | [docs/project-plan.md](docs/project-plan.md) |
-| 발표자료 | [docs/presentation/](docs/presentation/README.md), 작성 예정 |
+| 발표자료 | [메디픽 발표.html](docs/presentation/메디픽%20발표.html) · [자료 안내](docs/presentation/README.md), 작성: 박다윗 |
 | 제출 점검 | [docs/submission-checklist.md](docs/submission-checklist.md) |
 
-첨부 PDF는 작성 당시의 원본이며, 현재 구현은 이 README와 연결된 기술 문서를 기준으로 확인합니다. 발표자료는 아직 작성 전입니다. 준비 일정은 [프로젝트 계획서](docs/project-plan.md)에서 관리합니다.
+첨부 PDF는 작성 당시의 원본이며, 현재 구현은 이 README와 연결된 기술 문서를 기준으로 확인합니다. 발표자료는 브라우저에서 열어 클릭·방향키로 넘깁니다. 준비 일정은 [프로젝트 계획서](docs/project-plan.md)에서 관리합니다.
 
 ## 6. 시연 동영상
 
-영상 URL은 미정입니다. [시연 시나리오](docs/demo-script.md)를 기준으로 구현 완료 후 촬영합니다.
+[메디픽 시연 영상 (YouTube, 2분 29초)](https://youtu.be/WwhnUVWAc9I)
+
+병원 찾기 → 로그인·접근 권한 → 회원가입 → 로그인 실패(401)·성공 → 내 예약 → 예약 → 같은 시각 중복 예약 차단(409) → 로그아웃 순서로, 발표자료의 흐름을 운영 사이트에서 보여 줍니다. 시연 계정의 이메일·전화번호는 가려서 촬영했고, 촬영 중 만든 예약은 촬영 후 취소했습니다.
 
 ## 7. 팀원 소개
 
 | 이름 | 맡은 일 | GitHub |
 | --- | --- | --- |
-| 박다윗 | 작업별 담당과 기여를 PR·프로젝트 기록에 정리 | [DavidPark04](https://github.com/DavidPark04) |
+| 박&#8288;다&#8288;윗 | **서비스 기획·범위 설정** — 사용자 흐름·필수/확장 기능 범위 정의, 노션 서비스 기획·주차별 일정·팀 규칙 구성<br><br>**DB 설계·요청 처리 구조 문서화** — MongoDB ERD와 핵심 컬렉션 정의, 무결성 제약·인덱스, 예약 트랜잭션 처리 설계 정리. 필터·CORS·Spring Security/JWT·AOP·전역 예외 처리로 이어지는 요청 처리 구조와 시스템 아키텍처·데이터 흐름 도식화<br><br>**기획서·보고서 작성** — 1차(11/20)·2차(11/23)·3차(11/30) 기획서와 결과보고서(12/3) 작성, 화면 설계·기능 구조도·메뉴별 권한·REST API 정리, 구현 변경에 맞춘 개정<br><br>**저장소·협업 체계 설계** — 초기 폴더 구조, 브랜치 전략, 협업 규칙(CONTRIBUTING), Issue·PR 템플릿, 커밋 규칙<br><br>**초기 CI·배포 구성** — 저장소 검사 워크플로·문서 링크 검사 스크립트, Vercel 사전 안내 화면과 첫 운영 배포<br><br>**발표·시연 자료** — 최종 발표자료, 교수님 미팅용 코드 흐름 설명 자료, 시연 영상 제작<br><br>**운영 점검·개선** — 운영 사이트 점검(HTTPS·새로고침·CORS·오류 응답)과 제출 점검 기록, 서버 시작 지연으로 인한 `/api/health` 503 개선(#120), 링크 공유 미리보기 추가(#121) | [DavidPark04](https://github.com/DavidPark04) |
 | 김&#8288;도&#8288;형 | **화면 설계·구현** — React 컴포넌트 UI, 스크롤 연동 인터랙션(Scrollytelling), PC·모바일 반응형 레이아웃<br><br>**백엔드·데이터 모델링** — Spring Boot REST API·MongoDB 연동, 데이터 모델 설계, CORS·JWT·Spring AOP·전역 예외 처리<br><br>**회원 인증·계정 관리** — 일반·카카오·구글 인증, SMS·이메일 인증, 중복 가입 방지, 계정 복구·정보 변경·탈퇴<br><br>**병원 정보 연동·검색** — 사업자번호·공공 API 대조·정규화·자동 입력, 조건별 검색·정렬·페이지네이션, 상세·지도·길찾기<br><br>**의료진·예약 관리** — 의료진·진료 스케줄·정원 관리, 예약 생성·일정 변경·취소·진료 완료 처리<br><br>**리뷰·평점 시스템** — 병원·의료진 리뷰, 평균 평점 집계, 좋아요·정렬, 사용자별 리뷰 이력 관리<br><br>**LLM 기반 상담·예약 연계** — 도구 호출 기반 DB 조회, 진료 이력·진료과·지역·병원 규모에 따른 대화형 추천, 채팅 내 예약 흐름<br><br>**운영·데이터 정합성 관리** — 관리자 회원 관리, 지역별 배치 동기화, 시연 데이터 구성, DB 용량·데이터 연결 정합성 검증<br><br>**테스트·CI/CD·기술 문서화** — 단위·통합·회귀 테스트, GitHub Actions·Vercel 배포, README·API 명세·DB 스키마·아키텍처 문서 | [do-hyng](https://github.com/do-hyng) |
 
 ## 8. 배포 URL
@@ -200,7 +203,7 @@ MediPick/
 │   ├── hospital-catalog.md                    # 가입 병원 저장 구조와 기존 데이터 전환
 │   ├── progress-and-next.md                   # 현재 구현·검증과 남은 작업
 │   ├── reports/                              # 기획서·1·2·3차 보고서 PDF 원본
-│   └── presentation/                          # 발표자료 안내
+│   └── presentation/                          # 발표자료와 안내
 ├── infra/                                      # 배포·환경변수·OAuth·지도 설정 안내
 ├── scripts/                                    # 로컬 실행·검증·운영 데이터 관리 도구
 │   ├── start.mjs                              # 로컬 MongoDB·백엔드·프론트엔드 실행
