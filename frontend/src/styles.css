@@ -4571,7 +4571,6 @@ svg {
 .member-table time {
     font-size: 0.8125rem;
     color: var(--muted);
-    white-space: nowrap;
 }
 .self-badge {
     display: inline-block;
@@ -4770,6 +4769,9 @@ svg {
     }
     .member-table td[data-label='회원 구분'] {
         min-width: 6.5em;
+    }
+    .member-table time {
+        white-space: nowrap;
     }
 }
 @media (max-width: 1000px) {
