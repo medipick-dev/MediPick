@@ -1403,8 +1403,11 @@ svg {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    width: 22px;
+    flex-shrink: 0;
+    min-width: 22px;
     height: 22px;
+    padding: 0 6px;
+    white-space: nowrap;
     background: #eff1f4;
     color: #586572;
     font-size: 0.75rem;
@@ -4561,12 +4564,14 @@ svg {
     border-bottom: 1px solid var(--line);
     overflow-wrap: anywhere;
 }
+.member-table td[data-label='회원 구분'],
 .member-table td:last-child {
     white-space: nowrap;
 }
 .member-table time {
     font-size: 0.8125rem;
     color: var(--muted);
+    white-space: nowrap;
 }
 .self-badge {
     display: inline-block;
@@ -4762,6 +4767,9 @@ svg {
     }
     .member-table td:nth-child(5) {
         white-space: nowrap;
+    }
+    .member-table td[data-label='회원 구분'] {
+        min-width: 6.5em;
     }
 }
 @media (max-width: 1000px) {
