@@ -11,7 +11,9 @@ import org.springframework.data.mongodb.core.MongoTemplate;
 import org.springframework.stereotype.Component;
 import java.util.ArrayList;
 import java.util.Date;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 
 /** Selected-hospital detail cache schema, version 1. Existing facts are retained. */
@@ -44,14 +46,23 @@ public class HospitalIndexes implements ApplicationRunner {
             new Document("basePeriod", new Document("$exists", false)),
             new Document("$set", new Document("basePeriod", null))
         );
+        // One read of BASIC facts replaces a lookup per hospital, which kept startup (and /api/health) waiting.
+        Map<Object, List<Document>> basicFactsByHospital = new HashMap<>();
+        try (MongoCursor<Document> cursor = evidence.find(new Document("kind", "BASIC")).iterator()) {
+            while (cursor.hasNext()) {
+                Document fact = cursor.next();
+                basicFactsByHospital.computeIfAbsent(fact.get("hospitalId"), id -> new ArrayList<>()).add(fact);
+            }
+        }
         try (MongoCursor<Document> cursor = hospitals.find().iterator()) {
             while (cursor.hasNext()) {
-                backfill(hospitals, evidence, cursor.next());
+                Document hospital = cursor.next();
+                backfill(hospitals, hospital, basicFactsByHospital.getOrDefault(hospital.get("_id"), List.of()));
             }
         }
     }
 
-    private void backfill(MongoCollection<Document> hospitals, MongoCollection<Document> evidence, Document hospital) {
+    private void backfill(MongoCollection<Document> hospitals, Document hospital, List<Document> basicFacts) {
         Document filter = new Document("_id", hospital.get("_id"));
         Document changes = new Document();
         if (!hospital.containsKey("location")) {
@@ -61,9 +72,6 @@ public class HospitalIndexes implements ApplicationRunner {
             changes.put("location", location(hospital));
         }
 
-        List<Document> basicFacts = evidence
-            .find(new Document("hospitalId", hospital.get("_id")).append("kind", "BASIC"))
-            .into(new ArrayList<>());
         Object originalEvidence = hospital.get("evidence");
         Date basicTime = latestTime(basicFacts);
         if (basicTime == null && originalEvidence instanceof List<?> entries) {
