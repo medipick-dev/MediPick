@@ -195,6 +195,27 @@ class HospitalIndexesMongoTest {
     }
 
     @Test
+    void groupsBasicEvidenceByHospitalWithoutMixingOtherHospitalsOrDetailKinds() {
+        Date old = new Date(1000),
+            mine = new Date(2000),
+            other = new Date(5000);
+        insert(hospital("mine", "a"));
+        insert(hospital("other", "b"));
+        insert(hospital("none", "c"));
+        mongo.getCollection("hospitalEvidence").insertOne(fact("mine-basic", "mine", "BASIC", mine));
+        mongo.getCollection("hospitalEvidence").insertOne(fact("mine-old", "mine", "BASIC", old));
+        mongo.getCollection("hospitalEvidence").insertOne(fact("mine-detail", "mine", "DEPARTMENT", new Date(9000)));
+        mongo.getCollection("hospitalEvidence").insertOne(fact("other-basic", "other", "BASIC", other));
+        migrate();
+        assertEquals(mine, get("mine").getDate("basicFetchedAt"));
+        assertEquals("mine-basic", get("mine").getList("evidence", Document.class).getFirst().getString("_id"));
+        assertEquals(other, get("other").getDate("basicFetchedAt"));
+        assertEquals("other-basic", get("other").getList("evidence", Document.class).getFirst().getString("_id"));
+        assertNull(get("none").get("basicFetchedAt"));
+        assertFalse(get("none").containsKey("evidence"));
+    }
+
+    @Test
     void completedMigrationSkipsDataReadsOnTheNextServerStart() {
         insert(hospital("h", "a").append("evidence", List.of(fact("basic", "h", "BASIC", new Date(1000)))));
         migrate();
@@ -212,7 +233,7 @@ class HospitalIndexesMongoTest {
     }
 
     @Test
-    void initialMigrationReadsEvidenceInBatchesInsteadOfOncePerHospital() {
+    void initialMigrationReadsBasicEvidenceOnceInsteadOfOncePerHospital() {
         List<Document> hospitals = new ArrayList<>();
         List<Document> facts = new ArrayList<>();
         for (int index = 0; index < 205; index++) {
@@ -224,7 +245,7 @@ class HospitalIndexesMongoTest {
         mongo.getCollection("hospitalEvidence").insertMany(facts);
         migrate();
         assertEquals(1, detailReads.get());
-        assertEquals(3, evidenceReads.get());
+        assertEquals(1, evidenceReads.get());
         assertEquals(205, mongo.getCollection("hospitalDetails").countDocuments(
             new Document("basicFetchedAt", new Date(1000))
                 .append("location", new Document("latitude", 37.0).append("longitude", 127.0))

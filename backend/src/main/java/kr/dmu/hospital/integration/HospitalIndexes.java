@@ -59,42 +59,25 @@ public class HospitalIndexes implements ApplicationRunner {
             new Document("basePeriod", new Document("$exists", false)),
             new Document("$set", new Document("basePeriod", null))
         );
+        // Preserve the one-pass evidence lookup; the completed version skips both scans on later starts.
+        Map<Object, List<Document>> basicFactsByHospital = new HashMap<>();
+        try (MongoCursor<Document> cursor = evidence.find(new Document("kind", "BASIC")).iterator()) {
+            while (cursor.hasNext()) {
+                Document fact = cursor.next();
+                basicFactsByHospital.computeIfAbsent(fact.get("hospitalId"), id -> new ArrayList<>()).add(fact);
+            }
+        }
         Document fields = new Document("location", 1)
             .append("latitude", 1)
             .append("longitude", 1)
             .append("basicFetchedAt", 1)
             .append("evidence", 1);
         try (MongoCursor<Document> cursor = hospitals.find().projection(fields).batchSize(100).iterator()) {
-            List<Document> batch = new ArrayList<>();
             while (cursor.hasNext()) {
-                batch.add(cursor.next());
-                if (batch.size() == 100) {
-                    backfillBatch(hospitals, evidence, batch);
-                    batch.clear();
-                }
-            }
-            if (!batch.isEmpty())
-                backfillBatch(hospitals, evidence, batch);
-        }
-    }
-
-    private void backfillBatch(
-        MongoCollection<Document> hospitals,
-        MongoCollection<Document> evidence,
-        List<Document> batch
-    ) {
-        List<Object> ids = batch.stream().map(hospital -> hospital.get("_id")).toList();
-        Map<Object, List<Document>> facts = new HashMap<>();
-        try (MongoCursor<Document> cursor = evidence.find(
-            new Document("hospitalId", new Document("$in", ids)).append("kind", "BASIC")
-        ).iterator()) {
-            while (cursor.hasNext()) {
-                Document fact = cursor.next();
-                facts.computeIfAbsent(fact.get("hospitalId"), ignored -> new ArrayList<>()).add(fact);
+                Document hospital = cursor.next();
+                backfill(hospitals, hospital, basicFactsByHospital.getOrDefault(hospital.get("_id"), List.of()));
             }
         }
-        for (Document hospital : batch)
-            backfill(hospitals, hospital, facts.getOrDefault(hospital.get("_id"), List.of()));
     }
 
     private void backfill(MongoCollection<Document> hospitals, Document hospital, List<Document> basicFacts) {
