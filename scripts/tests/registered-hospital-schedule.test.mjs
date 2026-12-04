@@ -4,8 +4,11 @@ import { readFile } from 'node:fs/promises';
 import {
     PLANS,
     selectPlan,
+    validateScheduledDate,
     refreshWorkflowRepository,
-    requireRefreshRun
+    requireRefreshRun,
+    fetchRefreshRun,
+    safePlanFailure
 } from '../registered-hospital-schedule.mjs';
 import { REPOSITORY_ID } from '../github-repository.mjs';
 
@@ -55,7 +58,7 @@ test('renamed registered refresh keeps original-run checks and rejects different
     }
 });
 
-test('each UTC16 trigger selects the same original KST01 weekday and exact old regional allocation', () => {
+test('each UTC09 trigger selects KST18 and preserves the regional allocation', () => {
     const expected = [
         ['110000'],
         ['310000'],
@@ -67,45 +70,154 @@ test('each UTC16 trigger selects the same original KST01 weekday and exact old r
     ];
     const days = Object.keys(PLANS);
     for (let index = 0; index < 7; index++) {
-        const at = new Date(Date.parse('2026-11-29T16:00:00Z') + index * 86_400_000).toISOString();
-        const plan = selectPlan('schedule', { schedule: `0 16 * * ${index}` }, at);
+        const at = new Date(Date.parse('2026-11-30T09:00:00Z') + index * 86_400_000).toISOString();
+        const plan = selectPlan('schedule', { schedule: `0 9 * * ${(index + 1) % 7}` }, at);
         assert.equal(plan.day, days[index]);
         assert.equal(plan.weekStartKst, '2026-11-30');
         assert.deepEqual(plan.regions, expected[index]);
         assert.equal(plan.mode, index === 6 ? 'retry' : 'refresh');
+        assert.equal(plan.scheduledAt, at);
+        assert.equal(plan.hourKst, 18);
     }
     const regions = expected.flat();
     assert.equal(regions.length, 17);
     assert.equal(new Set(regions).size, 17);
 });
 
-test('delayed same-day schedules keep their day and stale cross-day contexts fail instead of moving regions', () => {
-    const event = { schedule: '0 16 * * 0' };
-    assert.equal(selectPlan('schedule', event, '2026-11-30T14:59:00Z').scheduledDate, '2026-11-30');
-    assert.throws(() => selectPlan('schedule', event, '2026-11-30T15:01:00Z'), /day_mismatch/);
+test('delayed runs keep the original weekday, date and retry week after KST midnight', () => {
+    const event = { schedule: '0 9 * * 1' };
+    for (const at of ['2026-11-30T14:59:00Z', '2026-11-30T15:01:00Z', '2026-12-02T10:00:00Z']) {
+        const plan = selectPlan('schedule', event, at);
+        assert.equal(plan.day, 'monday');
+        assert.equal(plan.scheduledDate, '2026-11-30');
+        assert.equal(plan.weekStartKst, '2026-11-30');
+        assert.equal(plan.scheduledAt, '2026-11-30T09:00:00.000Z');
+        assert.deepEqual(plan.regions, ['110000']);
+    }
+    const sunday = selectPlan('schedule', { schedule: '0 9 * * 0' }, '2026-12-06T16:00:00Z');
+    assert.equal(sunday.day, 'sunday');
+    assert.equal(sunday.scheduledDate, '2026-12-06');
+    assert.equal(sunday.weekStartKst, '2026-11-30');
+    assert.equal(sunday.mode, 'retry');
     assert.throws(
         () => selectPlan('schedule', { schedule: '0 15 * * 0' }, '2026-11-29T16:00:00Z'),
         /invalid_refresh_day/
     );
 });
 
-test('manual selection uses the original run date and Sunday cannot run a fresh weekday batch', () => {
-    const at = '2026-12-05T16:00:00Z';
-    assert.deepEqual(
-        selectPlan('workflow_dispatch', { inputs: { day: 'today' } }, at),
-        selectPlan('workflow_dispatch', { inputs: { day: 'sunday' } }, at)
+test('legacy queued UTC16 events retain their 01KST date across midnight', () => {
+    const plan = selectPlan('schedule', { schedule: '0 16 * * 4' }, '2026-12-04T15:01:00Z');
+    assert.equal(plan.day, 'friday');
+    assert.equal(plan.scheduledDate, '2026-12-04');
+    assert.equal(plan.scheduledAt, '2026-12-03T16:00:00.000Z');
+    assert.equal(plan.hourKst, 1);
+});
+
+test('manual today selects the latest due 18KST slot and explicit weekdays keep their due date', () => {
+    const before = selectPlan(
+        'workflow_dispatch',
+        { inputs: { day: 'today' } },
+        '2026-12-06T08:59:59Z'
     );
-    assert.equal(selectPlan('workflow_dispatch', { inputs: { day: 'today' } }, at).mode, 'retry');
-    assert.throws(
-        () => selectPlan('workflow_dispatch', { inputs: { day: 'monday' } }, at),
-        /day_mismatch/
+    assert.equal(before.day, 'saturday');
+    assert.equal(before.scheduledDate, '2026-12-05');
+    const after = selectPlan(
+        'workflow_dispatch',
+        { inputs: { day: 'today' } },
+        '2026-12-06T09:00:00Z'
     );
+    assert.equal(after.day, 'sunday');
+    assert.equal(after.mode, 'retry');
+    const monday = selectPlan(
+        'workflow_dispatch',
+        { inputs: { day: 'monday' } },
+        '2026-12-06T10:00:00Z'
+    );
+    assert.equal(monday.scheduledDate, '2026-11-30');
+    assert.deepEqual(monday.regions, ['110000']);
     for (const day of ['all', '../sunday', '', null]) {
         assert.throws(
-            () => selectPlan('workflow_dispatch', { inputs: { day } }, at),
+            () => selectPlan('workflow_dispatch', { inputs: { day } }, '2026-12-06T10:00:00Z'),
             /invalid_refresh_day/
         );
     }
+});
+
+test('explicit manual dates resume only the named due batch and reject future or stale dates', () => {
+    const at = '2026-12-04T10:00:00Z';
+    const plan = selectPlan(
+        'workflow_dispatch',
+        {
+            inputs: { day: 'thursday', scheduled_date: '2026-12-03' }
+        },
+        at
+    );
+    assert.equal(plan.day, 'thursday');
+    assert.equal(plan.scheduledDate, '2026-12-03');
+    assert.equal(plan.weekStartKst, '2026-11-30');
+    assert.deepEqual(
+        selectPlan(
+            'workflow_dispatch',
+            {
+                inputs: { day: 'today', scheduled_date: '2026-12-03' }
+            },
+            at
+        ),
+        plan
+    );
+    for (const [day, scheduled_date, expected] of [
+        ['friday', '2026-12-03', /day_date_mismatch/],
+        ['friday', '2026-11-27', /stale_refresh_date/],
+        ['saturday', '2026-12-05', /future_refresh_date/],
+        ['monday', '2026-02-30', /invalid_refresh_date/],
+        ['friday', '../2026-12-04', /invalid_refresh_date/]
+    ]) {
+        assert.throws(
+            () =>
+                selectPlan(
+                    'workflow_dispatch',
+                    {
+                        inputs: { day, scheduled_date }
+                    },
+                    at
+                ),
+            expected
+        );
+    }
+    assert.throws(
+        () =>
+            selectPlan(
+                'workflow_dispatch',
+                {
+                    inputs: { day: 'friday', scheduled_date: '2026-12-04' }
+                },
+                '2026-12-04T08:59:59Z'
+            ),
+        /future_refresh_date/
+    );
+});
+
+test('the shared worker date guard accepts midnight continuation without changing its week', () => {
+    assert.deepEqual(
+        validateScheduledDate('sunday', '2026-12-06', new Date('2026-12-06T16:00:00Z')),
+        {
+            day: 'sunday',
+            scheduledDate: '2026-12-06',
+            weekStartKst: '2026-11-30'
+        }
+    );
+    assert.equal(
+        validateScheduledDate('friday', '2026-12-04', new Date('2026-12-03T16:00:00Z')).day,
+        'friday'
+    );
+    assert.throws(
+        () => validateScheduledDate('friday', '2026-12-04', new Date('2026-12-10T15:00:00Z')),
+        /stale_refresh_date/
+    );
+    assert.throws(
+        () => validateScheduledDate('friday', '2026-12-04', new Date('2026-12-03T14:59:59Z')),
+        /future_refresh_date/
+    );
 });
 
 test('invalid events and missing or malformed original timestamps never select a writable plan', () => {
@@ -117,7 +229,14 @@ test('invalid events and missing or malformed original timestamps never select a
         () => selectPlan('schedule', null, '2026-11-29T16:00:00Z'),
         /invalid_refresh_event/
     );
-    for (const at of [undefined, '', '2026-11-30', 'not-a-date', '2026-13-30T16:00:00Z']) {
+    for (const at of [
+        undefined,
+        '',
+        '2026-11-30',
+        'not-a-date',
+        '2026-13-30T16:00:00Z',
+        '2026-02-30T16:00:00Z'
+    ]) {
         assert.throws(
             () => selectPlan('schedule', { schedule: '0 16 * * 0' }, at),
             /invalid_refresh_run_time/
@@ -125,7 +244,119 @@ test('invalid events and missing or malformed original timestamps never select a
     }
 });
 
-test('workflow only schedules registered refresh at 01KST and never invokes retired nationwide sync', async () => {
+function metadataFixture() {
+    const env = {
+        GITHUB_REPOSITORY: 'medipick-dev/MediPick',
+        GITHUB_REPOSITORY_ID: REPOSITORY_ID,
+        GITHUB_REF: 'refs/heads/main',
+        GITHUB_RUN_ID: '123',
+        GITHUB_SHA: 'a'.repeat(40),
+        GITHUB_EVENT_NAME: 'schedule',
+        GITHUB_TOKEN: 'unit-test-only'
+    };
+    const run = {
+        id: 123,
+        head_branch: 'main',
+        head_sha: env.GITHUB_SHA,
+        event: 'schedule',
+        head_repository: { id: Number(REPOSITORY_ID) },
+        created_at: '2026-12-04T09:00:00Z'
+    };
+    return { env, run };
+}
+
+test('metadata GET retries transient network and server failures with a strict three-attempt limit', async () => {
+    const { env, run } = metadataFixture();
+    const waits = [];
+    let calls = 0;
+    assert.deepEqual(
+        await fetchRefreshRun(env, {
+            fetchImpl: async () => {
+                calls++;
+                if (calls === 1) throw new Error('https://secret.example?token=never-print');
+                if (calls === 2) return { ok: false, status: 503 };
+                return { ok: true, json: async () => run };
+            },
+            sleep: async (ms) => waits.push(ms)
+        }),
+        run
+    );
+    assert.equal(calls, 3);
+    assert.deepEqual(waits, [1000, 2000]);
+    calls = 0;
+    await assert.rejects(
+        fetchRefreshRun(env, {
+            fetchImpl: async () => {
+                calls++;
+                return { ok: false, status: 429 };
+            },
+            sleep: async () => {}
+        }),
+        /metadata_unavailable/
+    );
+    assert.equal(calls, 3);
+});
+
+test('metadata permission and identity errors are not retried or weakened', async () => {
+    const { env, run } = metadataFixture();
+    for (const response of [
+        { ok: false, status: 403 },
+        { ok: true, json: async () => ({ ...run, head_sha: 'b'.repeat(40) }) },
+        {
+            ok: true,
+            json: async () => {
+                throw new Error('secret response');
+            }
+        }
+    ]) {
+        let calls = 0;
+        await assert.rejects(
+            fetchRefreshRun(env, {
+                fetchImpl: async () => {
+                    calls++;
+                    return response;
+                },
+                sleep: async () => assert.fail('must not retry')
+            }),
+            /metadata_(?:unavailable|mismatch|invalid)/
+        );
+        assert.equal(calls, 1);
+    }
+});
+
+test('selection diagnostics expose safe codes and context without leaking raw failures or inputs', () => {
+    const error = new Error('refresh_run_metadata_unavailable');
+    error.httpStatus = 503;
+    assert.deepEqual(
+        safePlanFailure(error, {
+            eventName: 'schedule',
+            schedule: '0 9 * * 5',
+            runCreatedAt: '2026-12-04T09:00:00Z'
+        }),
+        {
+            event: 'registered_hospital_refresh_plan_failed',
+            reason: 'refresh_run_metadata_unavailable',
+            event_name: 'schedule',
+            cron: '0 9 * * 5',
+            run_created_at: '2026-12-04T09:00:00Z',
+            http_status: 503
+        }
+    );
+    assert.deepEqual(
+        safePlanFailure(new Error('https://secret.example?token=secret'), {
+            eventName: 'secret',
+            schedule: 'secret',
+            runCreatedAt: 'secret',
+            token: 'secret'
+        }),
+        {
+            event: 'registered_hospital_refresh_plan_failed',
+            reason: 'refresh_plan_failed'
+        }
+    );
+});
+
+test('workflow only schedules registered refresh at 18KST and never invokes retired nationwide sync', async () => {
     const workflow = await readFile(
         new URL('../../.github/workflows/hospital-catalog-sync.yml', import.meta.url),
         'utf8'
@@ -133,9 +364,11 @@ test('workflow only schedules registered refresh at 01KST and never invokes reti
     const crons = [...workflow.matchAll(/cron: '([^']+)'/g)].map((match) => match[1]);
     assert.deepEqual(
         crons,
-        Array.from({ length: 7 }, (_, index) => `0 16 * * ${index}`)
+        Array.from({ length: 7 }, (_, index) => `0 9 * * ${(index + 1) % 7}`)
     );
-    assert.match(workflow, /refresh-registered-hospitals\.mjs/);
+    assert.match(workflow, /run-registered-hospital-refresh\.mjs/);
+    assert.match(workflow, /--batch-size 50/);
+    assert.match(workflow, /scheduled_date:/);
     assert.doesNotMatch(workflow, /(?:run|collect|sync)-hospital-catalog\.(?:py|mjs)/);
     assert.doesNotMatch(workflow, /^  (?:push|pull_request):/m);
     assert.match(workflow, /github\.repository_id == '1465066975'/);

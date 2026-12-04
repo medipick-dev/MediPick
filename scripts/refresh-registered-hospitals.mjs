@@ -15,7 +15,8 @@ const MARKER = 'hospital-registered-storage-v2',
     KST = 9 * 3_600_000;
 const SOURCE = 'https://www.data.go.kr/data/15001698/openapi.do';
 const MAX_PAGES = 5,
-    MAX_TARGETS = 10_000;
+    MAX_TARGETS = 10_000,
+    MAX_BATCH_SIZE = 50;
 const TERMINAL = ['UPDATED', 'SKIPPED', 'EXHAUSTED'];
 const BASIC_KEYS = new Set([
     'name',
@@ -132,7 +133,8 @@ export function refreshPlan(day, scheduledDate, now = new Date()) {
     if (
         !(now instanceof Date) ||
         !Number.isFinite(now.getTime()) ||
-        new Date(now.getTime() + KST).toISOString().slice(0, 10) !== scheduledDate
+        new Date(now.getTime() + KST).toISOString().slice(0, 10) < scheduledDate ||
+        Math.floor((now.getTime() + KST) / DAY) - Math.floor(date.getTime() / DAY) >= 7
     )
         fail('stale_refresh_date');
     const weekStartKst = new Date(date.getTime() - ((date.getUTCDay() + 6) % 7) * DAY)
@@ -333,7 +335,11 @@ async function selectedTargets(db, plan) {
 
 async function finish(runs, record, status, reason = null) {
     await runs.updateOne(
-        { _id: record._id },
+        {
+            _id: record._id,
+            status: { $nin: TERMINAL },
+            token: record.token ?? { $exists: false }
+        },
         {
             $set: { status, ...(reason ? { reason } : {}) },
             $unset: { prepared: '', snapshot: '', query: '', requests: '', token: '', baseline: '' }
@@ -348,10 +354,17 @@ async function applyPrepared(db, record) {
         await session.withTransaction(
             async () => {
                 updated = false;
+                const recordFilter = {
+                    _id: record._id,
+                    status: 'MATCHED',
+                    token: record.token ?? { $exists: false }
+                };
+                if (!(await db.collection('hospitalImportRuns').findOne(recordFilter, { session })))
+                    return;
                 await requireRegisteredStorage(db, { session });
                 if (!(await stillOwned(db, record.snapshot, { session }))) {
                     await db.collection('hospitalImportRuns').updateOne(
-                        { _id: record._id },
+                        recordFilter,
                         {
                             $set: { status: 'SKIPPED', reason: 'ownership_changed' },
                             $unset: {
@@ -388,7 +401,7 @@ async function applyPrepared(db, record) {
                     .updateOne(filter, { $set: record.prepared }, { session });
                 updated = changed.matchedCount === 1;
                 await db.collection('hospitalImportRuns').updateOne(
-                    { _id: record._id },
+                    recordFilter,
                     {
                         $set: { status: updated ? 'UPDATED' : 'SKIPPED' },
                         $unset: {
@@ -433,6 +446,162 @@ function checkedResponse(response, pageNo) {
     return response;
 }
 
+function nextAction(record, sunday, scheduledDate) {
+    if (!sunday && scheduledDate && record.initialDate !== scheduledDate) return null;
+    if (TERMINAL.includes(record.status)) return null;
+    if (record.status === 'MATCHED' && record.prepared) return { apply: true };
+    const requests = Object.entries(record.requests ?? {});
+    const failed = requests.find(
+        ([key, request]) =>
+            key.startsWith('initial_') && ['FAILED', 'CLAIMED'].includes(request.status)
+    );
+    if (sunday) return !record.retryClaimedAt && failed ? { pageNo: failed[1].pageNo } : null;
+    if (record.retryClaimedAt || failed || record.status === 'FAILED') return null;
+    for (let pageNo = 1; pageNo <= MAX_PAGES; pageNo++) {
+        const request = record.requests?.[`initial_${pageNo}`];
+        if (!request) return { pageNo };
+        if (request.status !== 'OK') return null;
+    }
+    return null;
+}
+
+async function planRecords(runs, dayRun) {
+    if (!dayRun.targetIds?.length) return [];
+    const records = await runs.find({ _id: { $in: dayRun.targetIds } }).toArray();
+    const byId = new Map(records.map((record) => [record._id, record]));
+    return dayRun.targetIds.map((id) => byId.get(id)).filter(Boolean);
+}
+
+/** Discover the original logical dates; never derive their region/week from today's clock. */
+export async function pendingRefreshPlans(db, now = new Date()) {
+    const runs = db.collection('hospitalImportRuns');
+    const saved = await runs
+        .find({ kind: RUN_KIND, scheduledDate: { $exists: true } })
+        .sort({ scheduledDate: 1 })
+        .toArray();
+    const pending = [];
+    for (const dayRun of saved) {
+        let plan;
+        try {
+            plan = refreshPlan(dayRun.day, dayRun.scheduledDate, now);
+        } catch (error) {
+            if (error instanceof RefreshError) continue;
+            throw error;
+        }
+        const records = await planRecords(runs, dayRun);
+        if (
+            dayRun.plannedTargets ||
+            records.some((record) => nextAction(record, plan.sunday, plan.scheduledDate))
+        )
+            pending.push({ day: plan.day, scheduledDate: plan.scheduledDate });
+    }
+    return pending;
+}
+
+async function prepareDayRun(db, plan, expiresAt, apply) {
+    const runs = db.collection('hospitalImportRuns');
+    const dayId = `registered-basic-refresh-run:${plan.scheduledDate}`;
+    let dayRun = await runs.findOne({ _id: dayId });
+    if (!dayRun?.targetIds) {
+        let targets,
+            missingRegionCount = 0;
+        if (plan.sunday) {
+            const candidates = await runs
+                .find({ kind: KIND, weekStartKst: plan.weekStartKst, status: { $nin: TERMINAL } })
+                .limit(MAX_TARGETS + 1)
+                .toArray();
+            if (candidates.length > MAX_TARGETS) fail('too_many_refresh_targets');
+            targets = candidates.filter((record) => nextAction(record, true));
+        } else {
+            const selection = await selectedTargets(db, plan);
+            missingRegionCount = selection.missingRegionCount;
+            targets = selection.targets.map((target) => ({
+                _id: `registered-basic-refresh:${plan.weekStartKst}:${digest(target.snapshot)}`,
+                kind: KIND,
+                weekStartKst: plan.weekStartKst,
+                initialDate: plan.scheduledDate,
+                status: 'PENDING',
+                snapshot: target.snapshot,
+                query: target.query,
+                baseline: target.baseline,
+                requests: {},
+                registeredRefreshExpiresAt: expiresAt
+            }));
+        }
+        const savedPlan = {
+            kind: RUN_KIND,
+            day: plan.day,
+            scheduledDate: plan.scheduledDate,
+            weekStartKst: plan.weekStartKst,
+            status: 'PLANNING',
+            targetIds: targets.map((target) => target._id),
+            plannedTargets: plan.sunday ? [] : targets,
+            missingRegionCount,
+            registeredRefreshExpiresAt: expiresAt
+        };
+        if (!apply) return { ...savedPlan, records: targets };
+        try {
+            await runs.updateOne(
+                { _id: dayId, targetIds: { $exists: false } },
+                { $set: savedPlan },
+                { upsert: true }
+            );
+        } catch (error) {
+            if (error.code !== 11000) throw error;
+        }
+        dayRun = await runs.findOne({ _id: dayId });
+    }
+    if (apply && dayRun.plannedTargets) {
+        if (dayRun.plannedTargets.length) {
+            try {
+                await runs.bulkWrite(
+                    dayRun.plannedTargets.map((record) => ({
+                        updateOne: {
+                            filter: { _id: record._id },
+                            update: { $setOnInsert: record },
+                            upsert: true
+                        }
+                    })),
+                    { ordered: false }
+                );
+            } catch (error) {
+                if (
+                    !error.writeErrors?.length ||
+                    error.writeErrors.some((item) => item.code !== 11000)
+                )
+                    throw error;
+            }
+        }
+        await runs.updateOne(
+            { _id: dayId, status: 'PLANNING' },
+            { $set: { status: 'READY' }, $unset: { plannedTargets: '' } }
+        );
+        dayRun = await runs.findOne({ _id: dayId });
+    }
+    return { ...dayRun, records: await planRecords(runs, dayRun) };
+}
+
+/** Freeze today's selection before an older plan can stop the outer runner. No API requests. */
+export async function prepareRefreshPlan(
+    db,
+    { day, scheduledDate, now = new Date(), apply = false }
+) {
+    const plan = refreshPlan(day, scheduledDate, now);
+    await requireRegisteredStorage(db);
+    const expiresAt = new Date(
+        new Date(`${plan.weekStartKst}T00:00:00+09:00`).getTime() + 21 * DAY
+    );
+    if (apply)
+        await db
+            .collection('hospitalImportRuns')
+            .createIndex(
+                { registeredRefreshExpiresAt: 1 },
+                { expireAfterSeconds: 0, name: 'registered_basic_refresh_ttl_v1' }
+            );
+    const dayRun = await prepareDayRun(db, plan, expiresAt, apply);
+    return { day, scheduledDate, targetCount: dayRun.targetIds.length };
+}
+
 export async function refreshRegisteredHospitals(
     db,
     {
@@ -440,145 +609,146 @@ export async function refreshRegisteredHospitals(
         scheduledDate,
         now = new Date(),
         apply = false,
+        batchSize = MAX_BATCH_SIZE,
         fetchPage = pythonPage,
         onStep = async () => {},
         clock = () => new Date()
     }
 ) {
     const plan = refreshPlan(day, scheduledDate, now);
+    if (!Number.isInteger(batchSize) || batchSize < 1 || batchSize > MAX_BATCH_SIZE)
+        fail('invalid_refresh_batch_size');
     await requireRegisteredStorage(db);
     const runs = db.collection('hospitalImportRuns');
-    const retryFilter = {
-        kind: KIND,
-        weekStartKst: plan.weekStartKst,
-        status: { $nin: TERMINAL },
-        retryClaimedAt: { $exists: false }
-    };
-    const selection = plan.sunday
-        ? {
-              targets: await runs
-                  .find(retryFilter)
-                  .limit(MAX_TARGETS + 1)
-                  .toArray(),
-              missingRegionCount: 0
-          }
-        : await selectedTargets(db, plan);
-    const { targets, missingRegionCount } = selection;
-    if (targets.length > MAX_TARGETS) fail('too_many_refresh_targets');
+    const expiresAt = new Date(
+        new Date(`${plan.weekStartKst}T00:00:00+09:00`).getTime() + 21 * DAY
+    );
+    if (apply)
+        await runs.createIndex(
+            { registeredRefreshExpiresAt: 1 },
+            { expireAfterSeconds: 0, name: 'registered_basic_refresh_ttl_v1' }
+        );
+    const dayRun = await prepareDayRun(db, plan, expiresAt, apply);
+    const targets = dayRun.records.filter((record) =>
+        nextAction(record, plan.sunday, plan.scheduledDate)
+    );
     const summary = {
         day,
         scheduledDate,
         weekStartKst: plan.weekStartKst,
         apply,
-        targetCount: targets.length,
+        batchSize,
+        targetCount: dayRun.targetIds.length,
+        processedCount: 0,
         updatedCount: 0,
         failedCount: 0,
         skippedCount: 0,
         requestCount: 0,
         retryCount: 0,
         quotaStopped: false,
-        missingRegionCount
+        remainingCount: targets.length,
+        hasMore: targets.length > 0,
+        missingRegionCount: dayRun.missingRegionCount
     };
     if (!apply) return summary;
-    await runs.createIndex(
-        { registeredRefreshExpiresAt: 1 },
-        { expireAfterSeconds: 0, name: 'registered_basic_refresh_ttl_v1' }
-    );
-    const expiresAt = new Date(
-        new Date(`${plan.weekStartKst}T00:00:00+09:00`).getTime() + 21 * DAY
-    );
-    const dayId = `registered-basic-refresh-run:${scheduledDate}`;
-    await runs.updateOne(
-        { _id: dayId },
-        { $setOnInsert: { kind: RUN_KIND, registeredRefreshExpiresAt: expiresAt } },
-        { upsert: true }
-    );
-    let quotaStopped = Boolean((await runs.findOne({ _id: dayId })).quotaStopped);
+    await onStep('plan_saved', dayRun);
+    let quotaStopped = false;
+    const quotaFor = async (instant) => {
+        const date = new Date(instant.getTime() + KST).toISOString().slice(0, 10);
+        const id = `registered-basic-refresh-quota:${date}`;
+        const stopped =
+            Boolean((await runs.findOne({ _id: id }))?.quotaStopped) ||
+            (dayRun.quotaStopped && (dayRun.quotaStoppedOn ?? scheduledDate) === date);
+        return { id, date, stopped };
+    };
     for (const target of targets) {
+        if (summary.processedCount >= batchSize || summary.requestCount >= batchSize) break;
         refreshPlan(day, scheduledDate, clock());
-        if (quotaStopped) {
-            summary.skippedCount++;
-            continue;
-        }
-        const token = randomUUID();
-        let record;
-        if (plan.sunday) {
-            record = await runs.findOneAndUpdate(
-                { _id: target._id, ...retryFilter },
-                { $set: { retryClaimedAt: now, token } },
-                { returnDocument: 'after' }
-            );
-            if (!record) {
-                summary.skippedCount++;
-                continue;
-            }
-        } else {
-            record = {
-                _id: `registered-basic-refresh:${plan.weekStartKst}:${digest(target.snapshot)}`,
-                kind: KIND,
-                weekStartKst: plan.weekStartKst,
-                initialDate: scheduledDate,
-                status: 'RUNNING',
-                token,
-                snapshot: target.snapshot,
-                query: target.query,
-                baseline: target.baseline,
-                requests: {},
-                registeredRefreshExpiresAt: expiresAt
-            };
-            try {
-                await runs.insertOne(record);
-            } catch (error) {
-                if (error.code === 11000) {
-                    summary.skippedCount++;
-                    continue;
-                }
-                throw error;
-            }
-        }
+        let record = await runs.findOne({ _id: target._id });
+        const action = record && nextAction(record, plan.sunday, plan.scheduledDate);
+        if (!action) continue;
+        summary.processedCount++;
         await onStep('target_claimed', record);
         if (!record.snapshot || !(await stillOwned(db, record.snapshot))) {
             await finish(runs, record, 'SKIPPED', 'ownership_changed');
             summary.skippedCount++;
             continue;
         }
-        if (record.status === 'MATCHED' && record.prepared) {
+        if (action.apply) {
             refreshPlan(day, scheduledDate, clock());
             if (await applyPrepared(db, record)) summary.updatedCount++;
             else summary.skippedCount++;
             continue;
         }
-        let pageNo = 1;
-        if (plan.sunday) {
-            const pending = Object.values(record.requests ?? {}).find((request) =>
-                ['FAILED', 'CLAIMED'].includes(request.status)
-            );
-            if (!pending) {
-                await finish(runs, record, 'EXHAUSTED', 'no_failed_page');
-                summary.skippedCount++;
-                continue;
-            }
-            pageNo = pending.pageNo;
-        }
         let expectedTotal = record.totalCount;
-        for (; pageNo <= MAX_PAGES; pageNo++) {
-            refreshPlan(day, scheduledDate, clock());
+        for (let pageNo = action.pageNo; pageNo <= MAX_PAGES; pageNo++) {
+            if (summary.requestCount >= batchSize) break;
+            const instant = clock();
+            refreshPlan(day, scheduledDate, instant);
             if (!(await stillOwned(db, record.snapshot))) {
                 await finish(runs, record, 'SKIPPED', 'ownership_changed');
                 summary.skippedCount++;
                 break;
             }
-            const key = `${plan.sunday ? 'sunday' : 'initial'}_${pageNo}`;
-            const claimed = await runs.updateOne(
-                { _id: record._id, token, [`requests.${key}`]: { $exists: false } },
-                { $set: { [`requests.${key}`]: { pageNo, status: 'CLAIMED' }, status: 'RUNNING' } }
-            );
-            if (!claimed.modifiedCount) {
-                summary.skippedCount++;
+            let quota = await quotaFor(instant);
+            if (quota.stopped) {
+                quotaStopped = true;
                 break;
             }
+            const key = `${plan.sunday ? 'sunday' : 'initial'}_${pageNo}`;
+            const token = randomUUID();
+            const previousToken = record.token;
+            const claimed = await runs.updateOne(
+                {
+                    _id: record._id,
+                    status: { $nin: [...TERMINAL, 'MATCHED'] },
+                    [`requests.${key}`]: { $exists: false },
+                    ...(plan.sunday ? { retryClaimedAt: { $exists: false } } : {})
+                },
+                {
+                    $set: {
+                        [`requests.${key}`]: {
+                            pageNo,
+                            status: 'CLAIMED',
+                            requestedDate: quota.date
+                        },
+                        status: 'RUNNING',
+                        token,
+                        ...(plan.sunday ? { retryClaimedAt: instant } : {})
+                    }
+                }
+            );
+            if (!claimed.modifiedCount) break;
+            record.token = token;
             await onStep('request_claimed', record);
-            refreshPlan(day, scheduledDate, clock());
+            const requestInstant = clock();
+            refreshPlan(day, scheduledDate, requestInstant);
+            const requestQuota = await quotaFor(requestInstant);
+            if (requestQuota.stopped) {
+                // No HTTP call occurred: release only this claim without consuming a Sunday retry.
+                await runs.updateOne(
+                    { _id: record._id, token, [`requests.${key}.status`]: 'CLAIMED' },
+                    {
+                        $set: {
+                            status: record.status,
+                            ...(previousToken ? { token: previousToken } : {})
+                        },
+                        $unset: {
+                            [`requests.${key}`]: '',
+                            ...(!previousToken ? { token: '' } : {}),
+                            ...(plan.sunday ? { retryClaimedAt: '' } : {})
+                        }
+                    }
+                );
+                quotaStopped = true;
+                break;
+            }
+            if (requestQuota.date !== quota.date)
+                await runs.updateOne(
+                    { _id: record._id, token },
+                    { $set: { [`requests.${key}.requestedDate`]: requestQuota.date } }
+                );
+            quota = requestQuota;
             summary.requestCount++;
             if (plan.sunday) summary.retryCount++;
             let response;
@@ -622,29 +792,61 @@ export async function refreshRegisteredHospitals(
                             : 'identity_not_found'
                 };
             if (!response.ok) {
-                await runs.updateOne(
-                    { _id: record._id, token },
-                    {
-                        $set: {
-                            status: 'FAILED',
-                            reason: response.reason,
-                            [`requests.${key}`]: {
-                                pageNo,
+                const quotaFailure =
+                    response.reason === 'upstream_call_limit' ||
+                    ['22', '23'].includes(response.resultCode);
+                const saveFailure = async (session) => {
+                    const options = session ? { session } : {};
+                    await runs.updateOne(
+                        { _id: record._id, token },
+                        {
+                            $set: {
                                 status: 'FAILED',
                                 reason: response.reason,
-                                ...(response.resultCode ? { resultCode: response.resultCode } : {})
+                                [`requests.${key}`]: {
+                                    pageNo,
+                                    status: 'FAILED',
+                                    reason: response.reason,
+                                    requestedDate: quota.date,
+                                    ...(response.resultCode
+                                        ? { resultCode: response.resultCode }
+                                        : {})
+                                }
                             }
-                        }
+                        },
+                        options
+                    );
+                    if (quotaFailure) {
+                        await runs.updateOne(
+                            { _id: quota.id },
+                            {
+                                $set: {
+                                    kind: 'REGISTERED_BASIC_REFRESH_QUOTA',
+                                    quotaStopped: true,
+                                    registeredRefreshExpiresAt: expiresAt
+                                }
+                            },
+                            { ...options, upsert: true }
+                        );
+                        await runs.updateOne(
+                            { _id: dayRun._id },
+                            { $set: { quotaStopped: true, quotaStoppedOn: quota.date } },
+                            options
+                        );
                     }
-                );
-                if (
-                    response.reason === 'upstream_call_limit' ||
-                    ['22', '23'].includes(response.resultCode)
-                ) {
+                };
+                if (quotaFailure) {
+                    const session = db.client.startSession();
+                    try {
+                        await session.withTransaction(() => saveFailure(session), {
+                            readConcern: { level: 'snapshot' },
+                            writeConcern: { w: 'majority' }
+                        });
+                    } finally {
+                        await session.endSession();
+                    }
                     quotaStopped = true;
-                    summary.quotaStopped = true;
-                    await runs.updateOne({ _id: dayId }, { $set: { quotaStopped: true } });
-                }
+                } else await saveFailure();
                 if (plan.sunday) await finish(runs, record, 'EXHAUSTED', response.reason);
                 summary.failedCount++;
                 break;
@@ -656,7 +858,7 @@ export async function refreshRegisteredHospitals(
                     $set: {
                         status: prepared ? 'MATCHED' : 'RUNNING',
                         totalCount: expectedTotal,
-                        [`requests.${key}`]: { pageNo, status: 'OK' },
+                        [`requests.${key}`]: { pageNo, status: 'OK', requestedDate: quota.date },
                         ...(prepared ? { prepared } : {})
                     }
                 }
@@ -670,8 +872,29 @@ export async function refreshRegisteredHospitals(
                 break;
             }
         }
+        if (quotaStopped) break;
     }
-    summary.quotaStopped ||= quotaStopped;
+    const remaining = (await planRecords(runs, dayRun)).filter((record) =>
+        nextAction(record, plan.sunday, plan.scheduledDate)
+    );
+    summary.remainingCount = remaining.length;
+    summary.quotaStopped = quotaStopped || (await quotaFor(clock())).stopped;
+    summary.hasMore = remaining.length > 0 && !summary.quotaStopped;
+    await runs.updateOne(
+        { _id: dayRun._id },
+        {
+            $set: {
+                status:
+                    remaining.length === 0
+                        ? 'COMPLETE'
+                        : summary.quotaStopped
+                          ? 'PAUSED_QUOTA'
+                          : 'READY',
+                remainingCount: remaining.length,
+                lastBatchAt: clock()
+            }
+        }
+    );
     return summary;
 }
 
@@ -728,7 +951,10 @@ async function main() {
     for (let i = 0; i < args.length; i++) {
         const arg = args[i];
         if (arg === '--apply') options.apply = true;
-        else if (['--day', '--scheduled-date', '--result-file'].includes(arg) && args[i + 1])
+        else if (
+            ['--day', '--scheduled-date', '--result-file', '--batch-size'].includes(arg) &&
+            args[i + 1]
+        )
             options[arg.slice(2)] = args[++i];
         else fail('invalid_arguments');
     }
@@ -742,7 +968,9 @@ async function main() {
         summary = await refreshRegisteredHospitals(client.db(), {
             day: options.day,
             scheduledDate: options['scheduled-date'],
-            apply: options.apply
+            apply: options.apply,
+            batchSize:
+                options['batch-size'] == null ? MAX_BATCH_SIZE : Number(options['batch-size'])
         });
     } catch (error) {
         summary = {

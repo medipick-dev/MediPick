@@ -256,7 +256,7 @@ TTL 정리는 정확히 만료 시각에 즉시 끝난다고 가정하지 않는
 
 가입·정기 갱신·대량 생성·자료 입력은 같은 시설명 규칙으로 `name`을 저장한다. 공개 병원명, 병원 로그인 후보·세션, 예약·리뷰 응답도 이 규칙을 적용한다. 새 예약은 시설명을 사본에 기록하며 기존 예약·리뷰와 예약 사본의 원본 이름은 보존하고 응답에서만 정리한다. 이름 정규화로 병원·회원·의료진·예약·리뷰·좋아요의 ID나 참조를 바꾸지 않는다. [시설명 규칙](hospital-catalog.md#병원명-저장과-표시)
 
-한국시간 매일 01시의 등록 병원 갱신은 월~토 지역별로 이름·지역을 조회하고 기존 `externalId`와 응답 `ykiho`가 일치할 때 기본정보만 갱신한다. 반영 필드는 `name`, `address`, `tel`, `postalCode`, `location`, `latitude`, `longitude`, `apiFields`, `basicSourceHash`, `basicFetchedAt`, `source`, `sourceUrl`이다. 응답에 없는 선택 연락처·좌표는 기존 값을 유지한다. `fetchedAt` 및 병원 ID·소유 계정·사업자번호·가입 상태·운영 진료과와 연결된 회원·의료진·일정·예약·리뷰·좋아요는 이 작업에서 변경하지 않는다.
+한국시간 매일 18시의 등록 병원 갱신은 월~토 지역별로 이름·지역을 조회하고 기존 `externalId`와 응답 `ykiho`가 일치할 때 기본정보만 갱신한다. 반영 필드는 `name`, `address`, `tel`, `postalCode`, `location`, `latitude`, `longitude`, `apiFields`, `basicSourceHash`, `basicFetchedAt`, `source`, `sourceUrl`이다. 응답에 없는 선택 연락처·좌표는 기존 값을 유지한다. `fetchedAt` 및 병원 ID·소유 계정·사업자번호·가입 상태·운영 진료과와 연결된 회원·의료진·일정·예약·리뷰·좋아요는 이 작업에서 변경하지 않는다.
 
 기본정보를 저장할 때 조회 당시 소유 계정·가입 시점·기존 `basicFetchedAt`이 여전히 같은지 확인한다. 탈퇴·재가입 또는 다른 갱신이 먼저 반영된 병원은 이전 조회 결과로 덮어쓰지 않는다. 기본정보와 처리 완료 기록을 한 트랜잭션으로 반영하며 상세 캐시와 과거 예약에 저장된 병원명 사본은 보존한다. [지역·재시도 정책](hospital-catalog.md#등록-병원-기본정보-정기-갱신)
 
@@ -270,22 +270,24 @@ TTL 정리는 정확히 만료 시각에 즉시 끝난다고 가정하지 않는
 
 ### `hospitalImportRuns` — 저장 구조 전환과 기본정보 갱신 기록
 
-기존 `hospital-registered-storage-v2` 문서는 `phase`·`collection` 등 병원 저장 구조의 전환 상태를 보존한다. 정기 갱신은 같은 컬렉션에 아래 두 종류의 문서를 추가하며 회원·예약 데이터와는 구분한다.
+기존 `hospital-registered-storage-v2` 문서는 `phase`·`collection` 등 병원 저장 구조의 전환 상태를 보존한다. 정기 갱신은 같은 컬렉션에 아래 병원·예약 날짜·실제 호출 날짜별 문서를 추가하며 회원·예약 데이터와는 구분한다.
 
 | 구분 | 필드·보관 내용 |
 | --- | --- |
 | 병원별 작업 | `kind:REGISTERED_BASIC_REFRESH`, 주차와 가입 시점의 식별 정보 해시로 구성한 `_id` |
-| 날짜별 실행 | `kind:REGISTERED_BASIC_REFRESH_RUN`, `registered-basic-refresh-run:{날짜}` ID, `quotaStopped`로 당일 호출 한도 중단 상태 유지 |
+| 예약 날짜별 실행 | `kind:REGISTERED_BASIC_REFRESH_RUN`, `registered-basic-refresh-run:{날짜}` ID, `day`·`scheduledDate`·`weekStartKst`·`targetIds`에 원래 일정과 대상 목록, `status`·`remainingCount`에 진행 상태 |
+| 목록 확정 | `plannedTargets`를 먼저 저장하고 병원별 작업을 생성한 뒤 제거. 중간에 종료돼도 같은 대상 목록으로 재개 |
+| 실제 호출 날짜별 한도 | `kind:REGISTERED_BASIC_REFRESH_QUOTA`, 한국시간 실제 날짜별 `quotaStopped`. 지연된 서로 다른 예약 날짜의 작업도 같은 한도 중단 상태 사용 |
 | 주차·상태 | `weekStartKst`, `initialDate`, `status`, 실패 원인 코드 `reason` |
 | 반영 전 확인 | `snapshot`에 병원·계정·외부 기관 ID·사업자번호·가입 시각, `baseline`에 기존 기본정보 조회 시각, `query`에 이름·지역 조건 |
-| 페이지 요청 | `requests`에 최초/일요일 요청별 페이지 번호, `CLAIMED/OK/FAILED`, 실패 원인과 제공자 결과 코드 |
+| 페이지 요청 | `requests`에 최초/일요일 요청별 페이지 번호, `CLAIMED/OK/FAILED`, 실제 호출 날짜 `requestedDate`, 실패 원인과 제공자 결과 코드 |
 | 재시도 제어 | `retryClaimedAt`·`token`으로 일요일 중복 재처리 차단 |
 | 반영 대기 | 기관 ID를 검증한 기본정보를 `prepared`에 잠시 저장. API 응답 뒤 중단되면 다시 조회하지 않고 반영 재개 |
 | 만료 | `registeredRefreshExpiresAt`: 해당 주 월요일 00시(KST)부터 21일 뒤 |
 
-병원별 상태는 처리 중 `RUNNING`, 실패 `FAILED`, 검증 응답 저장 `MATCHED`, 반영 완료 `UPDATED`, 소유 변경 등으로 제외 `SKIPPED`, 일요일 처리 종료 `EXHAUSTED`를 사용한다. 마지막 세 상태에서는 `snapshot`, `query`, `requests`, `prepared`, `token`, `baseline`을 제거하여 불필요한 대조·원본 자료를 남기지 않는다.
+병원별 상태는 미요청 `PENDING`, 처리 중 `RUNNING`, 실패 `FAILED`, 검증 응답 저장 `MATCHED`, 반영 완료 `UPDATED`, 소유 변경 등으로 제외 `SKIPPED`, 일요일 처리 종료 `EXHAUSTED`를 사용한다. 마지막 세 상태에서는 `snapshot`, `query`, `requests`, `prepared`, `token`, `baseline`을 제거하여 불필요한 대조·원본 자료를 남기지 않는다. 날짜별 실행은 `PLANNING`·`READY`·`PAUSED_QUOTA`·`COMPLETE`를 사용한다. 완료는 해당 최초 처리 또는 재시도가 끝났다는 뜻이며 최초 실패 기록은 일요일 대상으로 남을 수 있다.
 
-`registered_basic_refresh_ttl_v1`은 `registeredRefreshExpiresAt`의 `expireAfterSeconds:0` TTL 인덱스다. 기존 전환 상태 문서에는 이 필드가 없어 자동 삭제되지 않는다. 월~토 오류는 즉시 재요청하지 않고 같은 주 일요일에 기록된 실패·중단 페이지만 한 번 요청한다. 일요일에는 새 페이지·미요청 병원을 추가하지 않으며 다시 실패하면 다음 정기 요일까지 기존 기본정보를 사용한다. [실행 코드](../scripts/refresh-registered-hospitals.mjs)
+`registered_basic_refresh_ttl_v1`은 `registeredRefreshExpiresAt`의 `expireAfterSeconds:0` TTL 인덱스다. 기존 전환 상태 문서에는 이 필드가 없어 자동 삭제되지 않는다. 한 묶음은 최대 50병원·50회 API 요청이며, 자정이 지나도 원래 날짜·주차를 유지한다. 7일 미만의 미요청·정상 응답 저장 작업은 재실행 또는 다음 월~토 작업에서 이어간다. 월~토 오류는 즉시 재요청하지 않고 같은 주 일요일에 기록된 실패·중단 페이지만 한 번 요청한다. 일요일에는 새 페이지·미요청 병원을 추가하지 않으며 다시 실패하면 다음 정기 요일까지 기존 기본정보를 사용한다. [실행 코드](../scripts/refresh-registered-hospitals.mjs) · [분할 실행기](../scripts/run-registered-hospital-refresh.mjs)
 
 <a id="hospitalSignupVerifications"></a>
 
@@ -856,7 +858,7 @@ TTL은 만료 문서를 MongoDB가 백그라운드에서 정리하는 기능이�
 
 완료된 버전은 다음 시작부터 전체 자료 조회를 건너뛴다. 최초 병원 상세 보정은 필요한 필드만 읽고 BASIC 출처를 한 번 조회해 병원별 묶음으로 재사용한다. 회원 최초 보정은 연락처 형식·중복을 먼저 검사하고, 검사 이후 값이 바뀌면 덮어쓰지 않고 재시도하도록 실패한다. 필수 unique·TTL 인덱스는 계속 확인하며 신규 가입·이메일 변경도 정규화와 중복 방지를 유지한다.
 
-수동 변경·자료 가져오기 이후에는 별도 검증 과정에 `MIGRATIONS_AUDIT_MEMBER_CONTACTS=true`를 사용해 전체 회원 연락처를 읽기 전용으로 검사할 수 있다. 기본값은 `false`이며, 검사에서 잘못된 형식·중복·보정되지 않은 필드를 발견하면 준비 완료를 중단한다. 정상 검증 후에는 다시 `false`로 둔다. 새벽 01시 공공 정보 갱신과 요청 시 상세 캐시 갱신은 이 보정 완료 기록과 독립적으로 계속 실행한다.
+수동 변경·자료 가져오기 이후에는 별도 검증 과정에 `MIGRATIONS_AUDIT_MEMBER_CONTACTS=true`를 사용해 전체 회원 연락처를 읽기 전용으로 검사할 수 있다. 기본값은 `false`이며, 검사에서 잘못된 형식·중복·보정되지 않은 필드를 발견하면 준비 완료를 중단한다. 정상 검증 후에는 다시 `false`로 둔다. 18시 공공 정보 갱신과 요청 시 상세 캐시 갱신은 이 보정 완료 기록과 독립적으로 계속 실행한다.
 
 신규 개인 일반·소셜 가입에는 이메일과 전화번호를 모두 요구한다. 병원 가입에는 이메일을 요구하지 않고 병원 전화번호도 심평원 기본정보에 없으면 빈칸으로 둔다. 이전 회원의 누락된 값은 임의로 만들지 않는다. 존재하는 유효한 개인 연락처에만 `memberIdentityClaimed`를 적용하며 이메일만 있는 기존 관리자도 이메일 중복 검사 대상이다.
 

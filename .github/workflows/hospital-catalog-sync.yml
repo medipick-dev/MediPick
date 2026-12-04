@@ -1,20 +1,20 @@
 name: Registered hospital basic refresh
 
 # Retain the former weekday regions, but update registered hospitals only.
-# 16:00 UTC on Sunday-Saturday is 01:00 KST on Monday-Sunday.
+# 09:00 UTC on Monday-Sunday is 18:00 KST on the same weekday.
 on:
   schedule:
-    - cron: '0 16 * * 0' # Monday: Seoul
-    - cron: '0 16 * * 1' # Tuesday: Gyeonggi
-    - cron: '0 16 * * 2' # Wednesday: Busan, Jeonnam/Gwangju, Gyeongnam
-    - cron: '0 16 * * 3' # Thursday: Daegu, Incheon, Gyeongbuk
-    - cron: '0 16 * * 4' # Friday: Jeonbuk, Chungnam, Daejeon
-    - cron: '0 16 * * 5' # Saturday: Chungbuk, Gangwon, Ulsan, Jeju, Sejong, Gwangju
-    - cron: '0 16 * * 6' # Sunday: failed requests only, one retry
+    - cron: '0 9 * * 1' # Monday: Seoul
+    - cron: '0 9 * * 2' # Tuesday: Gyeonggi
+    - cron: '0 9 * * 3' # Wednesday: Busan, Jeonnam/Gwangju, Gyeongnam
+    - cron: '0 9 * * 4' # Thursday: Daegu, Incheon, Gyeongbuk
+    - cron: '0 9 * * 5' # Friday: Jeonbuk, Chungnam, Daejeon
+    - cron: '0 9 * * 6' # Saturday: Chungbuk, Gangwon, Ulsan, Jeju, Sejong, Gwangju
+    - cron: '0 9 * * 0' # Sunday: failed requests only, one retry
   workflow_dispatch:
     inputs:
       day:
-        description: 'Current KST weekday group; sunday retries recorded failures only'
+        description: 'Most recent due KST 18:00 group; sunday retries recorded failures only'
         type: choice
         required: true
         default: today
@@ -27,6 +27,15 @@ on:
           - friday
           - saturday
           - sunday
+      scheduled_date:
+        description: 'Optional original KST date (YYYY-MM-DD, less than 7 days old)'
+        type: string
+        required: false
+      dry_run:
+        description: 'Read-only plan check; no hospital API calls or DB writes'
+        type: boolean
+        required: false
+        default: false
 
 permissions:
   contents: read
@@ -35,6 +44,7 @@ permissions:
 concurrency:
   group: registered-hospital-basic-refresh
   cancel-in-progress: false
+  queue: max
 
 jobs:
   refresh:
@@ -61,16 +71,21 @@ jobs:
         run: node scripts/registered-hospital-schedule.mjs
       - name: Install MongoDB client
         run: npm ci --ignore-scripts
-      - name: Refresh registered hospitals or retry Sunday failures once
+      - name: Resume registered hospital refresh in batches of 50 requests
         env:
           HIRA_HOSPITAL_KEY: ${{ secrets.HIRA_HOSPITAL_KEY }}
           MONGODB_URI: ${{ secrets.MONGODB_URI }}
           REFRESH_DAY: ${{ steps.plan.outputs.day }}
           REFRESH_DATE: ${{ steps.plan.outputs.scheduled_date }}
-        run: >-
-          node scripts/refresh-registered-hospitals.mjs
-          --day "$REFRESH_DAY" --scheduled-date "$REFRESH_DATE" --apply
-          --result-file .runtime/registered-basic-refresh/result.json
+          REFRESH_DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run == true }}
+        shell: bash
+        run: |
+          args=(--day "$REFRESH_DAY" --scheduled-date "$REFRESH_DATE"
+                --batch-size 50 --result-file .runtime/registered-basic-refresh/result.json)
+          if [[ "$REFRESH_DRY_RUN" != 'true' ]]; then
+            args+=(--apply)
+          fi
+          node scripts/run-registered-hospital-refresh.mjs "${args[@]}"
       - name: Publish refresh summary
         if: always()
         run: |
@@ -79,15 +94,18 @@ jobs:
           from pathlib import Path
           result_path = Path('.runtime/registered-basic-refresh/result.json')
           with open(os.environ['GITHUB_STEP_SUMMARY'], 'a', encoding='utf-8') as output:
-              output.write('Registered hospital basic refresh · 01:00 KST\n\n')
+              output.write('Registered hospital basic refresh · 18:00 KST\n\n')
               if not result_path.is_file():
                   output.write('No refresh result was produced. Check the failed or canceled step.\n')
               else:
                   result = json.loads(result_path.read_text(encoding='utf-8'))
                   for field in ('day', 'scheduledDate', 'weekStartKst', 'status', 'reason', 'targetCount', 'updatedCount',
-                                'failedCount', 'skippedCount', 'missingRegionCount', 'requestCount', 'retryCount', 'quotaStopped'):
+                                'batchSize', 'batchCount', 'processedCount', 'failedCount', 'skippedCount',
+                                'missingRegionCount', 'requestCount', 'retryCount', 'quotaStopped'):
                       value = result.get(field)
                       if isinstance(value, (str, int, float, bool)):
                           output.write(f'- {field}: {json.dumps(value, ensure_ascii=False)}\n')
-              output.write('\nOnly registered hospitals are updated. Failed weekday requests wait until Sunday; each is retried once.\n')
+                  for plan in result.get('plans', []):
+                      output.write(f"- Plan: {json.dumps(plan, ensure_ascii=False)}\n")
+              output.write('\nEach batch makes at most 50 API requests. Saved progress resumes on rerun or the next weekday run. Failed requests wait until Sunday; each is retried once.\n')
           PY

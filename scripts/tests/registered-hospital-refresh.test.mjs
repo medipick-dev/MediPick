@@ -5,6 +5,8 @@ import http from 'node:http';
 import { BSON, MongoClient } from 'mongodb';
 import {
     basicUpdate,
+    pendingRefreshPlans,
+    prepareRefreshPlan,
     refreshPlan,
     refreshRegisteredHospitals
 } from '../refresh-registered-hospitals.mjs';
@@ -150,8 +152,16 @@ test('logical dates are KST weekday-specific and stale invocations cannot use an
         () => refreshPlan('tuesday', MONDAY.scheduledDate, MONDAY.now),
         /day_date_mismatch/
     );
+    assert.equal(
+        refreshPlan('monday', MONDAY.scheduledDate, SUNDAY.now).weekStartKst,
+        '2026-11-30'
+    );
     assert.throws(
-        () => refreshPlan('monday', MONDAY.scheduledDate, SUNDAY.now),
+        () => refreshPlan('monday', MONDAY.scheduledDate, NEXT.now),
+        /stale_refresh_date/
+    );
+    assert.throws(
+        () => refreshPlan('monday', NEXT.scheduledDate, MONDAY.now),
         /stale_refresh_date/
     );
     assert.throws(() => refreshPlan('monday', '2026-02-30', MONDAY.now), /day_date_mismatch/);
@@ -195,7 +205,7 @@ test('normalization never sets registration fields and missing optional facts pr
     assert.throws(
         () =>
             basicUpdate(
-                { ...row, '$unsafe': 'x' },
+                { ...row, $unsafe: 'x' },
                 { externalId: row.ykiho },
                 { provinceCode: '110000' },
                 MONDAY.now
@@ -544,8 +554,9 @@ test(
             const initial = await refresh({});
             assert.equal(initial.quotaStopped, true);
             assert.equal(initial.requestCount, 1);
-            assert.equal(initial.skippedCount, 2);
-            assert.equal(await db.collection('hospitalImportRuns').countDocuments({ kind }), 1);
+            assert.equal(initial.remainingCount, 2);
+            assert.equal(initial.hasMore, false);
+            assert.equal(await db.collection('hospitalImportRuns').countDocuments({ kind }), 3);
             assert.equal((await refresh({})).requestCount, 0);
             handle((request) => success(request));
             assert.equal((await refresh(SUNDAY)).requestCount, 1);
@@ -643,23 +654,524 @@ test(
 );
 
 test(
-    'crossing a KST date boundary stops further requests and defers an already received response safely',
+    'crossing a KST date boundary retains the original logical date and regional plan',
     mongo,
     () =>
         fixture(async ({ db, add, refresh, handle, requests }) => {
-            const original = await add('one');
+            await add('one');
             await add('two');
             let instant = MONDAY.now;
             handle((request) => {
                 instant = new Date('2026-11-30T15:00:00Z');
                 return success(request);
             });
-            await assert.rejects(refresh({ clock: () => instant }), /stale_refresh_date/);
-            assert.equal(requests.length, 1);
-            assert.deepEqual(await db.collection('hospitals').findOne({ _id: 'one' }), original);
+            const result = await refresh({ clock: () => instant });
+            assert.equal(result.scheduledDate, MONDAY.scheduledDate);
+            assert.equal(result.updatedCount, 2);
+            assert.equal(requests.length, 2);
+            assert.ok(requests.every((request) => request.provinceCode === '110000'));
             assert.equal(
                 (await db.collection('hospitalImportRuns').findOne({ kind })).status,
-                'MATCHED'
+                'UPDATED'
             );
+        })
+);
+
+test(
+    'each invocation processes at most 50 hospitals and persists all remaining targets',
+    mongo,
+    () =>
+        fixture(async ({ add, refresh, requests, db }) => {
+            for (let i = 0; i < 121; i++) await add(`batch-${i}`);
+            const first = await refresh({});
+            assert.equal(first.batchSize, 50);
+            assert.equal(first.processedCount, 50);
+            assert.equal(first.requestCount, 50);
+            assert.equal(first.updatedCount, 50);
+            assert.equal(first.remainingCount, 71);
+            assert.equal(first.hasMore, true);
+            assert.equal(await db.collection('hospitalImportRuns').countDocuments({ kind }), 121);
+            const dayRun = await db
+                .collection('hospitalImportRuns')
+                .findOne({ kind: 'REGISTERED_BASIC_REFRESH_RUN' });
+            assert.equal(dayRun.targetIds.length, 121);
+            assert.equal(dayRun.status, 'READY');
+            assert.deepEqual(await pendingRefreshPlans(db, MONDAY.now), [
+                { day: 'monday', scheduledDate: MONDAY.scheduledDate }
+            ]);
+            const later = await add('later-registration');
+            assert.equal((await refresh({})).remainingCount, 21);
+            const last = await refresh({});
+            assert.equal(last.requestCount, 21);
+            assert.equal(last.hasMore, false);
+            assert.equal(requests.length, 121);
+            assert.equal(new Set(requests.map((request) => request.externalId)).size, 121);
+            assert.equal((await refresh({})).requestCount, 0);
+            assert.deepEqual(await pendingRefreshPlans(db, MONDAY.now), []);
+            assert.equal(
+                (await db.collection('hospitals').findOne({ _id: 'later-registration' })).name,
+                later.name
+            );
+        })
+);
+
+test(
+    'the batch request cap checkpoints pagination and resumes only the next unrequested page',
+    mongo,
+    () =>
+        fixture(async ({ add, refresh, handle, requests, db }) => {
+            await add('one');
+            handle((request) => success(request, request.pageNo === 3 ? raw('one') : null, 250));
+            const first = await refresh({ batchSize: 2 });
+            assert.equal(first.processedCount, 1);
+            assert.equal(first.requestCount, 2);
+            assert.equal(first.remainingCount, 1);
+            assert.equal(first.hasMore, true);
+            const stored = await db.collection('hospitalImportRuns').findOne({ kind });
+            assert.equal(stored.requests.initial_1.status, 'OK');
+            assert.equal(stored.requests.initial_2.status, 'OK');
+            assert.equal(stored.requests.initial_3, undefined);
+            const resumed = await refresh({ batchSize: 2 });
+            assert.equal(resumed.updatedCount, 1);
+            assert.equal(resumed.requestCount, 1);
+            assert.deepEqual(
+                requests.map((request) => request.pageNo),
+                [1, 2, 3]
+            );
+            assert.equal(resumed.hasMore, false);
+        })
+);
+
+test(
+    'saved plans survive interruption before a target request and retain the frozen selection',
+    mongo,
+    () =>
+        fixture(async ({ add, refresh, requests, db }) => {
+            await add('one');
+            await add('two');
+            await assert.rejects(
+                refresh({
+                    onStep: async (step) => {
+                        if (step === 'plan_saved') throw new Error('simulated-crash');
+                    }
+                }),
+                /simulated-crash/
+            );
+            assert.equal(requests.length, 0);
+            assert.equal(
+                await db
+                    .collection('hospitalImportRuns')
+                    .countDocuments({ kind, status: 'PENDING' }),
+                2
+            );
+            await add('later');
+            const result = await refresh({ now: new Date('2026-11-30T15:00:01Z') });
+            assert.equal(result.targetCount, 2);
+            assert.equal(result.updatedCount, 2);
+            assert.deepEqual(
+                requests.map((request) => request.externalId),
+                ['external-one', 'external-two']
+            );
+        })
+);
+
+test(
+    'saved initial MATCHED and successful page checkpoints resume on the original weekday plan',
+    mongo,
+    () =>
+        fixture(async ({ add, refresh, requests, handle, db }) => {
+            await add('one');
+            await add('two');
+            handle((request) =>
+                success(
+                    request,
+                    request.externalId === 'external-one' || request.pageNo === 2
+                        ? raw(request.externalId.replace('external-', ''))
+                        : null,
+                    request.externalId === 'external-one' ? 1 : 150
+                )
+            );
+            await assert.rejects(
+                refresh({
+                    onStep: async (step) => {
+                        if (step === 'response_saved') throw new Error('simulated-crash');
+                    }
+                }),
+                /simulated-crash/
+            );
+            assert.equal(requests.length, 1);
+            await assert.rejects(
+                refresh({
+                    onStep: async (step) => {
+                        if (step === 'response_saved') throw new Error('simulated-crash');
+                    }
+                }),
+                /simulated-crash/
+            );
+            assert.equal(requests.length, 2);
+            assert.equal(
+                (await db.collection('hospitals').findOne({ _id: 'one' })).name,
+                raw('one').yadmNm
+            );
+            const resumed = await refresh({});
+            assert.equal(resumed.requestCount, 1);
+            assert.equal(resumed.updatedCount, 1);
+            assert.deepEqual(
+                requests.map((request) => [request.externalId, request.pageNo]),
+                [
+                    ['external-one', 1],
+                    ['external-two', 1],
+                    ['external-two', 2]
+                ]
+            );
+        })
+);
+
+test('Sunday small batches never consume retries for later unprocessed failures', mongo, () =>
+    fixture(async ({ add, refresh, handle, requests, db }) => {
+        for (let i = 0; i < 5; i++) await add(`retry-${i}`);
+        handle(() => ({ ok: false, reason: 'upstream_timeout' }));
+        await refresh({});
+        handle((request) => success(request));
+        const first = await refresh({ ...SUNDAY, batchSize: 2 });
+        assert.equal(first.retryCount, 2);
+        assert.equal(first.remainingCount, 3);
+        assert.equal(first.hasMore, true);
+        assert.equal(
+            await db
+                .collection('hospitalImportRuns')
+                .countDocuments({ kind, status: 'FAILED', retryClaimedAt: { $exists: false } }),
+            3
+        );
+        const second = await refresh({ ...SUNDAY, batchSize: 2 });
+        assert.equal(second.retryCount, 2);
+        assert.equal(second.remainingCount, 1);
+        const third = await refresh({ ...SUNDAY, batchSize: 2 });
+        assert.equal(third.retryCount, 1);
+        assert.equal(third.hasMore, false);
+        assert.equal((await refresh(SUNDAY)).requestCount, 0);
+        assert.equal(requests.length, 10);
+    })
+);
+
+test(
+    'Sunday interruption before request claim retains that retry and all later targets',
+    mongo,
+    () =>
+        fixture(async ({ add, refresh, handle, requests }) => {
+            await add('one');
+            await add('two');
+            handle(() => ({ ok: false, reason: 'upstream_timeout' }));
+            await refresh({});
+            await assert.rejects(
+                refresh({
+                    ...SUNDAY,
+                    onStep: async (step) => {
+                        if (step === 'target_claimed') throw new Error('simulated-crash');
+                    }
+                }),
+                /simulated-crash/
+            );
+            handle((request) => success(request));
+            const resumed = await refresh(SUNDAY);
+            assert.equal(resumed.retryCount, 2);
+            assert.equal(resumed.updatedCount, 2);
+            assert.equal(requests.length, 4);
+        })
+);
+
+test(
+    'Sunday saved MATCHED resumes after midnight without repeating its already consumed retry',
+    mongo,
+    () =>
+        fixture(async ({ add, refresh, handle, requests, db }) => {
+            await add('one');
+            handle(() => ({ ok: false, reason: 'upstream_timeout' }));
+            await refresh({});
+            handle((request) => success(request));
+            await assert.rejects(
+                refresh({
+                    ...SUNDAY,
+                    onStep: async (step) => {
+                        if (step === 'response_saved') throw new Error('simulated-crash');
+                    }
+                }),
+                /simulated-crash/
+            );
+            const pending = await pendingRefreshPlans(db, NEXT.now);
+            assert.deepEqual(pending, [{ day: SUNDAY.day, scheduledDate: SUNDAY.scheduledDate }]);
+            const resumed = await refresh({ ...SUNDAY, now: NEXT.now });
+            assert.equal(resumed.updatedCount, 1);
+            assert.equal(resumed.requestCount, 0);
+            assert.equal(requests.length, 2);
+        })
+);
+
+test(
+    'quota applies across logical plans for the actual date and untouched targets resume the next day',
+    mongo,
+    () =>
+        fixture(async ({ add, refresh, handle, requests, db }) => {
+            await add('one');
+            await add('two');
+            await add('gyeonggi', { apiFields: { sidoCd: '310000', sgguCd: '310001' } });
+            const tuesday = {
+                day: 'tuesday',
+                scheduledDate: '2026-12-01',
+                now: new Date('2026-12-01T09:00:00Z')
+            };
+            handle(() => ({ ok: false, reason: 'upstream_call_limit', resultCode: '22' }));
+            const delayed = await refresh({ now: tuesday.now });
+            assert.equal(delayed.quotaStopped, true);
+            assert.equal(delayed.remainingCount, 1);
+            assert.equal((await refresh(tuesday)).requestCount, 0);
+            assert.equal(requests.length, 1);
+            const wednesday = new Date('2026-12-02T09:00:00Z');
+            assert.deepEqual(await pendingRefreshPlans(db, wednesday), [
+                { day: 'monday', scheduledDate: MONDAY.scheduledDate },
+                { day: 'tuesday', scheduledDate: tuesday.scheduledDate }
+            ]);
+            handle((request) => success(request));
+            const resumed = await refresh({ now: wednesday });
+            assert.equal(resumed.quotaStopped, false);
+            assert.equal(resumed.updatedCount, 1);
+            assert.equal(resumed.requestCount, 1);
+            assert.equal(requests.length, 2);
+            assert.equal(
+                (
+                    await db
+                        .collection('hospitalImportRuns')
+                        .findOne({ kind, 'snapshot.hospitalId': 'one' })
+                ).status,
+                'FAILED'
+            );
+            assert.equal((await refresh(SUNDAY)).requestCount, 1);
+            assert.equal(requests.length, 3);
+        })
+);
+
+test(
+    'unknown initial claims remain Sunday-only while untouched same-plan targets continue',
+    mongo,
+    () =>
+        fixture(async ({ add, refresh, requests, db }) => {
+            await add('one');
+            await add('two');
+            await assert.rejects(
+                refresh({
+                    onStep: async (step) => {
+                        if (step === 'request_claimed') throw new Error('simulated-crash');
+                    }
+                }),
+                /simulated-crash/
+            );
+            assert.equal((await refresh({})).updatedCount, 1);
+            assert.deepEqual(
+                requests.map((request) => request.externalId),
+                ['external-two']
+            );
+            assert.equal(
+                (
+                    await db
+                        .collection('hospitalImportRuns')
+                        .findOne({ kind, 'snapshot.hospitalId': 'one' })
+                ).requests.initial_1.status,
+                'CLAIMED'
+            );
+            assert.equal((await refresh(SUNDAY)).retryCount, 1);
+            assert.equal(requests.length, 2);
+        })
+);
+
+test(
+    'simultaneous resumption applies a saved response once and leaves its final checkpoint intact',
+    mongo,
+    () =>
+        fixture(async ({ add, refresh, requests, db }) => {
+            await add('one');
+            await assert.rejects(
+                refresh({
+                    onStep: async (step) => {
+                        if (step === 'response_saved') throw new Error('simulated-crash');
+                    }
+                }),
+                /simulated-crash/
+            );
+            const results = await Promise.all([refresh({}), refresh({})]);
+            assert.equal(
+                results.reduce((sum, result) => sum + result.updatedCount, 0),
+                1
+            );
+            assert.equal(requests.length, 1);
+            assert.equal(
+                (await db.collection('hospitalImportRuns').findOne({ kind })).status,
+                'UPDATED'
+            );
+        })
+);
+
+test(
+    'expired pending plans never select the current week or mutate their old checkpoints',
+    mongo,
+    () =>
+        fixture(async ({ add, refresh, requests, db }) => {
+            await add('one');
+            await assert.rejects(
+                refresh({
+                    onStep: async (step) => {
+                        if (step === 'plan_saved') throw new Error('simulated-crash');
+                    }
+                }),
+                /simulated-crash/
+            );
+            assert.deepEqual(await pendingRefreshPlans(db, NEXT.now), []);
+            await assert.rejects(refresh({ now: NEXT.now }), /stale_refresh_date/);
+            assert.equal(requests.length, 0);
+            assert.equal(
+                (await db.collection('hospitalImportRuns').findOne({ kind })).status,
+                'PENDING'
+            );
+        })
+);
+
+test('invalid batch sizes fail before creating any refresh state', mongo, () =>
+    fixture(async ({ add, refresh, requests, db }) => {
+        await add('one');
+        for (const batchSize of [0, -1, 51, 1.5, NaN, '2'])
+            await assert.rejects(refresh({ batchSize }), /invalid_refresh_batch_size/);
+        assert.equal(await db.collection('hospitalImportRuns').countDocuments({ kind }), 0);
+        assert.equal(requests.length, 0);
+    })
+);
+
+test(
+    'planning persists targets without HTTP and recovers partial checkpoint materialization',
+    mongo,
+    () =>
+        fixture(async ({ add, refresh, requests, db }) => {
+            await add('one');
+            await add('two');
+            const plan = await prepareRefreshPlan(db, MONDAY);
+            assert.equal(plan.targetCount, 2);
+            assert.equal(requests.length, 0);
+            const planned = await db.collection('hospitalImportRuns').find({ kind }).toArray();
+            await db
+                .collection('hospitalImportRuns')
+                .updateOne(
+                    { kind: 'REGISTERED_BASIC_REFRESH_RUN' },
+                    { $set: { status: 'PLANNING', plannedTargets: planned } }
+                );
+            await db.collection('hospitalImportRuns').deleteOne({ _id: planned[1]._id });
+            await add('later');
+            assert.deepEqual(await pendingRefreshPlans(db, MONDAY.now), [
+                { day: MONDAY.day, scheduledDate: MONDAY.scheduledDate }
+            ]);
+            const resumed = await refresh({});
+            assert.equal(resumed.updatedCount, 2);
+            assert.equal(resumed.targetCount, 2);
+            assert.equal(requests.length, 2);
+        })
+);
+
+test(
+    'quota is charged to the actual request date when midnight passes after its claim',
+    mongo,
+    () =>
+        fixture(async ({ add, refresh, requests, db, handle }) => {
+            await add('one');
+            await add('gyeonggi', { apiFields: { sidoCd: '310000', sgguCd: '310001' } });
+            let instant = new Date('2026-11-30T14:59:59Z');
+            handle(() => ({ ok: false, reason: 'upstream_call_limit', resultCode: '22' }));
+            await refresh({
+                now: instant,
+                clock: () => instant,
+                onStep: async (step) => {
+                    if (step === 'request_claimed') instant = new Date('2026-11-30T15:00:01Z');
+                }
+            });
+            assert.equal(
+                (
+                    await db
+                        .collection('hospitalImportRuns')
+                        .findOne({ _id: 'registered-basic-refresh-quota:2026-12-01' })
+                ).quotaStopped,
+                true
+            );
+            assert.equal(
+                await db
+                    .collection('hospitalImportRuns')
+                    .findOne({ _id: 'registered-basic-refresh-quota:2026-11-30' }),
+                null
+            );
+            const tuesday = await refresh({
+                day: 'tuesday',
+                scheduledDate: '2026-12-01',
+                now: instant
+            });
+            assert.equal(tuesday.requestCount, 0);
+            assert.equal(tuesday.remainingCount, 1);
+            assert.equal(requests.length, 1);
+        })
+);
+
+test(
+    'a newly blocked request date releases an unissued Sunday claim without consuming its retry',
+    mongo,
+    () =>
+        fixture(async ({ add, refresh, requests, db, handle }) => {
+            await add('one');
+            handle(() => ({ ok: false, reason: 'upstream_timeout' }));
+            await refresh({});
+            await db.collection('hospitalImportRuns').insertOne({
+                _id: 'registered-basic-refresh-quota:2026-12-07',
+                kind: 'REGISTERED_BASIC_REFRESH_QUOTA',
+                quotaStopped: true
+            });
+            let instant = new Date('2026-12-06T14:59:59Z');
+            const paused = await refresh({
+                ...SUNDAY,
+                now: instant,
+                clock: () => instant,
+                onStep: async (step) => {
+                    if (step === 'request_claimed') instant = new Date('2026-12-06T15:00:01Z');
+                }
+            });
+            assert.equal(paused.requestCount, 0);
+            assert.equal(paused.remainingCount, 1);
+            const stored = await db.collection('hospitalImportRuns').findOne({ kind });
+            assert.equal(stored.retryClaimedAt, undefined);
+            assert.equal(stored.requests.sunday_1, undefined);
+            assert.equal(stored.status, 'FAILED');
+            handle((request) => success(request));
+            const resumed = await refresh({ ...SUNDAY, now: new Date('2026-12-07T15:00:01Z') });
+            assert.equal(resumed.retryCount, 1);
+            assert.equal(resumed.updatedCount, 1);
+            assert.equal(requests.length, 2);
+        })
+);
+
+test(
+    'a changed region cannot make another weekday consume an existing weekly checkpoint',
+    mongo,
+    () =>
+        fixture(async ({ add, refresh, requests, db }) => {
+            await add('one');
+            await prepareRefreshPlan(db, MONDAY);
+            await db.collection('hospitals').updateOne(
+                { _id: 'one' },
+                {
+                    $set: { 'apiFields.sidoCd': '310000', 'apiFields.sgguCd': '310001' }
+                }
+            );
+            const tuesday = await refresh({
+                day: 'tuesday',
+                scheduledDate: '2026-12-01',
+                now: new Date('2026-12-01T09:00:00Z')
+            });
+            assert.equal(tuesday.requestCount, 0);
+            assert.equal(requests.length, 0);
+            assert.deepEqual(await pendingRefreshPlans(db, new Date('2026-12-01T09:00:00Z')), [
+                { day: 'monday', scheduledDate: MONDAY.scheduledDate }
+            ]);
         })
 );
