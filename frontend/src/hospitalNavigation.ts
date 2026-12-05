@@ -11,6 +11,7 @@ const AUTH_RETURN_ROUTES = new Set([
     '/reservations',
     '/admin',
     '/admin/members',
+    '/admin/hospital-refreshes',
     '/mypage',
     '/chat',
     '/mypage/reviews',

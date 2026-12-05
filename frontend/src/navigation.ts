@@ -12,6 +12,7 @@ const appPaths = new Set([
     '/hospital',
     '/admin',
     '/admin/members',
+    '/admin/hospital-refreshes',
     '/login',
     '/complete-profile',
     '/auth/social/callback'

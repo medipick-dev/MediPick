@@ -97,6 +97,7 @@ test('the application path allowlist owns hospital detail errors without claimin
         '/hospital',
         '/admin',
         '/admin/members',
+        '/admin/hospital-refreshes',
         '/login',
         '/complete-profile',
         '/auth/social/callback',

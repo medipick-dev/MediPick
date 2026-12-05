@@ -1,0 +1,46 @@
+name: Reconcile registered hospital refresh history
+
+# This independent job also observes cancellation, setup/install failure and planner failure.
+# It reads sanitized history plus Actions metadata, never downloads or executes run artifacts.
+on:
+  workflow_run:
+    workflows: ['Registered hospital basic refresh']
+    types: [completed]
+    branches: [main]
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: hospital-refresh-history-${{ github.event.workflow_run.id }}-${{ github.event.workflow_run.run_attempt }}
+  cancel-in-progress: false
+
+jobs:
+  reconcile:
+    if: >-
+      github.repository_id == '1465066975' &&
+      github.event.repository.id == 1465066975 &&
+      github.event.workflow_run.head_repository.id == 1465066975 &&
+      github.event.workflow_run.head_branch == 'main' &&
+      (github.event.workflow_run.event == 'schedule' ||
+       github.event.workflow_run.event == 'workflow_dispatch')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: main
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: package-lock.json
+      - name: Install MongoDB client
+        run: npm ci --ignore-scripts
+      - name: Finalize the triggering run attempt
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          MONGODB_URI: ${{ secrets.MONGODB_URI }}
+        run: node scripts/hospital-refresh-history.mjs reconcile

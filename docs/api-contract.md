@@ -38,10 +38,17 @@
 | 내 작성·좋아요 리뷰 | GET `/api/members/me/reviews?scope=WRITTEN&sort=LIKES&page=0&size=10` | 가입을 완료한 개인 계정 |
 | 관리자 일정 | GET·POST `/api/admin/slots`, PATCH `/api/admin/slots/{id}` | ADMIN |
 | 회원 목록·삭제 | GET `/api/admin/members`, DELETE `/api/admin/members/{id}` | ADMIN |
+| 병원 갱신 기록 | GET `/api/admin/hospital-refreshes` | ADMIN, 한국시간 최근 7일 실행 요약 |
 | 병원 정보·의료진 관리 | GET `/api/hospital/manage/hospital`, GET·POST `/api/hospital/manage/doctors`, PATCH·DELETE `/api/hospital/manage/doctors/{id}` | HOSPITAL, 자기 병원 |
 | 병원 일정 관리 | GET·POST `/api/hospital/manage/slots`, PATCH `/api/hospital/manage/slots/{id}` | HOSPITAL, 자기 병원 |
 | 병원 예약 관리 | GET `/api/hospital/manage/reservations`, PATCH·DELETE `/api/hospital/manage/reservations/{id}` | HOSPITAL, 자기 병원 |
 | 병원 진료 완료 | POST `/api/hospital/manage/reservations/{id}/complete` | HOSPITAL, 자기 병원의 활성 등록 확인 |
+
+## 관리자 병원 갱신 기록
+
+GET `/api/admin/hospital-refreshes`는 `timezone:Asia/Seoul`, 현재 예약 시각 `scheduledTime:18:00`, `fromDate`, `toDate`와 최신 날짜부터 정확히 7개의 `days`를 반환합니다. 각 날짜에는 요일·예정 지역·상태·실행별 `records`가 있습니다. 같은 날짜의 실행도 최신순이며 점검용 실행보다 실제 갱신 결과를 날짜 대표 상태로 사용합니다.
+
+실행에는 예약 날짜·시각, 실제 시작·종료·최근 기록 시각, 반영·실패·제외·남은 대상·요청 건수와 Actions 링크가 포함됩니다. 확인되지 않은 건수는 `null`로 반환하며 0건과 구별합니다. `RUNNING`, `COMPLETED`, `PARTIAL`, `FAILED`, `CANCELED`, `QUOTA_STOPPED`, `DRY_RUN`을 구분하고, 실행이 없는 오늘의 예약 시각 전은 `WAITING`, 그 밖의 빈 날짜는 `NO_RECORD`입니다. 이전 01시 기록은 당시 예약 시각을 유지합니다. 서버는 MongoDB 요약만 조회하고 관리자 페이지 조회마다 GitHub나 공공 API를 호출하지 않습니다. 비로그인은 401, ADMIN 외 계정은 403입니다.
 
 ## 병원 가입·관리
 

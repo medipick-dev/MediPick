@@ -2,6 +2,7 @@ import { mkdir, rename, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { MongoClient } from 'mongodb';
+import { historyIdentity, recordRefreshProgress } from './hospital-refresh-history.mjs';
 import {
     RefreshError,
     pendingRefreshPlans,
@@ -66,13 +67,18 @@ export async function runRefreshBatches(
         status: apply ? 'RUNNING' : 'DRY_RUN',
         ...Object.fromEntries(COUNTERS.map((key) => [key, 0])),
         quotaStopped: false,
-        plans: []
+        plans: plans.map((plan) => ({
+            ...plan,
+            batchCount: 0,
+            targetCount: null,
+            remainingCount: null,
+            hasMore: true
+        }))
     };
     const started = elapsed();
-    for (const plan of plans) {
+    for (const progress of summary.plans) {
+        const plan = { day: progress.day, scheduledDate: progress.scheduledDate };
         let result;
-        const progress = { ...plan, batchCount: 0, remainingCount: null, hasMore: true };
-        summary.plans.push(progress);
         do {
             if (summary.batchCount >= maxBatches || elapsed() - started >= maxDurationMs) {
                 summary.status = 'PARTIAL';
@@ -142,6 +148,7 @@ async function main() {
     const options = {};
     let client;
     let summary;
+    let history;
     try {
         for (let index = 0; index < args.length; index++) {
             const arg = args[index];
@@ -158,23 +165,34 @@ async function main() {
             throw new RefreshError('missing_refresh_configuration');
         client = new MongoClient(process.env.MONGODB_URI, { serverSelectionTimeoutMS: 15_000 });
         await client.connect();
+        if (process.env.REFRESH_HISTORY_ENABLED === 'true') history = historyIdentity(process.env);
         summary = await runRefreshBatches(client.db(), {
             day: options.day,
             scheduledDate: options['scheduled-date'],
             apply: options.apply,
             batchSize: options['batch-size'] === undefined ? 50 : Number(options['batch-size']),
             onProgress: async (progress) => {
+                summary = progress;
                 await saveSummary(options['result-file'], progress);
+                if (history) await recordRefreshProgress(client.db(), history, progress);
                 console.log(JSON.stringify({ event: 'registered_refresh_progress', ...progress }));
             }
         });
     } catch (error) {
         summary = {
+            ...summary,
             day: options.day ?? null,
             scheduledDate: options['scheduled-date'] ?? null,
             status: 'ERROR',
             reason: error instanceof RefreshError ? error.code : 'registered_refresh_failed'
         };
+        if (client && history) {
+            try {
+                await recordRefreshProgress(client.db(), history, summary);
+            } catch {
+                console.error('hospital_refresh_history_failed');
+            }
+        }
     } finally {
         if (client) await client.close();
     }

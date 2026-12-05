@@ -32,7 +32,7 @@ on:
         type: string
         required: false
       dry_run:
-        description: 'Read-only plan check; no hospital API calls or DB writes'
+        description: 'Plan check only; no hospital API or hospital writes (execution history saved)'
         type: boolean
         required: false
         default: false
@@ -64,13 +64,24 @@ jobs:
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
           python-version: '3.12'
+      - name: Install MongoDB client
+        run: npm ci --ignore-scripts
+      - name: Record execution start before selecting a region
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          MONGODB_URI: ${{ secrets.MONGODB_URI }}
+        run: node scripts/hospital-refresh-history.mjs start
       - name: Select original KST run date and weekday group
         id: plan
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: node scripts/registered-hospital-schedule.mjs
-      - name: Install MongoDB client
-        run: npm ci --ignore-scripts
+      - name: Record selected original date and region group
+        env:
+          MONGODB_URI: ${{ secrets.MONGODB_URI }}
+          REFRESH_DAY: ${{ steps.plan.outputs.day }}
+          REFRESH_DATE: ${{ steps.plan.outputs.scheduled_date }}
+        run: node scripts/hospital-refresh-history.mjs plan
       - name: Resume registered hospital refresh in batches of 50 requests
         env:
           HIRA_HOSPITAL_KEY: ${{ secrets.HIRA_HOSPITAL_KEY }}
@@ -78,6 +89,7 @@ jobs:
           REFRESH_DAY: ${{ steps.plan.outputs.day }}
           REFRESH_DATE: ${{ steps.plan.outputs.scheduled_date }}
           REFRESH_DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run == true }}
+          REFRESH_HISTORY_ENABLED: 'true'
         shell: bash
         run: |
           args=(--day "$REFRESH_DAY" --scheduled-date "$REFRESH_DATE"

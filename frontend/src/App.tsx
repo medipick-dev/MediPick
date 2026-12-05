@@ -64,6 +64,7 @@ import EmailChange from './EmailChange';
 import PhoneVerification from './PhoneVerification';
 import HospitalAuthForm, { formatBusinessNumber } from './HospitalAuthForm';
 import HospitalManagement from './HospitalManagement';
+import HospitalRefreshPage, { AdminPageLinks } from './HospitalRefreshPage';
 import EmailVerification from './EmailVerification';
 import MemberConflictNotice from './MemberConflictNotice';
 import PasswordRecovery from './PasswordRecovery';
@@ -127,6 +128,7 @@ function clearMemberQueries(client: QueryClient) {
     for (const key of [
         'reservations',
         'admin-members',
+        'admin-hospital-refreshes',
         'hospital-manage',
         'my-reviews',
         'hospital-reviews'
@@ -536,7 +538,7 @@ export default function App() {
                   ? 'mypage'
                   : pagePath === '/admin/members'
                     ? 'members'
-                    : pagePath === '/admin'
+                    : pagePath === '/admin' || pagePath === '/admin/hospital-refreshes'
                       ? 'admin'
                       : isSearchRoute(route) || hospitalDetail || pagePath === '/booking'
                         ? 'search'
@@ -893,6 +895,9 @@ export default function App() {
                                 notify={setToast}
                             />
                         )}
+                        {pagePath === '/admin/hospital-refreshes' && (
+                            <HospitalRefreshPage user={user} login={() => setAuthMode('login')} />
+                        )}
                         {pagePath === '/auth/social/callback' && (
                             <SocialLoginCallback
                                 onSuccess={completeSocialLogin}
@@ -930,6 +935,7 @@ export default function App() {
                                 '/mypage',
                                 '/admin',
                                 '/admin/members',
+                                '/admin/hospital-refreshes',
                                 '/login',
                                 '/auth/social/callback',
                                 '/complete-profile'
@@ -2024,9 +2030,14 @@ function MyPage({
                             <CalendarDays size={18} />내 예약 보기
                         </a>
                         {user.role === 'ADMIN' && (
-                            <a className="button secondary" href="/admin/members">
-                                회원목록
-                            </a>
+                            <>
+                                <a className="button secondary" href="/admin/members">
+                                    회원목록 보기
+                                </a>
+                                <a className="button secondary" href="/admin/hospital-refreshes">
+                                    병원 갱신 기록 보기
+                                </a>
+                            </>
                         )}
                     </div>
                     <MyReviewLinks />
@@ -2345,6 +2356,7 @@ function AdminMembersPage({
         );
     return (
         <div className="page-wrap members-page">
+            <AdminPageLinks active="members" />
             <div className="page-heading compact-heading">
                 <div>
                     <span className="eyebrow">MEMBER MANAGEMENT</span>
@@ -2803,6 +2815,7 @@ function AdminPage({
         );
     return (
         <div className="page-wrap admin-page">
+            <AdminPageLinks active="schedule" />
             <div className="page-heading compact-heading">
                 <div>
                     <span className="eyebrow">SCHEDULE MANAGEMENT</span>

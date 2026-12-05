@@ -99,6 +99,61 @@ export type DeleteMemberResult = {
     deletedUserId: string;
     canceledReservations: number;
 };
+export type HospitalRefreshStatus =
+    | 'RUNNING'
+    | 'COMPLETED'
+    | 'PARTIAL'
+    | 'FAILED'
+    | 'CANCELED'
+    | 'QUOTA_STOPPED'
+    | 'DRY_RUN'
+    | 'WAITING'
+    | 'NO_RECORD';
+export type HospitalRefreshRecord = {
+    id: string;
+    runId: string | null;
+    runNumber: number | null;
+    attempt: number | null;
+    event: string | null;
+    status: HospitalRefreshStatus;
+    displayDate: string;
+    scheduledDate: string | null;
+    scheduledTime: string | null;
+    day: string | null;
+    regions: string[];
+    regionCodes: string[];
+    startedAt: string | null;
+    completedAt: string | null;
+    updatedAt: string | null;
+    targetCount: number | null;
+    updatedCount: number | null;
+    failedCount: number | null;
+    skippedCount: number | null;
+    remainingCount: number | null;
+    requestCount: number | null;
+    retryCount: number | null;
+    batchCount: number | null;
+    apply: boolean | null;
+    reason: string | null;
+    stage: string | null;
+    source: string | null;
+    runUrl: string | null;
+};
+export type HospitalRefreshDay = {
+    date: string;
+    weekday: string;
+    scheduledTime: string;
+    regions: string[];
+    status: HospitalRefreshStatus;
+    records: HospitalRefreshRecord[];
+};
+export type HospitalRefreshHistory = {
+    timezone: 'Asia/Seoul';
+    scheduledTime: string;
+    fromDate: string;
+    toDate: string;
+    days: HospitalRefreshDay[];
+};
 export type AuthResult = { token: string; user: User };
 export type Doctor = ReviewRating & {
     id: string;

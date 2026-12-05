@@ -75,6 +75,7 @@ test('existing account destinations stay allowed while arbitrary routes remain d
         '/reservations',
         '/admin',
         '/admin/members',
+        '/admin/hospital-refreshes',
         '/mypage',
         '/mypage/reviews',
         '/mypage/likes',

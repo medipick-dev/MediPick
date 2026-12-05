@@ -138,6 +138,7 @@ TTL 정리는 정확히 만료 시각에 즉시 끝난다고 가정하지 않는
 | 병원 가입 | [`hospitalBusinessClaims`](#hospitalBusinessClaims) | 같은 사업자번호의 동시 가입을 순서대로 검사하도록 제어 |
 | 병원·AI 보조 | [`hospitalDetails`](#hospitalDetails) | 선택한 병원의 상세 API 결과 캐시 |
 | 병원 운영 | [`hospitalImportRuns`](#hospitalImportRuns) | 병원 저장 구조 전환 상태와 등록 병원 기본정보 갱신·실패 재처리 기록 |
+| 병원 운영 | [`hospitalRefreshHistory`](#hospitalRefreshHistory) | 관리자용 최근 7일 Actions 실행 요약 |
 | DB 운영 | [`schemaMigrations`](#schemaMigrations) | 기존 자료 보정의 버전별 실행·완료 기록과 동시 실행 제어 |
 | 병원·AI 보조 | [`hospitalEvidence`](#hospitalEvidence) | 병원 공공 정보의 출처와 확인 시점 |
 | 이전 추천 보조 | [`hospitalRecommendationEvidence`](#hospitalRecommendationEvidence) | 기존 웹 검색 근거 캐시. 현재 DB 기반 상담에서는 사용하지 않음 |
@@ -288,6 +289,24 @@ TTL 정리는 정확히 만료 시각에 즉시 끝난다고 가정하지 않는
 병원별 상태는 미요청 `PENDING`, 처리 중 `RUNNING`, 실패 `FAILED`, 검증 응답 저장 `MATCHED`, 반영 완료 `UPDATED`, 소유 변경 등으로 제외 `SKIPPED`, 일요일 처리 종료 `EXHAUSTED`를 사용한다. 마지막 세 상태에서는 `snapshot`, `query`, `requests`, `prepared`, `token`, `baseline`을 제거하여 불필요한 대조·원본 자료를 남기지 않는다. 날짜별 실행은 `PLANNING`·`READY`·`PAUSED_QUOTA`·`COMPLETE`를 사용한다. 완료는 해당 최초 처리 또는 재시도가 끝났다는 뜻이며 최초 실패 기록은 일요일 대상으로 남을 수 있다.
 
 `registered_basic_refresh_ttl_v1`은 `registeredRefreshExpiresAt`의 `expireAfterSeconds:0` TTL 인덱스다. 기존 전환 상태 문서에는 이 필드가 없어 자동 삭제되지 않는다. 한 묶음은 최대 50병원·50회 API 요청이며, 자정이 지나도 원래 날짜·주차를 유지한다. 7일 미만의 미요청·정상 응답 저장 작업은 재실행 또는 다음 월~토 작업에서 이어간다. 월~토 오류는 즉시 재요청하지 않고 같은 주 일요일에 기록된 실패·중단 페이지만 한 번 요청한다. 일요일에는 새 페이지·미요청 병원을 추가하지 않으며 다시 실패하면 다음 정기 요일까지 기존 기본정보를 사용한다. [실행 코드](../scripts/refresh-registered-hospitals.mjs) · [분할 실행기](../scripts/run-registered-hospital-refresh.mjs)
+
+<a id="hospitalRefreshHistory"></a>
+
+### `hospitalRefreshHistory` — 관리자 갱신 현황
+
+Actions 실행·재실행 시도당 `github:{runId}:{attempt}` 한 문서를 저장하고 같은 문서의 진행 건수와 상태를 갱신한다. 병원별 복구 자료인 `hospitalImportRuns`와 독립적이며 병원·회원·예약 정보는 저장하지 않는다.
+
+| 필드 | 보관 내용 |
+| --- | --- |
+| `runId`, `runNumber`, `attempt`, `event`, `runUrl` | 원본 Actions 실행 식별자·번호·시도·유형·링크 |
+| `displayDate`, `scheduledDate`, `scheduledTime`, `day`, `regions` | 한국시간 표시 날짜, 확인된 예약 날짜·시각·요일·지역 코드. 날짜 선택 전 실패하면 예약 날짜는 null |
+| `status`, `stage`, `reason`, `apply` | 진행·완료·일부 실패·실패·취소·한도 중단·점검 구분과 안전한 원인 코드 |
+| `targetCount`, `updatedCount`, `failedCount`, `skippedCount`, `remainingCount` | 대상·반영·실패·제외·남은 건수. 확인되지 않은 과거 건수는 null |
+| `requestCount`, `retryCount`, `batchCount` | 요청·재시도·분할 처리 수 |
+| `startedAt`, `completedAt`, `updatedAt` | 실제 시작·종료·갱신 시각(BSON Date) |
+| `expiresAt` | 표시 날짜부터 7일 뒤 한국시간 00시 |
+
+`hospital_refresh_history_ttl_v1`은 `expiresAt`의 `expireAfterSeconds:0` 인덱스다. TTL 삭제가 지연돼도 조회 API가 최근 7일과 만료 시각을 함께 검사한다. API 응답 원문·병원 목록·비밀값·전체 로그는 보관하지 않아 진행 중 갱신 횟수에 비례해 문서 수가 늘지 않는다. 실행 성공이어도 병원 실패 건수가 있으면 `PARTIAL`, 점검은 `DRY_RUN`이다. [관리자 조회 API](api-contract.md#관리자-병원-갱신-기록)
 
 <a id="hospitalSignupVerifications"></a>
 
