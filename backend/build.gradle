@@ -44,3 +44,12 @@ tasks.withType(JavaCompile).configureEach {
 bootJar {
     archiveFileName = 'hospital-reservation.jar'
 }
+
+tasks.register('resolveContainerDependencies') {
+    description = 'Download application dependencies before copying sources into the container.'
+    doLast {
+        configurations.compileClasspath.resolve()
+        configurations.runtimeClasspath.resolve()
+        configurations.annotationProcessor.resolve()
+    }
+}

@@ -130,6 +130,8 @@ export type HospitalRefreshRecord = {
     failedCount: number | null;
     skippedCount: number | null;
     remainingCount: number | null;
+    unresolvedCount: number | null;
+    pendingRetryCount: number | null;
     requestCount: number | null;
     retryCount: number | null;
     batchCount: number | null;
@@ -208,6 +210,16 @@ export type Reservation = {
     reviewSubmitted?: boolean;
     hospitalReviewSubmitted?: boolean;
     doctorReviewSubmitted?: boolean;
+};
+export type ReservationPage<T = Reservation> = {
+    items: T[];
+    total: number;
+    page: number;
+    size: number;
+    totalPages: number;
+    hasNext: boolean;
+    hasPrevious: boolean;
+    statusCounts: Record<Reservation['status'], number>;
 };
 export type Message = { role: 'user' | 'assistant'; content: string };
 export type ChatLocation = { latitude: number; longitude: number };

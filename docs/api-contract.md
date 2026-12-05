@@ -44,9 +44,33 @@
 | 병원 예약 관리 | GET `/api/hospital/manage/reservations`, PATCH·DELETE `/api/hospital/manage/reservations/{id}` | HOSPITAL, 자기 병원 |
 | 병원 진료 완료 | POST `/api/hospital/manage/reservations/{id}/complete` | HOSPITAL, 자기 병원의 활성 등록 확인 |
 
+## 로그인 제한과 세션 복구
+
+일반·병원 비밀번호 로그인은 MongoDB에 공유하는 15분 단위 제한을 사용합니다. 계정별 30회 시도 또는 10회 실패, IP별 150회 시도 또는 50회 실패 이후에는 `429`와 남은 대기 초인 `Retry-After` 헤더를 반환합니다. IP 제한은 일반·병원 로그인이 공유합니다. 없는 계정과 비밀번호 오류는 동일한 `401` 안내를 사용하며, 아이디·IP 원문은 제한 컬렉션에 저장하지 않습니다.
+
+실패 횟수에는 `401`만 포함하고, 입력 오류·성공도 시도 횟수에는 포함합니다. 로그인 성공이 같은 구간의 누적 제한을 초기화하지는 않습니다.
+
+새로고침 시 `/api/auth/me`가 `401`이면 세션을 종료합니다. 네트워크 오류·`408`·`5xx`에는 토큰을 보존하고 최대 3회 확인하며, 연결이 회복되지 않으면 다시 확인 버튼을 표시합니다. 뒤늦게 도착한 이전 요청은 새 로그인 상태를 변경하지 않습니다.
+
+## 예약 목록 조회
+
+GET `/api/reservations`, GET `/api/hospital/manage/reservations`는 아래 조건을 받습니다. 서버는 본인 또는 자기 병원 범위를 먼저 적용합니다.
+
+| 항목 | 규칙 |
+| --- | --- |
+| `page` | 0부터 시작, 기본 0 |
+| `size` | 기본 15, 1~50 |
+| `from`, `to` | 선택한 한국시간 진료일 범위, `YYYY-MM-DD`, 양 끝 날짜 포함 |
+| `status` | 생략·`ALL` 또는 `RESERVED`·`COMPLETED`·`CANCELED` |
+| 병원 `date` | 이전 단일 날짜 요청 호환. `from/to`와 함께 보내면 400 |
+
+응답은 `{items,total,page,size,totalPages,hasNext,hasPrevious,statusCounts}`입니다. `total`은 선택한 상태와 기간에 맞는 건수이며, `statusCounts`는 같은 회원·병원의 기간 내 상태별 건수입니다. `startAt`·`_id` 역순으로 정렬하고 해당 페이지에 필요한 예약만 표시용 정보와 결합합니다. 범위를 벗어난 페이지는 빈 `items`를 반환하며 화면은 마지막 유효 페이지로 이동합니다. 예약 생성·변경·취소·완료·리뷰의 소유권과 트랜잭션 규칙은 유지합니다.
+
 ## 관리자 병원 갱신 기록
 
 GET `/api/admin/hospital-refreshes`는 `timezone:Asia/Seoul`, 현재 예약 시각 `scheduledTime:18:00`, `fromDate`, `toDate`와 최신 날짜부터 정확히 7개의 `days`를 반환합니다. 각 날짜에는 요일·예정 지역·상태·실행별 `records`가 있습니다. 같은 날짜의 실행도 최신순이며 점검용 실행보다 실제 갱신 결과를 날짜 대표 상태로 사용합니다.
+
+`updatedCount`·`failedCount`·`skippedCount`는 이번 실행 건수입니다. 별도의 `unresolvedCount`는 저장된 계획의 미해결 수, `pendingRetryCount`는 그중 일요일 재시도를 기다리는 수입니다. 같은 병원이 여러 배치·계획에 포함돼도 최신 상태를 한 번만 집계하며, 기존 미해결이 남은 재실행을 `COMPLETED`로 표시하지 않습니다. 두 필드가 없는 이전 기록은 `null`입니다.
 
 실행에는 예약 날짜·시각, 실제 시작·종료·최근 기록 시각, 반영·실패·제외·남은 대상·요청 건수와 Actions 링크가 포함됩니다. 확인되지 않은 건수는 `null`로 반환하며 0건과 구별합니다. `RUNNING`, `COMPLETED`, `PARTIAL`, `FAILED`, `CANCELED`, `QUOTA_STOPPED`, `DRY_RUN`을 구분하고, 실행이 없는 오늘의 예약 시각 전은 `WAITING`, 그 밖의 빈 날짜는 `NO_RECORD`입니다. 이전 01시 기록은 당시 예약 시각을 유지합니다. 서버는 MongoDB 요약만 조회하고 관리자 페이지 조회마다 GitHub나 공공 API를 호출하지 않습니다. 비로그인은 401, ADMIN 외 계정은 403입니다.
 

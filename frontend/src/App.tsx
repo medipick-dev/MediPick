@@ -121,6 +121,11 @@ import {
 } from './hospitalSearch';
 import './hospitalSearch.css';
 import { currentPath, currentRoute, go, NAVIGATION_EVENT, replaceRoute } from './navigation';
+import { restoreStoredSession } from './sessionRecovery';
+import { ReservationDateFilter, ReservationPagination } from './ReservationListControls';
+import { availableReservationPage, reservationListParams } from './reservationList';
+import type { ReservationDateRange } from './reservationList';
+import type { ReservationPage } from './api';
 
 const brandMarkUrl = '/medipick-mark.svg?v=365f96';
 
@@ -217,6 +222,8 @@ export default function App() {
     const [authReady, setAuthReady] = useState(
         !getToken() || currentPath() === '/auth/social/callback'
     );
+    const [authError, setAuthError] = useState('');
+    const [sessionAttempt, setSessionAttempt] = useState(0);
     const [authMode, setAuthMode] = useState<'login' | 'register' | null>(() => {
         if (window.location.pathname !== '/login') return null;
         return new URLSearchParams(window.location.search).get('mode') === 'register'
@@ -301,14 +308,21 @@ export default function App() {
     }, [homeVisible]);
     const meta = useQuery({ queryKey: ['meta'], queryFn: () => api<Meta>('/meta') });
     useEffect(() => {
-        if (!getToken() || currentPath() === '/auth/social/callback') return;
-        let active = true;
-        api<User>('/auth/me')
-            .then((value) => {
-                if (active) setUser(value);
-            })
-            .catch((error) => {
-                if (!active) return;
+        const token = getToken();
+        if (!token || currentPath() === '/auth/social/callback') return;
+        const controller = new AbortController();
+        setAuthError('');
+        setAuthReady(false);
+        void restoreStoredSession(token, controller.signal).then((result) => {
+            if (controller.signal.aborted || getToken() !== token || result.kind === 'superseded')
+                return;
+            if (result.kind === 'unavailable') {
+                setAuthError(result.message);
+                return;
+            }
+            if (result.kind === 'authenticated') {
+                setUser(result.user);
+            } else {
                 clearToken();
                 if (withdrawalReturn) {
                     setWithdrawalReturn('');
@@ -317,25 +331,20 @@ export default function App() {
                     );
                     setAuthMode('login');
                 }
-                if (
-                    error instanceof ApiError &&
-                    error.status === 401 &&
-                    currentPath() === '/complete-profile'
-                ) {
+                if (currentPath() === '/complete-profile') {
                     setSocialError('가입 인증 시간이 지났어요. 소셜 로그인을 다시 진행해 주세요.');
                     setAuthMode('login');
                     go('/login');
                 }
-            })
-            .finally(() => {
-                if (active) setAuthReady(true);
-            });
-        return () => {
-            active = false;
-        };
-    }, []);
+            }
+            setAuthReady(true);
+        });
+        return () => controller.abort();
+    }, [sessionAttempt]);
     useEffect(() => {
         const expired = () => {
+            setAuthError('');
+            setAuthReady(true);
             setUser(null);
             setBooking(null);
             setChatLoginMessage('');
@@ -428,6 +437,7 @@ export default function App() {
         setToken(result.token);
         setUser(result.user);
         setViewedRecommendation(undefined);
+        setAuthError('');
         setAuthReady(true);
         setAuthMode(null);
         setSocialError('');
@@ -669,10 +679,14 @@ export default function App() {
                         ) : (
                             <button
                                 className="button small dark"
-                                disabled={!authReady}
-                                onClick={() => setAuthMode('login')}
+                                disabled={!authReady && !authError}
+                                onClick={() =>
+                                    authError
+                                        ? setSessionAttempt((attempt) => attempt + 1)
+                                        : setAuthMode('login')
+                                }
                             >
-                                {authReady ? '로그인' : '로그인 확인 중'}
+                                {authReady ? '로그인' : authError ? '다시 확인' : '로그인 확인 중'}
                             </button>
                         )}
                         <button
@@ -687,10 +701,25 @@ export default function App() {
                 </div>
             </header>
             <main id="main-content" tabIndex={-1}>
-                {!authReady && !isHome && pagePath !== '/auth/social/callback' ? (
-                    <div className="page-wrap">
-                        <Loading text="로그인 정보를 확인하고 있어요" />
+                {authError && (
+                    <div className="page-wrap session-recovery">
+                        <Notice tone="error">
+                            <span>{authError}</span>
+                            <button
+                                className="button outline small"
+                                onClick={() => setSessionAttempt((attempt) => attempt + 1)}
+                            >
+                                <RefreshCw size={16} /> 로그인 다시 확인
+                            </button>
+                        </Notice>
                     </div>
+                )}
+                {!authReady && !isHome && pagePath !== '/auth/social/callback' ? (
+                    authError ? null : (
+                        <div className="page-wrap">
+                            <Loading text="로그인 정보를 확인하고 있어요" />
+                        </div>
+                    )
                 ) : profilePending && user ? (
                     <SocialProfile
                         key={user.id}
@@ -1681,13 +1710,26 @@ function ReservationsPage({
             : 'RESERVED'
     );
     const [cancelTarget, setCancelTarget] = useState<Reservation | null>(null);
+    const [page, setPage] = useState(0);
+    const [dateRange, setDateRange] = useState<ReservationDateRange>({ from: '', to: '' });
     const [changeError, setChangeError] = useState('');
     const [changing, setChanging] = useState('');
     const reservations = useQuery({
-        queryKey: ['reservations', user?.id],
-        queryFn: () => api<{ items: Reservation[] }>('/reservations'),
+        queryKey: ['reservations', user?.id, tab, dateRange, page],
+        queryFn: ({ signal }) =>
+            api<ReservationPage>('/reservations?' + reservationListParams(tab, page, dateRange), {
+                signal
+            }),
         enabled: !!user
     });
+    useEffect(() => {
+        if (reservations.data && !reservations.isFetching)
+            setPage((current) => availableReservationPage(current, reservations.data.totalPages));
+    }, [reservations.data, reservations.isFetching]);
+    function changeStatus(status: Reservation['status']) {
+        setTab(status);
+        setPage(0);
+    }
     const cancel = useMutation({
         mutationFn: (r: Reservation) =>
             api<Reservation>(`/reservations/${r.id}`, {
@@ -1732,10 +1774,11 @@ function ReservationsPage({
                 onAction={login}
             />
         );
-    const items = reservations.data?.items.filter((r) => r.status === tab) || [];
-    const upcoming = reservations.data?.items.filter((r) => r.status === 'RESERVED').length || 0;
-    const completed = reservations.data?.items.filter((r) => r.status === 'COMPLETED').length || 0;
-    const canceled = reservations.data?.items.filter((r) => r.status === 'CANCELED').length || 0;
+    const items = reservations.data?.items || [];
+    const counts = reservations.data?.statusCounts;
+    const upcoming = counts?.RESERVED ?? 0;
+    const completed = counts?.COMPLETED ?? 0;
+    const canceled = counts?.CANCELED ?? 0;
     const statusLabels = { RESERVED: '예약 중', COMPLETED: '진료 완료', CANCELED: '취소 완료' };
     const emptyTitles = {
         RESERVED: '아직 예약한 일정이 없어요',
@@ -1759,7 +1802,9 @@ function ReservationsPage({
                     <CalendarCheck2 size={30} />
                 </span>
                 <div>
-                    <span>나의 예약</span>
+                    <span>
+                        {dateRange.from || dateRange.to ? '선택한 기간의 예약' : '나의 예약'}
+                    </span>
                     <h2>
                         예약 중인 일정 <strong>{upcoming}건</strong>
                     </h2>
@@ -1773,7 +1818,7 @@ function ReservationsPage({
                     role="tab"
                     aria-selected={tab === 'RESERVED'}
                     className={tab === 'RESERVED' ? 'selected' : ''}
-                    onClick={() => setTab('RESERVED')}
+                    onClick={() => changeStatus('RESERVED')}
                 >
                     예약 중 <span>{upcoming}</span>
                 </button>
@@ -1781,7 +1826,7 @@ function ReservationsPage({
                     role="tab"
                     aria-selected={tab === 'COMPLETED'}
                     className={tab === 'COMPLETED' ? 'selected' : ''}
-                    onClick={() => setTab('COMPLETED')}
+                    onClick={() => changeStatus('COMPLETED')}
                 >
                     완료 내역 <span>{completed}</span>
                 </button>
@@ -1789,10 +1834,19 @@ function ReservationsPage({
                     role="tab"
                     aria-selected={tab === 'CANCELED'}
                     className={tab === 'CANCELED' ? 'selected' : ''}
-                    onClick={() => setTab('CANCELED')}
+                    onClick={() => changeStatus('CANCELED')}
                 >
                     취소 내역 <span>{canceled}</span>
                 </button>
+            </div>
+            <div className="reservation-filters">
+                <ReservationDateFilter
+                    range={dateRange}
+                    onChange={(range) => {
+                        setDateRange(range);
+                        setPage(0);
+                    }}
+                />
             </div>
             {changeError && <Notice tone="error">{changeError}</Notice>}
             {reservations.isLoading ? (
@@ -1887,14 +1941,30 @@ function ReservationsPage({
             ) : (
                 <div className="empty-inline reservation-empty">
                     <CalendarDays size={39} />
-                    <h3>{emptyTitles[tab]}</h3>
-                    <p>{emptyDescriptions[tab]}</p>
+                    <h3>
+                        {dateRange.from || dateRange.to
+                            ? '선택한 기간에 예약 내역이 없어요'
+                            : emptyTitles[tab]}
+                    </h3>
+                    <p>
+                        {dateRange.from || dateRange.to
+                            ? '기간이나 예약 상태를 바꿔 확인해 주세요.'
+                            : emptyDescriptions[tab]}
+                    </p>
                     {tab === 'RESERVED' && (
                         <button className="button primary" onClick={() => go('/search')}>
                             병원 찾기
                         </button>
                     )}
                 </div>
+            )}
+            {!reservations.isError && (
+                <ReservationPagination
+                    result={reservations.data}
+                    page={page}
+                    pending={reservations.isFetching}
+                    onChange={setPage}
+                />
             )}
             <Notice>
                 병원에서 예약을 변경·취소하거나 진료 완료로 처리할 수 있어요. 방문 전에 최신 예약

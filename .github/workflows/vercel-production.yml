@@ -81,5 +81,5 @@ jobs:
           : "${VERCEL_TOKEN:?Missing VERCEL_TOKEN secret}"
           : "${VERCEL_ORG_ID:?Missing VERCEL_ORG_ID secret}"
           : "${VERCEL_PROJECT_ID:?Missing VERCEL_PROJECT_ID secret}"
-          vercel deploy --prod --yes
+          vercel deploy --prod --yes --env LOGIN_TRUST_VERCEL_PROXY=true
           echo "Production deployment completed for ${DEPLOY_SHA}." >> "$GITHUB_STEP_SUMMARY"

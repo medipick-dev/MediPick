@@ -34,8 +34,14 @@ public class BookingController {
     }
 
     @GetMapping("/reservations")
-    public Map<String, List<Document>> reservations() {
-        return Map.of("items", booking.reservations(CurrentUser.require().getId()));
+    public ResponseEntity<Document> reservations(
+        @RequestParam(required = false) String from,
+        @RequestParam(required = false) String to,
+        @RequestParam(required = false) String status,
+        @RequestParam(defaultValue = "0") int page,
+        @RequestParam(defaultValue = "15") int size
+    ) {
+        return privateResponse(booking.reservations(CurrentUser.require().getId(), from, to, status, page, size));
     }
 
     @PostMapping("/reservations/{id}/review")

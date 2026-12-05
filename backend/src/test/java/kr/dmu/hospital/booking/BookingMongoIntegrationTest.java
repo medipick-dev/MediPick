@@ -1642,6 +1642,151 @@ class BookingMongoIntegrationTest {
         );
     }
 
+    @Test
+    void reservationPagesAreStableCompleteAndIsolatedFromOtherMembers() {
+        for (int index = 0; index < 37; index++) {
+            mongo.insert(
+                pageReservation(
+                    String.format("page-%02d", index),
+                    "user-a",
+                    "test-hospital",
+                    "COMPLETED",
+                    "2030-12-01T09:00:00Z"
+                ),
+                "reservations"
+            );
+        }
+        mongo.insert(
+            pageReservation("other-member", "user-b", "test-hospital", "COMPLETED", "2030-12-01T09:00:00Z"),
+            "reservations"
+        );
+        Set<String> ids = new LinkedHashSet<>();
+        for (int page = 0; page < 3; page++) {
+            Document result = booking.reservations("user-a", null, null, "ALL", page, 15);
+            assertEquals(37, ((Number) result.get("total")).intValue());
+            assertEquals(3, ((Number) result.get("totalPages")).intValue());
+            assertEquals(page, result.getInteger("page"));
+            List<Document> items = result.getList("items", Document.class);
+            assertEquals(page == 2 ? 7 : 15, items.size());
+            for (Document item : items)
+                assertTrue(ids.add(item.getString("id")), "pages must not repeat a reservation");
+        }
+        assertEquals(37, ids.size());
+        assertEquals("page-36", ids.iterator().next());
+        Document beyond = booking.reservations("user-a", null, null, null, 3, 15);
+        assertTrue(beyond.getList("items", Document.class).isEmpty());
+        assertEquals(37, ((Number) beyond.get("total")).intValue());
+    }
+
+    @Test
+    void reservationRangeUsesSeoulInclusiveDatesAndCountsIgnoreOnlyTheStatusSelection() {
+        mongo.insert(
+            pageReservation("before", "user-a", "test-hospital", "COMPLETED", "2030-11-30T14:59:59Z"),
+            "reservations"
+        );
+        mongo.insert(
+            pageReservation("first", "user-a", "test-hospital", "COMPLETED", "2030-11-30T15:00:00Z"),
+            "reservations"
+        );
+        mongo.insert(
+            pageReservation("last", "user-a", "test-hospital", "CANCELED", "2030-12-01T14:59:59Z"),
+            "reservations"
+        );
+        mongo.insert(
+            pageReservation("next", "user-a", "test-hospital", "RESERVED", "2030-12-01T15:00:00Z"),
+            "reservations"
+        );
+        Document result = booking.reservations("user-a", "2030-12-01", "2030-12-01", "COMPLETED", 0, 15);
+        assertEquals(1, ((Number) result.get("total")).intValue());
+        assertEquals(
+            List.of("first"),
+            result
+                .getList("items", Document.class)
+                .stream()
+                .map(item -> item.getString("id"))
+                .toList()
+        );
+        Document counts = result.get("statusCounts", Document.class);
+        assertEquals(0, ((Number) counts.get("RESERVED")).intValue());
+        assertEquals(1, ((Number) counts.get("COMPLETED")).intValue());
+        assertEquals(1, ((Number) counts.get("CANCELED")).intValue());
+        assertEquals(
+            2,
+            ((Number) booking.reservations("user-a", "2030-12-01", "2030-12-01", null, 0, 15).get("total")).intValue()
+        );
+    }
+
+    @Test
+    void hospitalReservationPagesKeepPatientAndReviewDetailsAndRejectInvalidFilters() throws Exception {
+        mongo.insert(
+            pageReservation("visible", "user-a", "test-hospital", "COMPLETED", "2030-12-01T09:00:00Z").append(
+                "hospitalReviewSubmitted",
+                true
+            ),
+            "reservations"
+        );
+        mongo.insert(
+            pageReservation(
+                "another-hospital",
+                "user-a",
+                "private-other-hospital",
+                "COMPLETED",
+                "2030-12-01T09:00:00Z"
+            ),
+            "reservations"
+        );
+        authenticate("hospital-owner");
+        Document hospital = booking.managedReservations("2030-12-01", null, null, "ALL", 0, 15);
+        assertEquals(1, ((Number) hospital.get("total")).intValue());
+        assertEquals("visible", hospital.getList("items", Document.class).getFirst().getString("id"));
+        assertTrue(hospital.getList("items", Document.class).getFirst().containsKey("patientName"));
+        assertThrows(ApiException.class, () ->
+            booking.managedReservations("2030-12-01", "2030-12-01", null, null, 0, 15)
+        );
+        for (String status : List.of("UNKNOWN", "reserved"))
+            assertEquals(
+                400,
+                assertThrows(ApiException.class, () ->
+                    booking.reservations("user-a", null, null, status, 0, 15)
+                ).getStatus()
+            );
+        assertThrows(ApiException.class, () -> booking.reservations("user-a", null, null, null, -1, 15));
+        assertThrows(ApiException.class, () -> booking.reservations("user-a", null, null, null, 0, 51));
+        assertThrows(ApiException.class, () -> booking.reservations("user-a", "2030-12-02", "2030-12-01", null, 0, 15));
+        assertThrows(ApiException.class, () -> booking.reservations("user-a", "2030-02-30", null, null, 0, 15));
+        authenticate("user-a");
+        var mvc = MockMvcBuilders.standaloneSetup(new BookingController(booking)).build();
+        mvc.perform(get("/api/reservations").param("status", "COMPLETED").param("size", "1"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.items.length()").value(1))
+            .andExpect(jsonPath("$.total").value(2))
+            .andExpect(jsonPath("$.totalPages").value(2));
+        Document personal = booking.reservations("user-a", null, null, null, 0, 15);
+        Document reviewed = personal
+            .getList("items", Document.class)
+            .stream()
+            .filter(item -> "visible".equals(item.getString("id")))
+            .findFirst()
+            .orElseThrow();
+        assertTrue(reviewed.getBoolean("hospitalReviewSubmitted"));
+        assertFalse(reviewed.getBoolean("doctorReviewSubmitted"));
+    }
+
+    private Document pageReservation(String id, String userId, String hospitalId, String status, String at) {
+        return new Document("_id", id)
+            .append("userId", userId)
+            .append("hospitalId", hospitalId)
+            .append("hospitalName", "시험 병원")
+            .append("doctorId", "doctor-0")
+            .append("doctorName", "의료진 0")
+            .append("departmentCode", "01")
+            .append("departmentName", "내과")
+            .append("slotId", "page-slot-" + id)
+            .append("status", status)
+            .append("startAt", Date.from(java.time.Instant.parse(at)))
+            .append("createdAt", new Date());
+    }
+
     private Document catalogHospital(String id) {
         return new Document("_id", id)
             .append("storageVersion", 2)

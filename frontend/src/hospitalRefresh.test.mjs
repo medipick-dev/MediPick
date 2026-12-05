@@ -122,6 +122,10 @@ test('human status and reasons never expose unknown error text', () => {
     assert.equal(refreshStatus('QUOTA_STOPPED').label, '호출 한도로 중단');
     assert.equal(refreshStatus('UNRECOGNIZED').label, '상태 미확인');
     assert.match(
+        refreshReason({ status: 'PARTIAL', apply: true, reason: 'hospital_failures_pending' }),
+        /이전 실행.*일요일/
+    );
+    assert.match(
         refreshReason({ status: 'COMPLETED', apply: false, reason: null }),
         /반영하지 않았어요/
     );

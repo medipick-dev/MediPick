@@ -63,7 +63,10 @@ class PersonalAccountVerificationMongoTest {
             new MongoTransactionManager(mongo.getMongoDatabaseFactory()),
             passwords
         );
-        mvc = MockMvcBuilders.standaloneSetup(new AuthController(auth), new MyMemberController(members))
+        mvc = MockMvcBuilders.standaloneSetup(
+            new AuthController(auth, mock(LoginAttemptLimiter.class)),
+            new MyMemberController(members)
+        )
             .setControllerAdvice(new ApiErrorHandler())
             .build();
     }

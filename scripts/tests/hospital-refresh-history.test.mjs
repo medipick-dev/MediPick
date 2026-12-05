@@ -142,6 +142,8 @@ test('completion status distinguishes failed requests, remaining work, dry runs 
     for (const [summary, expected] of [
         [{ status: 'COMPLETED', failedCount: 1 }, 'PARTIAL'],
         [{ status: 'COMPLETED', remainingCount: 1 }, 'PARTIAL'],
+        [{ status: 'COMPLETED', failedCount: 0, remainingCount: 0, unresolvedCount: 1 }, 'PARTIAL'],
+        [{ status: 'COMPLETED', pendingRetryCount: 1 }, 'PARTIAL'],
         [{ status: 'COMPLETED', failedCount: 0, remainingCount: 0 }, 'COMPLETED'],
         [{ status: 'ERROR' }, 'FAILED'],
         [{ status: 'DRY_RUN', remainingCount: 10 }, 'DRY_RUN'],
@@ -151,6 +153,25 @@ test('completion status distinguishes failed requests, remaining work, dry runs 
         assert.equal(value.status, expected);
         assert.equal(value.completedAt, NOW);
     }
+});
+
+test('persisted state totals stay distinct from execution counts and old records remain unknown', () => {
+    const value = refreshProgressFields({
+        status: 'PARTIAL',
+        failedCount: 0,
+        unresolvedCount: 1,
+        pendingRetryCount: 1,
+        plans: [
+            { day: 'monday', targetCount: 1, unresolvedCount: 1, pendingRetryCount: 1 },
+            { day: 'sunday', targetCount: 1, unresolvedCount: 1, pendingRetryCount: 1 }
+        ]
+    }, NOW);
+    assert.equal(value.failedCount, 0);
+    assert.equal(value.unresolvedCount, 1, 'overlapping checkpoints have already been deduplicated');
+    assert.equal(value.pendingRetryCount, 1);
+    const legacy = normalizeRefreshHistory({ ...INPUT, status: 'COMPLETED' }, NOW);
+    assert.equal(legacy.unresolvedCount, null);
+    assert.equal(legacy.pendingRetryCount, null);
 });
 
 test('selection failure is retained even when no history or runner result exists', () => {

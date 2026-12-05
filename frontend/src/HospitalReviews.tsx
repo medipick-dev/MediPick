@@ -116,10 +116,11 @@ export function CompletedReviewAction({
     }, [start, deadline, now, allSubmitted]);
 
     function saved(target: ReviewTarget) {
-        queryClient.setQueryData<{ items: Reservation[] }>(
-            ['reservations', userId],
+        queryClient.setQueriesData<{ items: Reservation[] }>(
+            { queryKey: ['reservations', userId] },
             (previous) =>
                 previous && {
+                    ...previous,
                     items: previous.items.map((item) =>
                         item.id === reservation.id
                             ? { ...item, [submittedField[target]]: true }

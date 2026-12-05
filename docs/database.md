@@ -143,6 +143,7 @@ TTL 정리는 정확히 만료 시각에 즉시 끝난다고 가정하지 않는
 | 병원·AI 보조 | [`hospitalEvidence`](#hospitalEvidence) | 병원 공공 정보의 출처와 확인 시점 |
 | 이전 추천 보조 | [`hospitalRecommendationEvidence`](#hospitalRecommendationEvidence) | 기존 웹 검색 근거 캐시. 현재 DB 기반 상담에서는 사용하지 않음 |
 | 병원·AI 보조 | [`chat_usage`](#chat_usage) | 하루 상담 횟수 카운터 |
+| 로그인 보조 | [`login_attempt_limits`](#login_attempt_limits) | 일반·병원 로그인 시도·실패 횟수 제한 |
 | 예약 보조 | [`requests`](#requests) | 같은 예약 요청이 두 번 처리되는 것을 방지 |
 | 예약 보조 | [`reservationEvents`](#reservationEvents) | 예약 생성·변경·취소·진료 완료 이력 |
 | 방문 리뷰 | [`reviews`](#reviews) | 완료 예약의 병원 평가와 담당 의료진 평가 |
@@ -302,11 +303,14 @@ Actions 실행·재실행 시도당 `github:{runId}:{attempt}` 한 문서를 저
 | `displayDate`, `scheduledDate`, `scheduledTime`, `day`, `regions` | 한국시간 표시 날짜, 확인된 예약 날짜·시각·요일·지역 코드. 날짜 선택 전 실패하면 예약 날짜는 null |
 | `status`, `stage`, `reason`, `apply` | 진행·완료·일부 실패·실패·취소·한도 중단·점검 구분과 안전한 원인 코드 |
 | `targetCount`, `updatedCount`, `failedCount`, `skippedCount`, `remainingCount` | 대상·반영·실패·제외·남은 건수. 확인되지 않은 과거 건수는 null |
+| `unresolvedCount`, `pendingRetryCount` | 저장된 계획의 미해결 수·일요일 재시도 대기 수. 실행별 실패와 구분하며 기존 기록은 null |
 | `requestCount`, `retryCount`, `batchCount` | 요청·재시도·분할 처리 수 |
 | `startedAt`, `completedAt`, `updatedAt` | 실제 시작·종료·갱신 시각(BSON Date) |
 | `expiresAt` | 표시 날짜부터 7일 뒤 한국시간 00시 |
 
 `hospital_refresh_history_ttl_v1`은 `expiresAt`의 `expireAfterSeconds:0` 인덱스다. TTL 삭제가 지연돼도 조회 API가 최근 7일과 만료 시각을 함께 검사한다. API 응답 원문·병원 목록·비밀값·전체 로그는 보관하지 않아 진행 중 갱신 횟수에 비례해 문서 수가 늘지 않는다. 실행 성공이어도 병원 실패 건수가 있으면 `PARTIAL`, 점검은 `DRY_RUN`이다. [관리자 조회 API](api-contract.md#관리자-병원-갱신-기록)
+
+미해결·재시도 대기 수는 저장된 병원별 최신 상태로 계산한다. 중복된 계획과 배치에서 같은 병원을 반복 합산하지 않으며, 이전 실패가 남아 있는 재실행은 `PARTIAL`을 유지한다. 매일 18시 실행과 일요일 재시도 규칙은 같다.
 
 <a id="hospitalSignupVerifications"></a>
 
@@ -416,6 +420,8 @@ Actions 실행·재실행 시도당 `github:{runId}:{attempt}` 한 문서를 저
 ### `reservations` — 개인 회원의 예약
 
 “어떤 회원이 어느 병원·의료진의 어떤 시간을 예약했는지”를 저장한다. 의료진·병원 ID를 함께 저장하므로 예약 목록을 보여 줄 때 필요한 대상을 바로 알 수 있다.
+
+목록은 기본 15건씩 조회한다. `userId_reservation_pages_v1`과 `hospitalId_reservation_pages_v1`은 각각 소유자 필드 뒤에 `startAt DESC`, `_id DESC`, `status`를 두어 본인·병원 범위의 기간·정렬 조회를 지원한다. 페이지 조회를 위해 기존 예약 문서를 변경하지 않는다.
 
 | 필드 | 타입 | 쉬운 설명 | 예시 |
 | --- | --- | --- | --- |
@@ -557,6 +563,18 @@ Actions 실행·재실행 시도당 `github:{runId}:{attempt}` 한 문서를 저
 최상위 `checkedAt`은 MongoDB `date`지만 출처 안의 `checkedAt`은 **문자열**이라는 차이가 있다. `_id`가 유일하고 `expiresAt`에는 TTL 0초 인덱스가 있다. 앱에서도 `expiresAt`을 직접 검사하므로 TTL 삭제가 늦어져도 만료 캐시를 새 결과로 사용하지 않는다.
 
 공식 자료를 우선하되 공개 기사·블로그·카페·SNS 자료도 사용할 수 있다. 후기·광고를 객관적인 치료 성과나 병원 순위로 저장하지 않으며, 출처가 연결되지 않는 후보는 제외한다. 캐시에는 사용자 ID·증상 원문·정밀 위치가 들어가지 않는다. **`hospitalId`는 없다.** 후보의 이름·주소를 기본 병원 목록과 맞추는 일은 추천 처리 코드가 별도로 한다.
+
+<a id="login_attempt_limits"></a>
+
+### `login_attempt_limits` — 로그인 시도·실패 제한
+
+| 필드 | 보관 내용 |
+| --- | --- |
+| `_id` | 15분 구간·계정 또는 IP·시도 또는 실패 종류를 HMAC-SHA256으로 변환한 식별값 |
+| `count` | 해당 구간의 시도 또는 실패 횟수 |
+| `expiresAt` | 해당 15분 구간의 종료 시각 |
+
+계정별 30회 시도·10회 실패, IP별 150회 시도·50회 실패를 제한한다. IP 카운터는 일반·병원 로그인이 공유한다. 원자적 조건부 증가와 고유 `_id`로 여러 서버의 동시 요청을 제한한다. 비밀번호·아이디·IP 원문은 저장하지 않으며 `login_attempt_expiry_v1`은 `expiresAt`의 TTL 0초 인덱스다. 새 시간 구간은 다른 식별값을 사용하므로 TTL 삭제가 늦어져도 지난 제한은 재사용하지 않는다.
 
 <a id="chat_usage"></a>
 

@@ -62,28 +62,43 @@ function RefreshStatus({ status }: { status: HospitalRefreshStatus }) {
 
 function RefreshCounts({ record }: { record: HospitalRefreshRecord }) {
     return (
-        <dl className="refresh-counts">
-            <div>
-                <dt>갱신 대상</dt>
-                <dd>{refreshCount(record.targetCount)}</dd>
-            </div>
-            <div className="refresh-count-complete">
-                <dt>갱신 완료</dt>
-                <dd>{refreshCount(record.updatedCount)}</dd>
-            </div>
-            <div className={record.failedCount ? 'refresh-count-failed' : ''}>
-                <dt>실패</dt>
-                <dd>{refreshCount(record.failedCount)}</dd>
-            </div>
-            <div>
-                <dt>제외</dt>
-                <dd>{refreshCount(record.skippedCount)}</dd>
-            </div>
-            <div>
-                <dt>남은 대상</dt>
-                <dd>{refreshCount(record.remainingCount)}</dd>
-            </div>
-        </dl>
+        <>
+            <dl className="refresh-counts">
+                <div>
+                    <dt>갱신 대상</dt>
+                    <dd>{refreshCount(record.targetCount)}</dd>
+                </div>
+                <div className="refresh-count-complete">
+                    <dt>이번 완료</dt>
+                    <dd>{refreshCount(record.updatedCount)}</dd>
+                </div>
+                <div className={record.failedCount ? 'refresh-count-failed' : ''}>
+                    <dt>이번 실패</dt>
+                    <dd>{refreshCount(record.failedCount)}</dd>
+                </div>
+                <div>
+                    <dt>이번 제외</dt>
+                    <dd>{refreshCount(record.skippedCount)}</dd>
+                </div>
+                <div>
+                    <dt>처리 대기</dt>
+                    <dd>{refreshCount(record.remainingCount)}</dd>
+                </div>
+            </dl>
+            <dl className="refresh-counts refresh-plan-state">
+                <div className={record.unresolvedCount ? 'refresh-count-failed' : ''}>
+                    <dt>계획 미해결</dt>
+                    <dd>{refreshCount(record.unresolvedCount)}</dd>
+                </div>
+                <div>
+                    <dt>재시도 대기</dt>
+                    <dd>{refreshCount(record.pendingRetryCount)}</dd>
+                </div>
+            </dl>
+            <p className="refresh-state-note">
+                미해결은 이전 실행을 포함한 계획의 상태이며, 재시도 대기도 포함해요.
+            </p>
+        </>
     );
 }
 

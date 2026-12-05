@@ -52,7 +52,7 @@ public class HospitalRefreshService {
     );
     private static final List<String> COUNTS = List.of(
         "targetCount", "updatedCount", "failedCount", "skippedCount", "remainingCount",
-        "requestCount", "retryCount", "batchCount"
+        "unresolvedCount", "pendingRetryCount", "requestCount", "retryCount", "batchCount"
     );
     private final MongoTemplate mongo;
     private final Clock clock;
@@ -79,7 +79,8 @@ public class HospitalRefreshService {
             "runId", "runNumber", "attempt", "event", "status", "displayDate", "scheduledDate",
             "scheduledTime", "day", "regions", "startedAt", "completedAt", "updatedAt",
             "targetCount", "updatedCount", "failedCount", "skippedCount", "remainingCount",
-            "requestCount", "retryCount", "batchCount", "apply", "reason", "stage", "source", "runUrl"
+            "unresolvedCount", "pendingRetryCount", "requestCount", "retryCount", "batchCount",
+            "apply", "reason", "stage", "source", "runUrl"
         );
         List<Document> stored = mongo.find(query, Document.class, COLLECTION);
         List<Document> days = new ArrayList<>();
@@ -138,10 +139,15 @@ public class HospitalRefreshService {
         Boolean apply = row.get("apply") instanceof Boolean value ? value : null;
         Long failed = count(row.get("failedCount"));
         Long remaining = count(row.get("remainingCount"));
+        Long unresolved = count(row.get("unresolvedCount"));
+        Long pendingRetry = count(row.get("pendingRetryCount"));
         if ("COMPLETED".equals(status)) {
             if (Boolean.FALSE.equals(apply))
                 status = "DRY_RUN";
-            else if ((failed != null && failed > 0) || (remaining != null && remaining > 0))
+            else if (
+                (failed != null && failed > 0) || (remaining != null && remaining > 0) ||
+                (unresolved != null && unresolved > 0) || (pendingRetry != null && pendingRetry > 0)
+            )
                 status = "PARTIAL";
         }
         Document result = new Document("id", runId == null || attempt == null ? null : "github:" + runId + ":" + attempt)

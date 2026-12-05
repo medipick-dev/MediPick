@@ -1,0 +1,119 @@
+.reservation-date-filter {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: end;
+    gap: 12px;
+    min-width: 0;
+}
+.reservation-date-filter .field {
+    flex: 1 1 150px;
+    min-width: 0;
+    margin: 0;
+}
+.reservation-date-filter input {
+    min-width: 0;
+    width: 100%;
+}
+.reservation-filter-actions {
+    display: flex;
+    gap: 8px;
+}
+.reservation-filter-actions .button {
+    min-height: 46px;
+    white-space: nowrap;
+}
+.reservation-filter-error {
+    flex-basis: 100%;
+    margin: 0;
+    color: #ad3434;
+    font-size: 14px;
+}
+.reservation-filters {
+    padding: 18px;
+    margin: 20px 0;
+    border-radius: 14px;
+    background: #f7f9fc;
+}
+.hospital-reservation-filters {
+    display: grid;
+    grid-template-columns: minmax(130px, 0.6fr) minmax(0, 3fr);
+    align-items: start;
+    gap: 16px;
+}
+.hospital-reservation-filters > .field {
+    margin: 0;
+    min-width: 0;
+}
+.reservation-pagination {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 14px;
+    margin: 24px 0;
+    color: var(--muted);
+    font-size: 14px;
+}
+.reservation-page-buttons {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+}
+.reservation-page-buttons .button {
+    min-width: 36px;
+    min-height: 38px;
+    padding: 6px 10px;
+}
+.reservation-page-total,
+.reservation-page-position {
+    white-space: nowrap;
+}
+.session-recovery .notice > div {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 12px;
+}
+@media (max-width: 600px) {
+    .hospital-reservation-filters {
+        grid-template-columns: minmax(0, 1fr);
+    }
+    .reservation-date-filter .field {
+        flex-basis: calc(50% - 6px);
+    }
+    .reservation-filter-actions {
+        justify-content: flex-end;
+        width: 100%;
+    }
+    .reservation-pagination {
+        justify-content: center;
+        gap: 10px;
+    }
+    .reservation-page-buttons {
+        order: 2;
+        flex-basis: 100%;
+    }
+}
+@media (max-width: 480px) {
+    .reservation-date-filter .field {
+        flex-basis: 100%;
+    }
+    .hospital-reservation-filters .reservation-date-filter .field {
+        flex-basis: 100%;
+    }
+    .managed-reservation .managed-reservation-time {
+        width: 100%;
+        flex-direction: row;
+        flex-wrap: wrap;
+        justify-content: flex-start;
+    }
+    .managed-reservation .managed-reservation-detail {
+        flex-basis: 100%;
+    }
+    .managed-reservation .managed-reservation-detail .status-badge {
+        white-space: nowrap;
+    }
+}

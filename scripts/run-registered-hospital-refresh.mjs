@@ -5,6 +5,7 @@ import { MongoClient } from 'mongodb';
 import { historyIdentity, recordRefreshProgress } from './hospital-refresh-history.mjs';
 import {
     RefreshError,
+    inspectRefreshPlans,
     pendingRefreshPlans,
     prepareRefreshPlan,
     refreshPlan,
@@ -34,6 +35,7 @@ export async function runRefreshBatches(
         pending = pendingRefreshPlans,
         prepare = prepareRefreshPlan,
         refresh = refreshRegisteredHospitals,
+        inspect = inspectRefreshPlans,
         onProgress = async () => {}
     }
 ) {
@@ -67,11 +69,15 @@ export async function runRefreshBatches(
         status: apply ? 'RUNNING' : 'DRY_RUN',
         ...Object.fromEntries(COUNTERS.map((key) => [key, 0])),
         quotaStopped: false,
+        unresolvedCount: null,
+        pendingRetryCount: null,
         plans: plans.map((plan) => ({
             ...plan,
             batchCount: 0,
             targetCount: null,
             remainingCount: null,
+            unresolvedCount: null,
+            pendingRetryCount: null,
             hasMore: true
         }))
     };
@@ -110,6 +116,15 @@ export async function runRefreshBatches(
                 hasMore: result.hasMore,
                 missingRegionCount: result.missingRegionCount
             });
+            if (apply) {
+                const state = await inspect(db, plans);
+                summary.unresolvedCount = state.unresolvedCount;
+                summary.pendingRetryCount = state.pendingRetryCount;
+                for (const saved of state.plans) {
+                    const item = summary.plans.find((plan) => plan.scheduledDate === saved.scheduledDate);
+                    if (item) Object.assign(item, saved);
+                }
+            }
             summary.quotaStopped ||= result.quotaStopped;
             if (summary.quotaStopped) {
                 summary.status = 'QUOTA_STOPPED';
@@ -130,6 +145,10 @@ export async function runRefreshBatches(
         } while (apply && result.hasMore);
     }
     summary.status = apply ? 'COMPLETED' : 'DRY_RUN';
+    if (apply && summary.unresolvedCount !== 0) {
+        summary.status = 'PARTIAL';
+        summary.reason = summary.pendingRetryCount > 0 ? 'hospital_failures_pending' : 'refresh_incomplete';
+    }
     await onProgress(summary);
     return summary;
 }

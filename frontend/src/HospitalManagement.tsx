@@ -34,6 +34,10 @@ import type {
 import { formatPhone } from './phoneFormatting';
 import { formatBusinessNumber } from './HospitalAuthForm';
 import PasswordChange from './PasswordChange';
+import { ReservationDateFilter, ReservationPagination } from './ReservationListControls';
+import { availableReservationPage, reservationListParams } from './reservationList';
+import type { ReservationDateRange } from './reservationList';
+import type { ReservationPage } from './api';
 import './hospitalManagement.css';
 
 type ManagedHospital = HospitalAccountInfo & { availableDepartments?: Department[] };
@@ -1170,7 +1174,8 @@ function ReservationsPanel({
     refresh: Refresh;
     notify: (message: string) => void;
 }) {
-    const [date, setDate] = useState('');
+    const [dateRange, setDateRange] = useState<ReservationDateRange>({ from: '', to: '' });
+    const [page, setPage] = useState(0);
     const [status, setStatus] = useState('RESERVED');
     const [changing, setChanging] = useState<HospitalReservation | null>(null);
     const [canceling, setCanceling] = useState<HospitalReservation | null>(null);
@@ -1179,12 +1184,17 @@ function ReservationsPanel({
     const [completeKey, setCompleteKey] = useState('');
     const completeInFlight = useRef(false);
     const reservations = useQuery({
-        queryKey: ['hospital-manage', userId, 'reservations', date, status],
-        queryFn: () =>
-            api<{ items: HospitalReservation[] }>(
-                base + '/reservations?' + queryString({ date, status })
+        queryKey: ['hospital-manage', userId, 'reservations', dateRange, status, page],
+        queryFn: ({ signal }) =>
+            api<ReservationPage<HospitalReservation>>(
+                base + '/reservations?' + reservationListParams(status, page, dateRange),
+                { signal }
             )
     });
+    useEffect(() => {
+        if (reservations.data && !reservations.isFetching)
+            setPage((current) => availableReservationPage(current, reservations.data.totalPages));
+    }, [reservations.data, reservations.isFetching]);
     const cancel = useMutation({
         mutationFn: () =>
             api<HospitalReservation>(base + '/reservations/' + encodeURIComponent(canceling!.id), {
@@ -1232,31 +1242,33 @@ function ReservationsPanel({
                     <h2>병원 예약 관리</h2>
                     <p>우리 병원으로 들어온 예약만 표시돼요.</p>
                 </div>
-                <span className="count-pill">{items.length}건</span>
+                <span className="count-pill">
+                    {(reservations.data?.total ?? 0).toLocaleString()}건
+                </span>
             </div>
-            <div className="hospital-filters">
+            <div className="reservation-filters hospital-reservation-filters">
                 <label className="field">
                     예약 상태
-                    <select value={status} onChange={(e) => setStatus(e.target.value)}>
+                    <select
+                        value={status}
+                        onChange={(event) => {
+                            setStatus(event.target.value);
+                            setPage(0);
+                        }}
+                    >
                         <option value="RESERVED">예약 중</option>
                         <option value="COMPLETED">완료 내역</option>
                         <option value="CANCELED">취소 내역</option>
                         <option value="">전체</option>
                     </select>
                 </label>
-                <div className="hospital-filter-end">
-                    <label className="field">
-                        예약 날짜
-                        <input type="date" value={date} onChange={(e) => setDate(e.target.value)} />
-                    </label>
-                    <button
-                        className="button secondary small"
-                        disabled={!date}
-                        onClick={() => setDate('')}
-                    >
-                        전체 날짜
-                    </button>
-                </div>
+                <ReservationDateFilter
+                    range={dateRange}
+                    onChange={(range) => {
+                        setDateRange(range);
+                        setPage(0);
+                    }}
+                />
             </div>
             {reservations.isLoading ? (
                 <Loading />
@@ -1348,6 +1360,14 @@ function ReservationsPanel({
                     <h3>조건에 맞는 예약이 없어요</h3>
                     <p>날짜와 예약 상태를 변경해 확인해 보세요.</p>
                 </div>
+            )}
+            {!reservations.isError && (
+                <ReservationPagination
+                    result={reservations.data}
+                    page={page}
+                    pending={reservations.isFetching}
+                    onChange={setPage}
+                />
             )}
             {changing && (
                 <ReservationChanger

@@ -472,6 +472,62 @@ async function planRecords(runs, dayRun) {
     return dayRun.targetIds.map((id) => byId.get(id)).filter(Boolean);
 }
 
+/** Count persisted outcomes separately from this invocation's request counters. */
+export async function inspectRefreshPlans(db, plans) {
+    const runs = db.collection('hospitalImportRuns');
+    const saved = await runs
+        .find({
+            _id: { $in: plans.map((plan) => `registered-basic-refresh-run:${plan.scheduledDate}`) }
+        })
+        .project({ scheduledDate: 1, targetIds: 1 })
+        .toArray();
+    const byDate = new Map(saved.map((plan) => [plan.scheduledDate, plan]));
+    const targetIds = new Set(
+        saved.flatMap((plan) => Array.isArray(plan.targetIds) ? plan.targetIds : [])
+    );
+    const records = targetIds.size
+        ? await runs.find({ _id: { $in: [...targetIds] } })
+            .project({ status: 1, retryClaimedAt: 1, requests: 1 })
+            .toArray()
+        : [];
+    const byId = new Map(records.map((record) => [record._id, record]));
+    function counts(ids) {
+        let unresolvedCount = 0;
+        let pendingRetryCount = 0;
+        for (const id of new Set(ids)) {
+            const record = byId.get(id);
+            if (record && ['UPDATED', 'SKIPPED'].includes(record.status)) continue;
+            // A missing/legacy checkpoint must not silently become a completed hospital.
+            unresolvedCount++;
+            if (
+                record &&
+                !TERMINAL.includes(record.status) &&
+                record.status !== 'MATCHED' &&
+                !record.retryClaimedAt &&
+                Object.entries(record.requests ?? {}).some(
+                    ([key, request]) =>
+                        key.startsWith('initial_') && ['FAILED', 'CLAIMED'].includes(request.status)
+                )
+            )
+                pendingRetryCount++;
+        }
+        return { unresolvedCount, pendingRetryCount };
+    }
+    const unknown = { unresolvedCount: null, pendingRetryCount: null };
+    const states = plans.map((plan) => {
+        const savedPlan = byDate.get(plan.scheduledDate);
+        return {
+            ...plan,
+            ...(Array.isArray(savedPlan?.targetIds) ? counts(savedPlan.targetIds) : unknown)
+        };
+    });
+    return {
+        // Sunday and an unfinished weekday can reference the same checkpoint.
+        ...(states.some((plan) => plan.unresolvedCount === null) ? unknown : counts(targetIds)),
+        plans: states
+    };
+}
+
 /** Discover the original logical dates; never derive their region/week from today's clock. */
 export async function pendingRefreshPlans(db, now = new Date()) {
     const runs = db.collection('hospitalImportRuns');
