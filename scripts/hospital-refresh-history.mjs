@@ -50,6 +50,14 @@ function count(value) {
     return Number.isSafeInteger(value) && value >= 0 ? value : null;
 }
 
+export function historyScheduledTime(eventName, event) {
+    if (eventName === 'schedule') {
+        if (/^0 16 \* \* [0-6]$/.test(event?.schedule ?? '')) return '01:00';
+        if (/^0 9 \* \* [0-6]$/.test(event?.schedule ?? '')) return '18:00';
+    }
+    return '00:00';
+}
+
 /** Explicitly select compact fields; never retain targets, provider data or raw errors. */
 export function normalizeRefreshHistory(input, now = new Date()) {
     const runId = String(input.runId ?? '');
@@ -72,9 +80,9 @@ export function normalizeRefreshHistory(input, now = new Date()) {
         status,
         displayDate,
         scheduledDate,
-        scheduledTime: ['01:00', '18:00'].includes(input.scheduledTime)
+        scheduledTime: ['00:00', '01:00', '18:00'].includes(input.scheduledTime)
             ? input.scheduledTime
-            : '18:00',
+            : '00:00',
         day: Object.hasOwn(PLANS, input.day ?? '') ? input.day : null,
         regions: [...new Set(Array.isArray(input.regions) ? input.regions : [])].filter((region) =>
             REGION_CODES.has(region)
@@ -335,9 +343,7 @@ async function main() {
                     ...historyMetadata(run),
                     status: 'RUNNING',
                     stage: 'PLAN',
-                    scheduledTime: /^0 16 \* \* [0-6]$/.test(event.schedule ?? '')
-                        ? '01:00'
-                        : '18:00',
+                    scheduledTime: historyScheduledTime(env.GITHUB_EVENT_NAME, event),
                     apply:
                         env.GITHUB_EVENT_NAME === 'schedule' ||
                         ![true, 'true'].includes(event.inputs?.dry_run)

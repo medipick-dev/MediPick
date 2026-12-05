@@ -42,8 +42,8 @@ test('day summary preserves the newest applied run even when a later dry run exi
         id: 'dry',
         status: 'DRY_RUN',
         apply: false,
-        scheduledTime: '18:00',
-        startedAt: '2026-12-05T09:00:00Z',
+        scheduledTime: '00:00',
+        startedAt: '2026-12-05T15:00:00Z',
         attempt: 1
     };
     const old = { ...applied, id: 'old', startedAt: '2026-12-04T15:00:00Z' };
@@ -60,6 +60,8 @@ test('day summary preserves the newest applied run even when a later dry run exi
     );
     assert.equal(latestAppliedRefresh([dry]), dry);
     assert.equal(latestAppliedRefresh([]), undefined);
+    const evening = { ...applied, id: 'evening', scheduledTime: '18:00' };
+    assert.equal(latestAppliedRefresh([evening]).scheduledTime, '18:00');
     const fractional = { ...applied, id: 'fractional', startedAt: '2026-12-04T16:00:00.123Z' };
     const offset = { ...applied, id: 'offset', startedAt: '2026-12-05T00:59:59+09:00' };
     assert.deepEqual(

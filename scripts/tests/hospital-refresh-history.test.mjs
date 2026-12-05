@@ -3,6 +3,7 @@ import test from 'node:test';
 import { readFile } from 'node:fs/promises';
 import {
     historyIdentity,
+    historyScheduledTime,
     normalizeRefreshHistory,
     refreshProgressFields,
     reconcileRefreshHistory,
@@ -55,6 +56,24 @@ const jobs = (...steps) => [
         steps: steps.map(([name, conclusion]) => ({ name, conclusion }))
     }
 ];
+
+test('current midnight runs and queued legacy runs retain their actual scheduled time', () => {
+    for (let day = 0; day < 7; day++) {
+        assert.equal(historyScheduledTime('schedule', { schedule: `0 15 * * ${day}` }), '00:00');
+        assert.equal(historyScheduledTime('schedule', { schedule: `0 16 * * ${day}` }), '01:00');
+        assert.equal(historyScheduledTime('schedule', { schedule: `0 9 * * ${day}` }), '18:00');
+    }
+    assert.equal(historyScheduledTime('workflow_dispatch', { inputs: { day: 'today' } }), '00:00');
+    assert.equal(historyScheduledTime('workflow_dispatch', { schedule: '0 9 * * 6' }), '00:00');
+    for (const scheduledTime of ['00:00', '01:00', '18:00']) {
+        const previous = normalizeRefreshHistory({ ...INPUT, scheduledTime }, NOW);
+        assert.equal(previous.scheduledTime, scheduledTime);
+        const reconciled = reconcileRefreshHistory(previous, RUN, jobs([REFRESH_STEP, 'success']), NOW);
+        assert.equal(reconciled.scheduledTime, scheduledTime);
+    }
+    const current = normalizeRefreshHistory({ ...INPUT, scheduledTime: undefined }, NOW);
+    assert.equal(current.scheduledTime, '00:00');
+});
 
 test('normalization selects compact fields, BSON dates, exact KST expiry and trusted URL', () => {
     const value = normalizeRefreshHistory(

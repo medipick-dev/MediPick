@@ -65,6 +65,7 @@ test('repeated starts and progress reuse one compact document and one TTL index'
         assert.equal(value.requestCount, 100);
         assert.equal(value.updatedCount, 90);
         assert.equal(value.batchCount, 2);
+        assert.equal(value.scheduledTime, '00:00');
         assert.ok(value.startedAt instanceof Date);
         assert.ok(value.updatedAt instanceof Date);
         assert.ok(value.expiresAt instanceof Date);
@@ -75,6 +76,28 @@ test('repeated starts and progress reuse one compact document and one TTL index'
         assert.equal(ttl.expireAfterSeconds, 0);
         await saveRefreshHistory(db, { ...INPUT, attempt: 2 }, { insertOnly: true });
         assert.equal(await collection.countDocuments({}), 2);
+    })
+);
+
+test('progress preserves existing 01KST and 18KST history beside new midnight records', mongo, () =>
+    fixture(async (db) => {
+        const times = ['00:00', '01:00', '18:00'];
+        for (const [index, scheduledTime] of times.entries()) {
+            const runId = String(20000 + index);
+            await saveRefreshHistory(db, { ...INPUT, runId, scheduledTime });
+            await recordRefreshProgress(db, `github:${runId}:1`, {
+                status: 'COMPLETED',
+                apply: true,
+                updatedCount: 1,
+                requestCount: 1,
+                remainingCount: 0
+            });
+            const value = await db.collection(HISTORY_COLLECTION).findOne({ runId });
+            assert.equal(value.scheduledTime, scheduledTime);
+            assert.equal(value.scheduledDate, TODAY);
+            assert.equal(value.status, 'COMPLETED');
+        }
+        assert.equal(await db.collection(HISTORY_COLLECTION).countDocuments({}), 3);
     })
 );
 
