@@ -145,6 +145,14 @@ public class BookingIndexes implements ApplicationRunner {
                 new Document("hospitalId", 1).append("startAt", -1).append("status", 1),
                 new IndexOptions().name("hospital_reservations_v1")
             );
+        for (String owner : List.of("userId", "hospitalId")) {
+            mongo
+                .getCollection("reservations")
+                .createIndex(
+                    new Document(owner, 1).append("startAt", -1).append("_id", -1).append("status", 1),
+                    new IndexOptions().name(owner + "_reservation_pages_v1")
+                );
+        }
 
         Document slotProperties = new Document("capacity", new Document("bsonType", "int").append("minimum", 0))
             .append("reservedCount", new Document("bsonType", "int").append("minimum", 0))

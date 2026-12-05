@@ -36,7 +36,7 @@ Java package `kr.dmu.hospital`. Use simple explicit feature controllers/services
 - GET /api/slots?doctorId=&date=YYYY-MM-DD -> {items:[Slot]}
 - Slot = {id,doctorId,startAt,capacity,reservedCount,remaining,closed}
 - POST /api/reservations {slotId} + Idempotency-Key header -> Reservation
-- GET /api/reservations -> {items:[Reservation]}
+- GET /api/reservations?page=0&size=15&from=YYYY-MM-DD&to=YYYY-MM-DD&status=ALL -> {items:[Reservation],total,page,size,totalPages,hasNext,hasPrevious,statusCounts}; size 1..50, KST date bounds inclusive, dates/status optional. Hospital GET /api/hospital/manage/reservations uses the same page contract, scoped to its own hospital. Status counts apply the owner/date filter independently of the selected status. Sort by startAt DESC then _id DESC. An out-of-range page is empty; the UI moves to the last available page.
 - PATCH /api/reservations/{id} {slotId} + Idempotency-Key -> Reservation
 - DELETE /api/reservations/{id} + Idempotency-Key -> Reservation (CANCELED)
 - Reservation = {id,status:'RESERVED'|'CANCELED'|'COMPLETED',startAt,slotId,doctorId,hospitalId,hospitalName,departmentCode,departmentName,doctorName,createdAt,completedAt?,isVirtual,hospitalReviewSubmitted?,doctorReviewSubmitted?}

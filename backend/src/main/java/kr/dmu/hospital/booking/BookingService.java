@@ -109,11 +109,16 @@ public class BookingService {
     }
 
     public List<Document> reservations(String userId) {
-        List<Document> found = mongo.find(
-            Query.query(Criteria.where("userId").is(userId)).with(Sort.by(Sort.Direction.DESC, "startAt")),
-            Document.class,
-            "reservations"
-        );
+        return reservations(userId, null, null, null, 0, 50).getList("items", Document.class);
+    }
+
+    public Document reservations(String userId, String from, String to, String status, int page, int size) {
+        Document result = reservationPage("userId", userId, from, to, status, page, size);
+        result.put("items", personalReservationViews(result.getList("items", Document.class)));
+        return result;
+    }
+
+    private List<Document> personalReservationViews(List<Document> found) {
         List<Document> result = new ArrayList<>();
         for (Document reservation : found) {
             Document view = reservationView(reservation);
@@ -626,28 +631,23 @@ public class BookingService {
     }
 
     public List<Document> managedReservations(String date, String status) {
+        return managedReservations(date, null, null, status, 0, 50).getList("items", Document.class);
+    }
+
+    public Document managedReservations(String date, String from, String to, String status, int page, int size) {
         String hospitalId = requireHospitalManager(false).getString("_id");
-        Criteria criteria = Criteria.where("hospitalId").is(hospitalId);
         if (date != null && !date.isBlank()) {
-            LocalDate day = parseDate(date);
-            criteria
-                .and("startAt")
-                .gte(atSeoul(day, LocalTime.MIN))
-                .lt(atSeoul(day.plusDays(1), LocalTime.MIN));
+            if ((from != null && !from.isBlank()) || (to != null && !to.isBlank()))
+                throw new ApiException(400, "예약 날짜와 조회 기간 중 하나만 선택해 주세요.");
+            from = date;
+            to = date;
         }
-        if (status != null && !status.isBlank()) {
-            if (!List.of("RESERVED", "COMPLETED", "CANCELED").contains(status))
-                throw new ApiException(
-                    400,
-                    "예약 상태를 확인해 주세요."
-                );
-            criteria.and("status").is(status);
-        }
-        List<Document> found = mongo.find(
-            Query.query(criteria).with(Sort.by(Sort.Direction.DESC, "startAt")),
-            Document.class,
-            "reservations"
-        );
+        Document result = reservationPage("hospitalId", hospitalId, from, to, status, page, size);
+        result.put("items", managedReservationViews(result.getList("items", Document.class)));
+        return result;
+    }
+
+    private List<Document> managedReservationViews(List<Document> found) {
         List<Document> result = new ArrayList<>();
         Map<String, Document> patients = new HashMap<>();
         List<String> patientIds = found
@@ -672,6 +672,84 @@ public class BookingService {
             result.add(view);
         }
         return result;
+    }
+
+    private Document reservationPage(
+        String ownerField,
+        String ownerId,
+        String from,
+        String to,
+        String status,
+        int page,
+        int size
+    ) {
+        if (page < 0 || page > 1_000_000 || size < 1 || size > 50)
+            throw new ApiException(400, "예약 페이지는 0 이상, 페이지 크기는 1~50으로 입력해 주세요.");
+        String selectedStatus = status == null ? "" : status.trim();
+        if ("ALL".equals(selectedStatus))
+            selectedStatus = "";
+        if (
+            !selectedStatus.isEmpty() && !List.of("RESERVED", "COMPLETED", "CANCELED").contains(selectedStatus)
+        )
+            throw new ApiException(400, "예약 상태를 확인해 주세요.");
+        LocalDate first = from == null || from.isBlank() ? null : reservationDate(from);
+        LocalDate last = to == null || to.isBlank() ? null : reservationDate(to);
+        if (first != null && last != null && first.isAfter(last))
+            throw new ApiException(400, "조회 시작일은 종료일보다 늦을 수 없어요.");
+        Document filter = new Document(ownerField, ownerId);
+        Document dates = new Document();
+        if (first != null)
+            dates.append("$gte", atSeoul(first, LocalTime.MIN));
+        if (last != null)
+            dates.append("$lt", atSeoul(last.plusDays(1), LocalTime.MIN));
+        if (!dates.isEmpty())
+            filter.append("startAt", dates);
+        List<Document> items = new ArrayList<>();
+        if (!selectedStatus.isEmpty())
+            items.add(new Document("$match", new Document("status", selectedStatus)));
+        items.add(new Document("$skip", (long) page * size));
+        items.add(new Document("$limit", size));
+        Document groupedCounts = new Document(
+            "$group",
+            new Document("_id", "$status").append("count", new Document("$sum", 1))
+        );
+        Document facets = new Document("items", items).append("counts", List.of(groupedCounts));
+        Document found = mongo
+            .getCollection("reservations")
+            .aggregate(
+                List.of(
+                    new Document("$match", filter),
+                    new Document("$sort", new Document("startAt", -1).append("_id", -1)),
+                    new Document("$facet", facets)
+                )
+            )
+            .first();
+        Document statusCounts = new Document("RESERVED", 0L).append("COMPLETED", 0L).append("CANCELED", 0L);
+        long all = 0;
+        for (Document count : found.getList("counts", Document.class)) {
+            String value = count.getString("_id");
+            if (statusCounts.containsKey(value)) {
+                long amount = ((Number) count.get("count")).longValue();
+                statusCounts.put(value, amount);
+                all += amount;
+            }
+        }
+        long total = selectedStatus.isEmpty() ? all : ((Number) statusCounts.get(selectedStatus)).longValue();
+        long totalPages = (total + size - 1) / size;
+        return new Document("items", found.getList("items", Document.class))
+            .append("total", total)
+            .append("page", page)
+            .append("size", size)
+            .append("totalPages", totalPages)
+            .append("hasNext", (long) page + 1 < totalPages)
+            .append("hasPrevious", page > 0 && totalPages > 0)
+            .append("statusCounts", statusCounts);
+    }
+
+    private LocalDate reservationDate(String value) {
+        if (!value.matches("[0-9]{4}-[0-9]{2}-[0-9]{2}"))
+            throw new ApiException(400, "날짜는 YYYY-MM-DD 형식으로 입력해 주세요.");
+        return parseDate(value);
     }
 
     public Document changeManagedReservation(String reservationId, String key, String slotId) {

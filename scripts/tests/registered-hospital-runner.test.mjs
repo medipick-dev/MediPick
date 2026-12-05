@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { runRefreshBatches } from '../run-registered-hospital-refresh.mjs';
+import { inspectRefreshPlans, refreshRegisteredHospitals } from '../refresh-registered-hospitals.mjs';
+import { refreshProgressFields, reconcileRefreshHistory } from '../hospital-refresh-history.mjs';
 
 const MONDAY = { day: 'monday', scheduledDate: '2026-11-30' };
 const TUESDAY = { day: 'tuesday', scheduledDate: '2026-12-01' };
@@ -20,6 +22,11 @@ const defaults = {
     clock,
     pending: async () => [],
     prepare: async () => {},
+    inspect: async (_, plans) => ({
+        unresolvedCount: 0,
+        pendingRetryCount: 0,
+        plans: plans.map((plan) => ({ ...plan, unresolvedCount: 0, pendingRetryCount: 0 }))
+    }),
     refresh: async () => result()
 };
 
@@ -223,4 +230,113 @@ test('crossing midnight during drain keeps the original region and date', async 
         }
     );
     assert.equal(calls, 2);
+});
+
+function checkpointDatabase(plans, records) {
+    const all = [...plans, ...records];
+    const runs = {
+        findOne: async (query) => query._id === 'hospital-registered-storage-v2'
+            ? { phase: 'FINAL', collection: 'hospitals' }
+            : all.find((row) => row._id === query._id) ?? null,
+        find: (query) => {
+            const cursor = {
+                project: () => cursor,
+                toArray: async () => all.filter((row) => query._id.$in.includes(row._id))
+            };
+            return cursor;
+        },
+        createIndex: async () => 'existing-index',
+        updateOne: async () => ({ matchedCount: 1, modifiedCount: 1 })
+    };
+    return { collection: (name) => name === 'hospitalImportRuns' ? runs : { findOne: async () => null } };
+}
+
+test('persisted failures remain partial through a no-op weekday rerun and history reconciliation', async () => {
+    const record = {
+        _id: 'failed-hospital',
+        initialDate: MONDAY.scheduledDate,
+        status: 'FAILED',
+        requests: { initial_1: { pageNo: 1, status: 'FAILED' } }
+    };
+    const dayRun = {
+        _id: `registered-basic-refresh-run:${MONDAY.scheduledDate}`,
+        ...MONDAY,
+        targetIds: [record._id],
+        status: 'COMPLETE'
+    };
+    const db = checkpointDatabase([dayRun], [record]);
+    const summary = await runRefreshBatches(db, {
+        ...defaults,
+        ...MONDAY,
+        inspect: inspectRefreshPlans,
+        refresh: (db, options) => refreshRegisteredHospitals(db, {
+            ...options,
+            fetchPage: async () => assert.fail('weekday rerun must wait for Sunday')
+        })
+    });
+    assert.equal(summary.status, 'PARTIAL');
+    assert.equal(summary.failedCount, 0, 'failure counters describe this invocation only');
+    assert.equal(summary.requestCount, 0);
+    assert.equal(summary.unresolvedCount, 1);
+    assert.equal(summary.pendingRetryCount, 1);
+    const progress = refreshProgressFields(summary, clock());
+    assert.equal(progress.status, 'PARTIAL');
+    assert.equal(progress.reason, 'hospital_failures_pending');
+    const history = reconcileRefreshHistory({
+        ...progress,
+        runId: '12345',
+        attempt: 2,
+        event: 'workflow_dispatch',
+        startedAt: clock(),
+        scheduledDate: MONDAY.scheduledDate
+    }, {
+        id: 12345,
+        run_attempt: 2,
+        event: 'workflow_dispatch',
+        run_started_at: clock().toISOString(),
+        conclusion: 'failure'
+    }, [], clock());
+    assert.equal(history.status, 'PARTIAL');
+    assert.equal(history.unresolvedCount, 1);
+    assert.equal(history.pendingRetryCount, 1);
+});
+
+test('checkpoint state deduplicates overlapping weekday/Sunday targets and handles old/missing records', async () => {
+    const plans = [MONDAY, { day: 'sunday', scheduledDate: '2026-12-06' }];
+    const saved = plans.map((plan) => ({
+        _id: `registered-basic-refresh-run:${plan.scheduledDate}`,
+        ...plan,
+        targetIds: ['failed', 'exhausted', 'missing', 'updated', 'skipped', 'legacy']
+    }));
+    const db = checkpointDatabase(saved, [
+        { _id: 'failed', status: 'FAILED', requests: { initial_1: { status: 'CLAIMED' } } },
+        { _id: 'exhausted', status: 'EXHAUSTED', requests: { initial_1: { status: 'FAILED' } } },
+        { _id: 'updated', status: 'UPDATED' },
+        { _id: 'skipped', status: 'SKIPPED' },
+        { _id: 'legacy', status: 'FAILED' }
+    ]);
+    const state = await inspectRefreshPlans(db, plans);
+    assert.equal(state.unresolvedCount, 4);
+    assert.equal(state.pendingRetryCount, 1);
+    assert.deepEqual(state.plans.map((plan) => plan.unresolvedCount), [4, 4]);
+    assert.equal((await inspectRefreshPlans(db, [TUESDAY])).unresolvedCount, null);
+});
+
+test('repeated batches replace persisted plan state rather than accumulating it', async () => {
+    let calls = 0;
+    const summary = await runRefreshBatches({}, {
+        ...defaults,
+        refresh: async () => result({ hasMore: ++calls < 3 }),
+        inspect: async (_, plans) => ({
+            unresolvedCount: 2,
+            pendingRetryCount: 1,
+            plans: plans.map((plan) => ({ ...plan, unresolvedCount: 2, pendingRetryCount: 1 }))
+        })
+    });
+    assert.equal(summary.batchCount, 3);
+    assert.equal(summary.requestCount, 3);
+    assert.equal(summary.unresolvedCount, 2);
+    assert.equal(summary.pendingRetryCount, 1);
+    assert.equal(summary.plans[0].unresolvedCount, 2);
+    assert.equal(summary.status, 'PARTIAL');
 });

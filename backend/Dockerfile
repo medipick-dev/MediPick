@@ -1,8 +1,10 @@
 FROM gradle:8.13-jdk21-alpine AS build
 WORKDIR /workspace
-COPY build.gradle settings.gradle ./
+ENV GRADLE_USER_HOME=/home/gradle/.gradle-container
+COPY build.gradle settings.gradle build-with-retry.sh ./
+RUN sh ./build-with-retry.sh gradle --no-daemon resolveContainerDependencies
 COPY src ./src
-RUN gradle --no-daemon bootJar -x test
+RUN sh ./build-with-retry.sh gradle --no-daemon bootJar -x test
 
 FROM eclipse-temurin:21-jre-alpine
 WORKDIR /app

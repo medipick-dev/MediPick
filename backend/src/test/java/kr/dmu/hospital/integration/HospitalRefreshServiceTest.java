@@ -79,6 +79,14 @@ class HospitalRefreshServiceTest {
         assertEquals("PARTIAL", firstDay(list("2026-12-05T10:00:00Z")).getString("status"));
         stored(row("COMPLETED", 1).append("remainingCount", 2));
         assertEquals("PARTIAL", firstDay(list("2026-12-05T10:00:00Z")).getString("status"));
+        stored(row("COMPLETED", 1).append("failedCount", 0).append("remainingCount", 0)
+            .append("unresolvedCount", 2).append("pendingRetryCount", 1));
+        Document pending = firstDay(list("2026-12-05T10:00:00Z"));
+        assertEquals("PARTIAL", pending.getString("status"));
+        Document record = pending.getList("records", Document.class).getFirst();
+        assertEquals(0L, record.get("failedCount"));
+        assertEquals(2L, record.get("unresolvedCount"));
+        assertEquals(1L, record.get("pendingRetryCount"));
         stored(row("COMPLETED", 1).append("apply", false));
         assertEquals("DRY_RUN", firstDay(list("2026-12-05T10:00:00Z")).getString("status"));
     }
@@ -102,7 +110,10 @@ class HospitalRefreshServiceTest {
         Document record = day.getList("records", Document.class).getFirst();
         assertEquals(12L, record.get("targetCount"));
         assertEquals(0L, record.get("updatedCount"));
-        for (String field : List.of("failedCount", "requestCount", "retryCount", "skippedCount", "remainingCount")) {
+        for (String field : List.of(
+            "failedCount", "requestCount", "retryCount", "skippedCount", "remainingCount",
+            "unresolvedCount", "pendingRetryCount"
+        )) {
             assertTrue(record.containsKey(field));
             assertNull(record.get(field));
         }

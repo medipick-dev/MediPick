@@ -81,7 +81,10 @@ class LoginIdRecoveryMongoTest {
             new MongoTransactionManager(mongo.getMongoDatabaseFactory()),
             verification
         );
-        mvc = MockMvcBuilders.standaloneSetup(new AuthController(auth), new ContactVerificationController(verification))
+        mvc = MockMvcBuilders.standaloneSetup(
+            new AuthController(auth, mock(LoginAttemptLimiter.class)),
+            new ContactVerificationController(verification)
+        )
             .setControllerAdvice(new ApiErrorHandler())
             .build();
     }

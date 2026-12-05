@@ -121,7 +121,7 @@ class SocialLoginSecurityTest {
 
         @Bean
         AuthController authController(AuthService auth) {
-            return new AuthController(auth);
+            return new AuthController(auth, mock(LoginAttemptLimiter.class));
         }
 
         @Bean
@@ -131,7 +131,7 @@ class SocialLoginSecurityTest {
 
         @Bean
         HospitalAccountController hospitalController(HospitalAccountService accounts) {
-            return new HospitalAccountController(accounts);
+            return new HospitalAccountController(accounts, mock(LoginAttemptLimiter.class));
         }
 
         @Bean

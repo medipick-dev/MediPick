@@ -12,7 +12,10 @@ public class ApiErrorHandler {
 
     @ExceptionHandler(ApiException.class)
     public ResponseEntity<?> handle(ApiException error) {
-        return ResponseEntity.status(error.getStatus()).body(Map.of("message", error.getMessage()));
+        ResponseEntity.BodyBuilder response = ResponseEntity.status(error.getStatus());
+        if (error.getRetryAfter() > 0)
+            response.header("Retry-After", String.valueOf(error.getRetryAfter()));
+        return response.body(Map.of("message", error.getMessage()));
     }
 
     @ExceptionHandler({ HttpMessageNotReadableException.class, MethodArgumentTypeMismatchException.class })

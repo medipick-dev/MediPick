@@ -26,6 +26,8 @@ const COUNTERS = [
     'failedCount',
     'skippedCount',
     'remainingCount',
+    'unresolvedCount',
+    'pendingRetryCount',
     'requestCount',
     'retryCount',
     'batchCount'
@@ -134,9 +136,14 @@ export function refreshProgressFields(summary, now = new Date()) {
     let status = summary.status === 'ERROR' ? 'FAILED' : summary.status;
     let reason = summary.reason ?? null;
     const remainingCount = totalPlans(summary, 'remainingCount');
-    if (status === 'COMPLETED' && (summary.failedCount > 0 || remainingCount > 0)) {
+    if (
+        status === 'COMPLETED' &&
+        (summary.failedCount > 0 || remainingCount > 0 || summary.unresolvedCount > 0 || summary.pendingRetryCount > 0)
+    ) {
         status = 'PARTIAL';
-        reason ??= summary.failedCount > 0 ? 'hospital_requests_failed' : 'refresh_incomplete';
+        reason ??= summary.pendingRetryCount > 0
+            ? 'hospital_failures_pending'
+            : summary.failedCount > 0 ? 'hospital_requests_failed' : 'refresh_incomplete';
     }
     if (!STATUSES.has(status)) status = 'FAILED';
     const terminal = status !== 'RUNNING';

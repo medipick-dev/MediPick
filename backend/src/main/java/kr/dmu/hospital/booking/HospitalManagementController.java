@@ -5,6 +5,8 @@ import org.bson.Document;
 import org.springframework.web.bind.annotation.*;
 import java.util.List;
 import java.util.Map;
+import org.springframework.http.CacheControl;
+import org.springframework.http.ResponseEntity;
 
 @RestController
 @RequestMapping("/api/hospital/manage")
@@ -73,11 +75,17 @@ public class HospitalManagementController {
     }
 
     @GetMapping("/reservations")
-    public Map<String, List<Document>> reservations(
+    public ResponseEntity<Document> reservations(
         @RequestParam(required = false) String date,
-        @RequestParam(required = false) String status
+        @RequestParam(required = false) String from,
+        @RequestParam(required = false) String to,
+        @RequestParam(required = false) String status,
+        @RequestParam(defaultValue = "0") int page,
+        @RequestParam(defaultValue = "15") int size
     ) {
-        return Map.of("items", booking.managedReservations(date, status));
+        return ResponseEntity.ok()
+            .cacheControl(CacheControl.noStore().cachePrivate())
+            .body(booking.managedReservations(date, from, to, status, page, size));
     }
 
     @PatchMapping("/reservations/{id}")

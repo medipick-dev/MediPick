@@ -7,6 +7,7 @@ import {
     refreshRegisteredHospitals
 } from '../refresh-registered-hospitals.mjs';
 import { runRefreshBatches } from '../run-registered-hospital-refresh.mjs';
+import { refreshProgressFields } from '../hospital-refresh-history.mjs';
 
 const uri = process.env.MONGODB_TEST_URI;
 const mongo = { skip: !uri };
@@ -199,5 +200,56 @@ test('real batches crossing KST midnight keep the original regional target set',
             (await db.collection('hospitals').findOne({ _id: 'gyeonggi-one' })).name,
             'Original gyeonggi-one'
         );
+    })
+);
+
+test('old failures survive no-op reruns and clear only after the permitted Sunday recovery', mongo, () =>
+    fixture(async ({ db, add, drain, requests, at, handle, success }) => {
+        await add('failed-on-monday', '110000');
+        handle(() => ({ ok: false, reason: 'upstream_timeout' }));
+        const failed = await drain(MONDAY);
+        assert.equal(failed.status, 'PARTIAL');
+        assert.equal(failed.failedCount, 1);
+        assert.equal(failed.pendingRetryCount, 1);
+
+        const repeated = await drain(MONDAY);
+        assert.equal(repeated.requestCount, 0);
+        assert.equal(repeated.failedCount, 0);
+        assert.equal(repeated.unresolvedCount, 1);
+        assert.equal(repeated.pendingRetryCount, 1);
+        assert.equal(refreshProgressFields(repeated).status, 'PARTIAL');
+        assert.equal(requests.length, 1);
+
+        at('2026-12-06T09:00:00Z');
+        handle(success);
+        const sunday = { day: 'sunday', scheduledDate: '2026-12-06' };
+        const recovered = await drain(sunday);
+        assert.equal(recovered.status, 'COMPLETED');
+        assert.equal(recovered.retryCount, 1);
+        assert.equal(recovered.unresolvedCount, 0);
+        assert.equal(recovered.pendingRetryCount, 0);
+        assert.equal((await drain(sunday)).requestCount, 0);
+        assert.equal(requests.length, 2);
+        assert.equal(
+            (await db.collection('hospitalImportRuns').findOne({ kind: 'REGISTERED_BASIC_REFRESH' })).status,
+            'UPDATED'
+        );
+    })
+);
+
+test('an exhausted Sunday retry remains incomplete on subsequent no-op executions', mongo, () =>
+    fixture(async ({ add, drain, requests, at, handle }) => {
+        await add('failed-twice', '110000');
+        handle(() => ({ ok: false, reason: 'upstream_timeout' }));
+        await drain(MONDAY);
+        at('2026-12-06T09:00:00Z');
+        const sunday = { day: 'sunday', scheduledDate: '2026-12-06' };
+        assert.equal((await drain(sunday)).retryCount, 1);
+        const repeated = await drain(sunday);
+        assert.equal(repeated.requestCount, 0);
+        assert.equal(repeated.pendingRetryCount, 0);
+        assert.equal(repeated.unresolvedCount, 1);
+        assert.equal(repeated.status, 'PARTIAL');
+        assert.equal(requests.length, 2);
     })
 );

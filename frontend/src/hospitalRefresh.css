@@ -179,6 +179,15 @@
 .refresh-count-failed dd {
     color: #a33f4b;
 }
+.refresh-counts.refresh-plan-state {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    margin-top: 8px;
+}
+.refresh-state-note {
+    margin: 8px 0 0;
+    color: #586572;
+    font-size: 0.75rem;
+}
 .refresh-reason {
     margin-top: 11px;
     color: #586572;

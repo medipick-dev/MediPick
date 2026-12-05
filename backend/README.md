@@ -42,6 +42,10 @@ Identity Platform의 Phone 공급업체, 운영 주소의 승인 도메인, 실�
 
 ## 테스트
 
+일반·병원 로그인은 `login_attempt_limits`에 계정·IP별 15분 시도/실패 카운터를 공유합니다. 제한 도달 시 `429`와 `Retry-After`를 반환하고 TTL로 정리합니다. 원문 아이디·IP·비밀번호는 이 카운터에 저장하지 않습니다.
+
+`LOGIN_TRUST_VERCEL_PROXY`는 기본 `false`입니다. 운영 Actions의 배포 명령은 `--env LOGIN_TRUST_VERCEL_PROXY=true`를 전달하여 Vercel이 덮어쓴 단일 `x-vercel-forwarded-for` IP만 사용합니다. 로컬·직접 노출 서버에서는 활성화하지 않습니다. 일반 전달 헤더를 임의로 신뢰하지 않으며, 확인할 수 없으면 원래 연결 주소를 사용합니다. [Vercel 요청 헤더](https://vercel.com/docs/headers/request-headers)
+
 앱 데이터베이스와 분리된 로컬 replica set에만 테스트를 실행합니다. 테스트는 고유 이름의 테스트 DB를 만들고 종료 시 그 DB만 제거합니다. 운영 Atlas URI를 `MONGODB_TEST_URI`로 지정하지 않습니다.
 
 ```bash
@@ -50,6 +54,10 @@ export MONGODB_TEST_URI='mongodb://127.0.0.1:27118/?replicaSet=hospital-rs'
 ```
 
 PowerShell에서는 `$env:MONGODB_TEST_URI='mongodb://127.0.0.1:27118/?replicaSet=hospital-rs'`로 설정합니다. 이 변수가 없으면 MongoDB 통합 테스트가 생략되므로 전체 통과로 보고하지 않습니다. GitHub Actions는 임시 MongoDB 8.0.16 replica set을 띄우고 테스트 생략이 없는지 확인합니다. 자동 테스트에 실제 OpenAI·HIRA·소셜 인증키는 사용하지 않습니다. 인증 회귀 테스트는 모의 발송기/검증기와 폐기 가능한 로컬 DB의 인증 증명을 사용하며 실제 이메일·SMS를 발송하지 않습니다.
+
+## 컨테이너 빌드
+
+Docker는 소스보다 먼저 `resolveContainerDependencies`로 의존성을 내려받아 별도 레이어에 보관합니다. CI는 Docker Buildx의 GitHub Actions 캐시를 사용하며, 운영에서도 재사용 가능한 레이어를 활용합니다. `build-with-retry.sh`는 의존성 서버의 `429/500/502/503/504` 응답에만 10초·20초 대기 후 최대 두 번 재시도합니다. 컴파일·테스트 실패는 즉시 실패하며 검사 실패 커밋은 배포하지 않습니다. [Docker 캐시 안내](https://docs.docker.com/build/cache/optimize/)
 
 ## AI 상담 구조
 
