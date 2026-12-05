@@ -24,7 +24,7 @@ public class HospitalRefreshService {
 
     private static final String COLLECTION = "hospitalRefreshHistory";
     private static final ZoneId KST = ZoneId.of("Asia/Seoul");
-    private static final String SCHEDULED_TIME = "18:00";
+    private static final String SCHEDULED_TIME = "00:00";
     private static final List<String> WEEKDAYS = List.of("월", "화", "수", "목", "금", "토", "일");
     private static final List<String> DAYS = List.of(
         "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"
@@ -92,7 +92,7 @@ public class HospitalRefreshService {
                 if (date.toString().equals(row.get("displayDate")))
                     records.add(record(row));
             }
-            String status = date.equals(today) && now.atZone(KST).toLocalTime().isBefore(LocalTime.of(18, 0))
+            String status = date.equals(today) && now.atZone(KST).toLocalTime().isBefore(LocalTime.parse(SCHEDULED_TIME))
                 ? "WAITING" : "NO_RECORD";
             String scheduledTime = SCHEDULED_TIME;
             if (!records.isEmpty()) {
@@ -158,7 +158,7 @@ public class HospitalRefreshService {
             .append("status", status)
             .append("displayDate", date(row.get("displayDate")))
             .append("scheduledDate", date(row.get("scheduledDate")))
-            .append("scheduledTime", choice(row.get("scheduledTime"), Set.of("01:00", SCHEDULED_TIME)))
+            .append("scheduledTime", choice(row.get("scheduledTime"), Set.of("01:00", "18:00", SCHEDULED_TIME)))
             .append("day", choice(row.get("day"), Set.copyOf(DAYS)))
             .append("regions", regionNames(regionCodes))
             .append("regionCodes", regionCodes)

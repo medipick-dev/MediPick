@@ -58,7 +58,7 @@ test('renamed registered refresh keeps original-run checks and rejects different
     }
 });
 
-test('each UTC09 trigger selects KST18 and preserves the regional allocation', () => {
+test('each preceding-day UTC15 trigger selects KST midnight and preserves the regional allocation', () => {
     const expected = [
         ['110000'],
         ['310000'],
@@ -70,14 +70,18 @@ test('each UTC09 trigger selects KST18 and preserves the regional allocation', (
     ];
     const days = Object.keys(PLANS);
     for (let index = 0; index < 7; index++) {
-        const at = new Date(Date.parse('2026-11-30T09:00:00Z') + index * 86_400_000).toISOString();
-        const plan = selectPlan('schedule', { schedule: `0 9 * * ${(index + 1) % 7}` }, at);
+        const at = new Date(Date.parse('2026-11-29T15:00:00Z') + index * 86_400_000).toISOString();
+        const plan = selectPlan('schedule', { schedule: `0 15 * * ${index}` }, at);
         assert.equal(plan.day, days[index]);
+        assert.equal(
+            plan.scheduledDate,
+            new Date(Date.parse(at) + 9 * 3_600_000).toISOString().slice(0, 10)
+        );
         assert.equal(plan.weekStartKst, '2026-11-30');
         assert.deepEqual(plan.regions, expected[index]);
         assert.equal(plan.mode, index === 6 ? 'retry' : 'refresh');
         assert.equal(plan.scheduledAt, at);
-        assert.equal(plan.hourKst, 18);
+        assert.equal(plan.hourKst, 0);
     }
     const regions = expected.flat();
     assert.equal(regions.length, 17);
@@ -85,48 +89,67 @@ test('each UTC09 trigger selects KST18 and preserves the regional allocation', (
 });
 
 test('delayed runs keep the original weekday, date and retry week after KST midnight', () => {
-    const event = { schedule: '0 9 * * 1' };
-    for (const at of ['2026-11-30T14:59:00Z', '2026-11-30T15:01:00Z', '2026-12-02T10:00:00Z']) {
+    const event = { schedule: '0 15 * * 0' };
+    for (const at of ['2026-11-29T15:01:00Z', '2026-11-30T15:01:00Z', '2026-12-02T10:00:00Z']) {
         const plan = selectPlan('schedule', event, at);
         assert.equal(plan.day, 'monday');
         assert.equal(plan.scheduledDate, '2026-11-30');
         assert.equal(plan.weekStartKst, '2026-11-30');
-        assert.equal(plan.scheduledAt, '2026-11-30T09:00:00.000Z');
+        assert.equal(plan.scheduledAt, '2026-11-29T15:00:00.000Z');
         assert.deepEqual(plan.regions, ['110000']);
     }
-    const sunday = selectPlan('schedule', { schedule: '0 9 * * 0' }, '2026-12-06T16:00:00Z');
+    const sunday = selectPlan('schedule', { schedule: '0 15 * * 6' }, '2026-12-06T15:01:00Z');
     assert.equal(sunday.day, 'sunday');
     assert.equal(sunday.scheduledDate, '2026-12-06');
     assert.equal(sunday.weekStartKst, '2026-11-30');
     assert.equal(sunday.mode, 'retry');
+    assert.equal(sunday.scheduledAt, '2026-12-05T15:00:00.000Z');
     assert.throws(
-        () => selectPlan('schedule', { schedule: '0 15 * * 0' }, '2026-11-29T16:00:00Z'),
+        () => selectPlan('schedule', { schedule: '0 14 * * 0' }, '2026-11-29T16:00:00Z'),
         /invalid_refresh_day/
     );
 });
 
-test('legacy queued UTC16 events retain their 01KST date across midnight', () => {
-    const plan = selectPlan('schedule', { schedule: '0 16 * * 4' }, '2026-12-04T15:01:00Z');
-    assert.equal(plan.day, 'friday');
-    assert.equal(plan.scheduledDate, '2026-12-04');
-    assert.equal(plan.scheduledAt, '2026-12-03T16:00:00.000Z');
-    assert.equal(plan.hourKst, 1);
+test('legacy queued 01KST and 18KST events retain their original date and retry week', () => {
+    for (const [index, day] of Object.keys(PLANS).entries()) {
+        const date = new Date(Date.parse('2026-11-30T00:00:00Z') + index * 86_400_000)
+            .toISOString().slice(0, 10);
+        const delayed = `${date}T15:01:00Z`;
+        for (const [cron, hourKst] of [
+            [`0 16 * * ${index}`, 1],
+            [`0 9 * * ${(index + 1) % 7}`, 18]
+        ]) {
+            const plan = selectPlan('schedule', { schedule: cron }, delayed);
+            assert.equal(plan.day, day);
+            assert.equal(plan.scheduledDate, date);
+            assert.equal(plan.weekStartKst, '2026-11-30');
+            assert.equal(
+                plan.scheduledAt,
+                new Date(`${date}T${String(hourKst).padStart(2, '0')}:00:00+09:00`).toISOString()
+            );
+            assert.equal(plan.hourKst, hourKst);
+            assert.equal(plan.mode, day === 'sunday' ? 'retry' : 'refresh');
+        }
+    }
 });
 
-test('manual today selects the latest due 18KST slot and explicit weekdays keep their due date', () => {
+test('manual today switches regional day exactly at KST midnight and explicit weekdays keep their due date', () => {
     const before = selectPlan(
         'workflow_dispatch',
         { inputs: { day: 'today' } },
-        '2026-12-06T08:59:59Z'
+        '2026-12-05T14:59:59Z'
     );
     assert.equal(before.day, 'saturday');
     assert.equal(before.scheduledDate, '2026-12-05');
     const after = selectPlan(
         'workflow_dispatch',
         { inputs: { day: 'today' } },
-        '2026-12-06T09:00:00Z'
+        '2026-12-05T15:00:00Z'
     );
     assert.equal(after.day, 'sunday');
+    assert.equal(after.scheduledDate, '2026-12-06');
+    assert.equal(after.scheduledAt, '2026-12-05T15:00:00.000Z');
+    assert.equal(after.hourKst, 0);
     assert.equal(after.mode, 'retry');
     const monday = selectPlan(
         'workflow_dispatch',
@@ -191,10 +214,32 @@ test('explicit manual dates resume only the named due batch and reject future or
                 {
                     inputs: { day: 'friday', scheduled_date: '2026-12-04' }
                 },
-                '2026-12-04T08:59:59Z'
+                '2026-12-03T14:59:59Z'
             ),
         /future_refresh_date/
     );
+    const due = selectPlan(
+        'workflow_dispatch',
+        { inputs: { day: 'friday', scheduled_date: '2026-12-04' } },
+        '2026-12-03T15:00:00Z'
+    );
+    assert.equal(due.scheduledAt, '2026-12-03T15:00:00.000Z');
+});
+
+test('midnight Sunday retry stays in the prior Monday week and Monday starts a new week', () => {
+    const sunday = selectPlan('schedule', { schedule: '0 15 * * 6' }, '2027-01-02T15:00:00Z');
+    assert.equal(sunday.scheduledDate, '2027-01-03');
+    assert.equal(sunday.weekStartKst, '2026-12-28');
+    assert.equal(sunday.mode, 'retry');
+    const monday = selectPlan(
+        'workflow_dispatch',
+        { inputs: { day: 'today' } },
+        '2027-01-03T15:00:00Z'
+    );
+    assert.equal(monday.day, 'monday');
+    assert.equal(monday.scheduledDate, '2027-01-04');
+    assert.equal(monday.weekStartKst, '2027-01-04');
+    assert.equal(monday.mode, 'refresh');
 });
 
 test('the shared worker date guard accepts midnight continuation without changing its week', () => {
@@ -356,7 +401,7 @@ test('selection diagnostics expose safe codes and context without leaking raw fa
     );
 });
 
-test('workflow only schedules registered refresh at 18KST and never invokes retired nationwide sync', async () => {
+test('workflow only schedules registered refresh at midnight KST and never invokes retired nationwide sync', async () => {
     const workflow = await readFile(
         new URL('../../.github/workflows/hospital-catalog-sync.yml', import.meta.url),
         'utf8'
@@ -364,11 +409,13 @@ test('workflow only schedules registered refresh at 18KST and never invokes reti
     const crons = [...workflow.matchAll(/cron: '([^']+)'/g)].map((match) => match[1]);
     assert.deepEqual(
         crons,
-        Array.from({ length: 7 }, (_, index) => `0 9 * * ${(index + 1) % 7}`)
+        Array.from({ length: 7 }, (_, index) => `0 15 * * ${index}`)
     );
     assert.match(workflow, /run-registered-hospital-refresh\.mjs/);
     assert.match(workflow, /--batch-size 50/);
     assert.match(workflow, /scheduled_date:/);
+    assert.match(workflow, /00:00 KST/);
+    assert.doesNotMatch(workflow, /18:00 KST/);
     assert.doesNotMatch(workflow, /(?:run|collect|sync)-hospital-catalog\.(?:py|mjs)/);
     assert.doesNotMatch(workflow, /^  (?:push|pull_request):/m);
     assert.match(workflow, /github\.repository_id == '1465066975'/);

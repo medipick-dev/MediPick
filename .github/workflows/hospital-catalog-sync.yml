@@ -1,20 +1,20 @@
 name: Registered hospital basic refresh
 
 # Retain the former weekday regions, but update registered hospitals only.
-# 09:00 UTC on Monday-Sunday is 18:00 KST on the same weekday.
+# 15:00 UTC on Sunday-Saturday is 00:00 KST on the following weekday.
 on:
   schedule:
-    - cron: '0 9 * * 1' # Monday: Seoul
-    - cron: '0 9 * * 2' # Tuesday: Gyeonggi
-    - cron: '0 9 * * 3' # Wednesday: Busan, Jeonnam/Gwangju, Gyeongnam
-    - cron: '0 9 * * 4' # Thursday: Daegu, Incheon, Gyeongbuk
-    - cron: '0 9 * * 5' # Friday: Jeonbuk, Chungnam, Daejeon
-    - cron: '0 9 * * 6' # Saturday: Chungbuk, Gangwon, Ulsan, Jeju, Sejong, Gwangju
-    - cron: '0 9 * * 0' # Sunday: failed requests only, one retry
+    - cron: '0 15 * * 0' # Monday KST: Seoul
+    - cron: '0 15 * * 1' # Tuesday KST: Gyeonggi
+    - cron: '0 15 * * 2' # Wednesday KST: Busan, Jeonnam/Gwangju, Gyeongnam
+    - cron: '0 15 * * 3' # Thursday KST: Daegu, Incheon, Gyeongbuk
+    - cron: '0 15 * * 4' # Friday KST: Jeonbuk, Chungnam, Daejeon
+    - cron: '0 15 * * 5' # Saturday KST: Chungbuk, Gangwon, Ulsan, Jeju, Sejong, Gwangju
+    - cron: '0 15 * * 6' # Sunday KST: failed requests only, one retry
   workflow_dispatch:
     inputs:
       day:
-        description: 'Most recent due KST 18:00 group; sunday retries recorded failures only'
+        description: 'Most recent due KST 00:00 group; sunday retries recorded failures only'
         type: choice
         required: true
         default: today
@@ -106,7 +106,7 @@ jobs:
           from pathlib import Path
           result_path = Path('.runtime/registered-basic-refresh/result.json')
           with open(os.environ['GITHUB_STEP_SUMMARY'], 'a', encoding='utf-8') as output:
-              output.write('Registered hospital basic refresh · 18:00 KST\n\n')
+              output.write('Registered hospital basic refresh · 00:00 KST\n\n')
               if not result_path.is_file():
                   output.write('No refresh result was produced. Check the failed or canceled step.\n')
               else:

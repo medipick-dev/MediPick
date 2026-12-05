@@ -68,7 +68,7 @@ GET `/api/reservations`, GET `/api/hospital/manage/reservations`는 아래 조�
 
 ## 관리자 병원 갱신 기록
 
-GET `/api/admin/hospital-refreshes`는 `timezone:Asia/Seoul`, 현재 예약 시각 `scheduledTime:18:00`, `fromDate`, `toDate`와 최신 날짜부터 정확히 7개의 `days`를 반환합니다. 각 날짜에는 요일·예정 지역·상태·실행별 `records`가 있습니다. 같은 날짜의 실행도 최신순이며 점검용 실행보다 실제 갱신 결과를 날짜 대표 상태로 사용합니다.
+GET `/api/admin/hospital-refreshes`는 `timezone:Asia/Seoul`, 현재 예약 시각 `scheduledTime:00:00`, `fromDate`, `toDate`와 최신 날짜부터 정확히 7개의 `days`를 반환합니다. 각 날짜에는 요일·예정 지역·상태·실행별 `records`가 있습니다. 같은 날짜의 실행도 최신순이며 점검용 실행보다 실제 갱신 결과를 날짜 대표 상태로 사용합니다.
 
 `updatedCount`·`failedCount`·`skippedCount`는 이번 실행 건수입니다. 별도의 `unresolvedCount`는 저장된 계획의 미해결 수, `pendingRetryCount`는 그중 일요일 재시도를 기다리는 수입니다. 같은 병원이 여러 배치·계획에 포함돼도 최신 상태를 한 번만 집계하며, 기존 미해결이 남은 재실행을 `COMPLETED`로 표시하지 않습니다. 두 필드가 없는 이전 기록은 `null`입니다.
 

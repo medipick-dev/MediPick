@@ -55,7 +55,7 @@ GitHub Actions에서 검사한 커밋을 배포하는 [공식 외부 CI 방식](
 
 ## 등록 병원 기본정보 자동 갱신
 
-[Registered hospital basic refresh](../.github/workflows/hospital-catalog-sync.yml)는 한국시간 매일 **18:00**에 예약합니다. UTC cron은 같은 날 **09:00**이며, `main`의 워크플로가 활성 가입 병원만 갱신합니다. 종전 전국 기본 목록 수집은 재개하지 않습니다. 월~토 지역별 대상과 일요일 실패 재시도 정책은 [갱신 일정](../docs/hospital-catalog.md#등록-병원-기본정보-정기-갱신)을 따릅니다.
+[Registered hospital basic refresh](../.github/workflows/hospital-catalog-sync.yml)는 한국시간 매일 **00:00**에 예약합니다. UTC cron은 **전날 15:00**이며, `main`의 워크플로가 활성 가입 병원만 갱신합니다. 종전 전국 기본 목록 수집은 재개하지 않습니다. 월~토 지역별 대상과 일요일 실패 재시도 정책은 [갱신 일정](../docs/hospital-catalog.md#등록-병원-기본정보-정기-갱신)을 따릅니다.
 
 이 작업은 사이트 배포와 별도이며 아래 **GitHub Repository secrets**가 필요합니다. Vercel에 같은 이름의 값이 있어도 Actions에 자동 전달되지는 않습니다.
 
@@ -70,7 +70,7 @@ GitHub Actions에서 검사한 커밋을 배포하는 [공식 외부 CI 방식](
 
 Actions 실행의 **Summary**에서 원래 날짜·주차, 묶음 수·반영·실패·요청·재시도 건수와 날짜별 남은 대상을 확인합니다. 실행기는 최대 200묶음·90분 뒤에도 작업이 남으면 `PARTIAL`로 종료하고 진행 기록을 보존합니다. 지역 코드가 누락된 자료는 주소로 보완하고, 시도를 확정하지 못한 건은 `missingRegionCount`로 집계합니다. 자정이 지나도 원래 지역·주차를 유지하며 복구 날짜는 한국시간 날짜 차이 7일 미만만 허용합니다.
 
-수동 복구는 Actions → Registered hospital basic refresh → Run workflow에서 `main`을 선택합니다. `day`와 선택값 `scheduled_date`(YYYY-MM-DD)를 원래 일정에 맞춥니다. `today`는 가장 최근 도래한 18시 일정으로, 당일 18시 전이면 전날을 선택합니다. `today`에 날짜를 함께 주면 그 날짜의 요일을 사용합니다. 미래 날짜·요일 불일치·7일 이상 지난 날짜는 거부합니다. 준비 단계에서 실패해 DB 대상 목록이 없는 작업은 이 방식으로 날짜를 지정해야 복구할 수 있습니다. `dry_run`을 켜면 일정·DB 대상을 읽어 확인하고 병원 API를 호출하거나 병원 정보를 변경하지 않습니다. 관리자용 점검 실행 요약은 저장합니다. 오류 로그에는 안전한 원인 코드와 cron·실행 시각만 남기고 API 키·DB URI·개인정보는 출력하지 않습니다.
+수동 복구는 Actions → Registered hospital basic refresh → Run workflow에서 `main`을 선택합니다. `day`와 선택값 `scheduled_date`(YYYY-MM-DD)를 원래 일정에 맞춥니다. `today`는 원래 실행이 생성된 한국시간 날짜의 00시 일정을 선택합니다. `today`에 날짜를 함께 주면 그 날짜의 요일을 사용합니다. 미래 날짜·요일 불일치·7일 이상 지난 날짜는 거부합니다. 준비 단계에서 실패해 DB 대상 목록이 없는 작업은 이 방식으로 날짜를 지정해야 복구할 수 있습니다. `dry_run`을 켜면 일정·DB 대상을 읽어 확인하고 병원 API를 호출하거나 병원 정보를 변경하지 않습니다. 관리자용 점검 실행 요약은 저장합니다. 오류 로그에는 안전한 원인 코드와 cron·실행 시각만 남기고 API 키·DB URI·개인정보는 출력하지 않습니다.
 
 관리자는 `/admin/hospital-refreshes`에서 최근 7일의 실행 현황을 조회합니다. 시작·분할 처리 결과는 `hospitalRefreshHistory`의 같은 실행 문서에 갱신하고, [완료 기록 워크플로](../.github/workflows/hospital-refresh-history.yml)가 준비 실패·지역 선택 실패·취소까지 원본 Actions 실행과 대조합니다. 이 워크플로도 기존 `MONGODB_URI` secret을 사용하며 새 secret은 필요하지 않습니다. 요약 기록은 7일 TTL로 정리하고 상세 원문·병원 목록은 저장하지 않습니다. DB 접속이나 GitHub 자체 장애로 기록이 저장되지 않으면 화면에서 완료로 추정하지 않고 해당 Actions 로그를 확인합니다.
 

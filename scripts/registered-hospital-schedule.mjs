@@ -29,11 +29,12 @@ const DAY_MS = 86_400_000;
 const KST_MS = 9 * 3_600_000;
 const WEEK_MS = 7 * DAY_MS;
 const SCHEDULES = new Map(
-    DAYS.map((day, index) => [`0 9 * * ${(index + 1) % 7}`, { day, hourKst: 18 }])
+    DAYS.map((day, index) => [`0 15 * * ${index}`, { day, hourKst: 0 }])
 );
-// Already queued events from the previous workflow still refer to the 01:00 KST cron.
+// Already queued events retain their original 01:00 or 18:00 KST schedule.
 for (const [index, day] of DAYS.entries()) {
     SCHEDULES.set(`0 16 * * ${index}`, { day, hourKst: 1 });
+    SCHEDULES.set(`0 9 * * ${(index + 1) % 7}`, { day, hourKst: 18 });
 }
 const ERROR_CODES = new Set([
     'invalid_refresh_event',
@@ -112,7 +113,7 @@ export function selectPlan(eventName, event, runCreatedAt) {
         throw new Error('invalid_refresh_event');
     const instant = runInstant(runCreatedAt);
     let day, scheduledDate, scheduledAt;
-    let hourKst = 18;
+    let hourKst = 0;
     if (eventName === 'schedule') {
         const schedule = SCHEDULES.get(event.schedule);
         if (!schedule) throw new Error('invalid_refresh_day');
@@ -125,7 +126,7 @@ export function selectPlan(eventName, event, runCreatedAt) {
                 const explicitDate = new Date(`${scheduledDate}T00:00:00Z`);
                 day = DAYS[(explicitDate.getUTCDay() + 6) % 7];
             } else {
-                // Before today's 18:00 slot, the previous day's batch is the latest due batch.
+                // At KST midnight, today's regional group becomes the latest due batch.
                 const dueDate = new Date(instant + KST_MS - hourKst * 3_600_000);
                 day = DAYS[(dueDate.getUTCDay() + 6) % 7];
             }

@@ -27,7 +27,7 @@ Java의 [HospitalName.displayName](../backend/src/main/java/kr/dmu/hospital/auth
 
 ## 등록 병원 기본정보 정기 갱신
 
-전국 병원 목록을 수집·저장하던 작업은 종료했다. 현재 [Registered hospital basic refresh](../.github/workflows/hospital-catalog-sync.yml)는 가입된 병원만 대상으로 기존 파일명에서 새 작업을 실행한다. 한국시간 매일 **18:00**에 시작하도록 예약하며, UTC cron은 같은 날 **09:00**이다. 실제 시작은 GitHub Actions 실행 대기 상황에 따라 늦어질 수 있다.
+전국 병원 목록을 수집·저장하던 작업은 종료했다. 현재 [Registered hospital basic refresh](../.github/workflows/hospital-catalog-sync.yml)는 가입된 병원만 대상으로 기존 파일명에서 새 작업을 실행한다. 한국시간 매일 **00:00**에 시작하도록 예약하며, UTC cron은 **전날 15:00**이다. 월요일 한국시간 일정은 일요일 UTC cron에 대응한다. 실제 시작은 GitHub Actions 실행 대기 상황에 따라 늦어질 수 있다.
 
 | 한국시간 요일 | 갱신 대상 | 심평원 시도 코드 |
 | --- | --- | --- |

@@ -292,7 +292,7 @@ export default function HospitalRefreshPage({
                 <div>
                     <strong>
                         <Clock3 size={18} aria-hidden="true" />
-                        매일 {history.data?.scheduledTime || '18:00'} 정기 갱신
+                        매일 {history.data?.scheduledTime || '00:00'} 정기 갱신
                     </strong>
                     <p>모든 날짜·시각은 한국 시간(KST) 기준이에요.</p>
                 </div>
