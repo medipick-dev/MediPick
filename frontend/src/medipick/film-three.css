@@ -1,0 +1,48 @@
+@scope (.medipick-home) {
+    .fv-three {
+        position: absolute;
+        inset: 0;
+        display: block;
+        width: 100%;
+        height: 100%;
+        pointer-events: none;
+        opacity: 0;
+        transition: opacity 0.45s ease;
+    }
+    .film-visual:not([data-three]) .fv-three {
+        display: none;
+    }
+    /* The world sits under the opening veil; the pin passes in front of the live scenes. */
+    .fv-three-world {
+        z-index: -2;
+    }
+    .fv-three-front {
+        z-index: 3;
+    }
+    .film-visual[data-three='ready'] .fv-three {
+        opacity: 1;
+    }
+    .hospital-map-frame[data-film-pin] .hospital-map-status > svg.lucide-map-pin {
+        visibility: hidden;
+    }
+
+    /* After the first real-time frame, three.js replaces the poster pin, the static
+       street map, the CSS backdrops and the flat transfer pin. The map keeps its
+       pre-rendered unfolding sequence and backdrop. */
+    .film-visual[data-three='ready']
+        :is(.fv-sculpture-film, .fv-opening-ground, .fv-pin-transfer, .fv-sheet:not(.fv-map)) {
+        visibility: hidden;
+    }
+    /* Later chapters no longer cover the map's backdrop, so it fades out itself. */
+    .film-visual[data-three='ready'] .fv-map {
+        opacity: calc(var(--map-opening, 0) * var(--fv-map-exit, 1));
+    }
+    /* The white sheet only frames the conversation seen through the cross. */
+    .film-visual[data-three='ready'][data-through-pin] .fv-chat {
+        visibility: visible;
+        opacity: calc(var(--consult-reveal) * var(--fv-chat-sheet, 1));
+    }
+    .film-visual[data-three='ready'][data-through-pin] :is(.fv-chat, .sc-chat-stage) {
+        clip-path: circle(var(--portal-r, 0px) at var(--portal-x) var(--portal-y));
+    }
+}
