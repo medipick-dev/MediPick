@@ -1,10 +1,9 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { CSSProperties, ReactNode, RefObject } from 'react';
-import { attachCarePin } from './paint-care-pin';
-import OpeningMap from './OpeningMap';
-import pinAperture from './care-pin-aperture.json';
-import pinZoom from './care-pin-zoom.json';
+import type { FilmState, FilmWorld } from './filmWorld';
+import usePreviewEnvironment from './usePreviewEnvironment';
 import './film-visual.css';
+import './film-three.css';
 
 type Props = {
     phase: number;
@@ -194,176 +193,17 @@ function useMapOrigin(
     return origin;
 }
 
-function IntroSculpture({
-    visible,
-    zooming,
-    visual
-}: {
-    visible: boolean;
-    zooming: boolean;
-    visual: RefObject<HTMLDivElement | null>;
-}) {
-    const videoRef = useRef<HTMLVideoElement>(null);
-    const canvasRef = useRef<HTMLCanvasElement>(null);
-    const filmRef = useRef<HTMLDivElement>(null);
-    const detailRef = useRef<HTMLImageElement>(null);
-    const parked = useRef<number | null>(null);
-    const parkedCenter = useRef<number[] | null>(null);
-    const zoom = useRef(zooming);
-    const sync = useRef<(() => void) | null>(null);
-    useLayoutEffect(() => {
-        zoom.current = zooming;
-        sync.current?.();
-    }, [zooming]);
-    useEffect(() => {
-        const video = videoRef.current;
-        const canvas = canvasRef.current;
-        const film = filmRef.current;
-        const detail = detailRef.current;
-        const stage = film?.parentElement;
-        if (!video || !canvas || !film || !stage || !detail || !visible) return;
-        const visualStyle = visual.current?.style;
-        const motion = matchMedia('(prefers-reduced-motion: reduce)');
-        let onScreen = false;
-        let failed = false;
-        let active = true;
-        let lastFrame = -1;
-        let nextPose: number | null = null;
-        let detach: (() => void) | null = null;
-        function centerOn([x, y]: number[]) {
-            visualStyle?.setProperty('--hole-u', String(x / 100));
-            visualStyle?.setProperty('--hole-v', String(y / 100));
-        }
-        function loadPose(index: number) {
-            const source = '/medipick/pin-zoom/' + index + '.webp';
-            if (detail && detail.getAttribute('src') !== source) detail.src = source;
-        }
-        function parkAt(index: number) {
-            if (!video || !detail || !film) return;
-            nextPose = null;
-            if (parked.current !== index || !parkedCenter.current) {
-                parkedCenter.current =
-                    failed || lastFrame < 0 ? pinAperture.poster : pinAperture.frames[index];
-            }
-            const [x, y] = parkedCenter.current;
-            const [detailX, detailY] = pinZoom.centers[index / pinZoom.step];
-            parked.current = index;
-            video.pause();
-            const frameTime = index / pinAperture.fps;
-            if (
-                video.readyState >= HTMLMediaElement.HAVE_METADATA &&
-                Math.abs(video.currentTime - frameTime) > 0.005
-            ) {
-                video.currentTime = frameTime;
-            }
-            loadPose(index);
-            function showDetail() {
-                if (!active || !zoom.current || parked.current !== index || motion.matches) return;
-                if (!film) return;
-                // Register both renders by the cross, including the lower-resolution poster fallback.
-                film.style.setProperty('--pin-register-x', x - detailX + '%');
-                film.style.setProperty('--pin-register-y', y - detailY + '%');
-                centerOn([x, y]);
-                film.dataset.detail = 'true';
-            }
-            if (detail.complete && detail.naturalWidth) showDetail();
-            else
-                void detail
-                    .decode()
-                    .then(showDetail)
-                    .catch(() => {}); // The matching video frame or poster remains visible.
-        }
-        function followAperture(time: number) {
-            const index = Math.round(time * pinAperture.fps) % pinAperture.frames.length;
-            const previous = lastFrame;
-            lastFrame = index;
-            if (parked.current !== null && zoom.current) return;
-            if (film) delete film.dataset.detail;
-            parked.current = null;
-            centerOn(pinAperture.frames[index]);
-            if (nextPose !== null && zoom.current && previous >= 0) {
-                const count = pinAperture.frames.length;
-                if ((index - previous + count) % count >= (nextPose - previous + count) % count) {
-                    parkAt(nextPose);
-                }
-            }
-        }
-        function showPoster() {
-            failed = true;
-            video?.pause();
-            if (film) delete film.dataset.detail;
-            parked.current = null;
-            centerOn(pinAperture.poster);
-            if (zoom.current && !motion.matches) parkAt(0);
-        }
-        function syncPlayback() {
-            if (!video || !canvas || !film) return;
-            if (motion.matches || !onScreen || document.hidden) {
-                video.pause();
-                if (motion.matches) {
-                    delete film.dataset.detail;
-                    centerOn(pinAperture.poster);
-                }
-                return;
-            }
-            if (zoom.current) {
-                if (parked.current !== null || failed || lastFrame < 0) {
-                    parkAt(parked.current ?? 0);
-                    return;
-                }
-                nextPose =
-                    (Math.ceil(lastFrame / pinZoom.step) * pinZoom.step) %
-                    pinAperture.frames.length;
-                loadPose(nextPose);
-                if (nextPose === lastFrame) {
-                    parkAt(lastFrame);
-                    return;
-                }
-            } else {
-                nextPose = null;
-                if (failed) {
-                    delete film.dataset.detail;
-                    parked.current = null;
-                    centerOn(pinAperture.poster);
-                    return;
-                }
-            }
-            if (!detach) {
-                detach = attachCarePin(canvas, video, followAperture, showPoster);
-                if (!detach) {
-                    showPoster();
-                    return;
-                }
-            }
-            if (!video.getAttribute('src')) video.src = '/medipick/medipick-care-pin-alpha.mp4';
-            // Some mobile power-saving modes keep the first-frame poster in place.
-            void video.play().catch(() => {
-                if (active && zoom.current && video.paused && parked.current === null) parkAt(0);
-            });
-        }
-        sync.current = syncPlayback;
-        const observer = new IntersectionObserver(([entry]) => {
-            onScreen = entry.isIntersecting;
-            syncPlayback();
-        });
-        observer.observe(stage);
-        motion.addEventListener('change', syncPlayback);
-        document.addEventListener('visibilitychange', syncPlayback);
-        return () => {
-            active = false;
-            sync.current = null;
-            observer.disconnect();
-            motion.removeEventListener('change', syncPlayback);
-            document.removeEventListener('visibilitychange', syncPlayback);
-            video.pause();
-            detach?.();
-            centerOn(pinAperture.poster);
-        };
-    }, [visible, visual]);
+
+// Opening of the pin's cross in the poster, as a percentage of the 3:2 film.
+const PIN_HOLE = [53.23, 34.374];
+const STREET_MAP = '/medipick/opening-street-map.webp';
+
+// The poster is the first frame, and the fallback when WebGL or motion is unavailable.
+// Its stage also tells the three.js pin where to stand.
+function IntroPoster({ visible }: { visible: boolean }) {
     return (
         <div className="fv-sculpture-stage" aria-hidden="true" hidden={!visible}>
-            <div className="fv-sculpture-film" ref={filmRef}>
-                <canvas ref={canvasRef} width="480" height="640" />
+            <div className="fv-sculpture-film">
                 <img
                     src="/medipick/medipick-care-pin.webp?v=alpha"
                     alt=""
@@ -372,32 +212,81 @@ function IntroSculpture({
                     fetchPriority="high"
                     draggable="false"
                 />
-                <video
-                    ref={videoRef}
-                    width="960"
-                    height="640"
-                    muted
-                    playsInline
-                    loop
-                    preload="none"
-                    disablePictureInPicture
-                />
-                <img
-                    className="fv-pin-detail"
-                    ref={detailRef}
-                    alt=""
-                    width="3072"
-                    height="3584"
-                    draggable="false"
-                />
             </div>
         </div>
     );
 }
 
+type ThreeStatus = 'off' | 'loading' | 'ready';
+
+// Real-time layers: the world behind the live scenes and the pin in front of them.
+function useFilmWorld(
+    visual: RefObject<HTMLDivElement | null>,
+    back: RefObject<HTMLCanvasElement | null>,
+    front: RefObject<HTMLCanvasElement | null>,
+    state: FilmState
+) {
+    const environment = usePreviewEnvironment();
+    const motion = environment !== 'reduced';
+    const [status, setStatus] = useState<ThreeStatus>('off');
+    const world = useRef<FilmWorld | null>(null);
+    const latest = useRef(state);
+    latest.current = state;
+    useEffect(() => {
+        const host = visual.current,
+            backCanvas = back.current,
+            frontCanvas = front.current;
+        if (!motion || !host || !backCanvas || !frontCanvas) return;
+        let active = true;
+        setStatus('loading');
+        function stop() {
+            world.current?.dispose();
+            world.current = null;
+        }
+        // Load three.js after the poster so the first screen does not wait for it.
+        import('./filmWorld')
+            .then(({ createFilmWorld }) => {
+                if (!active) return;
+                world.current = createFilmWorld({
+                    host,
+                    back: backCanvas,
+                    front: frontCanvas,
+                    onReady: () => {
+                        if (active) setStatus('ready');
+                    },
+                    onFail: () => {
+                        if (!active) return;
+                        stop();
+                        setStatus('off');
+                    }
+                });
+                if (world.current) world.current.update(latest.current);
+                else setStatus('off');
+            })
+            .catch(() => {
+                if (active) setStatus('off');
+            });
+        return () => {
+            active = false;
+            stop();
+            setStatus('off');
+        };
+    }, [motion, visual, back, front]);
+    useEffect(() => {
+        world.current?.setPlaying(environment === 'visible');
+    }, [environment, status]);
+    useLayoutEffect(() => {
+        world.current?.update(state);
+    });
+    return status;
+}
+
 export default function FilmVisual({ phase, progress, opening, consultTravel, children }: Props) {
     const visual = useRef<HTMLDivElement>(null);
+    const back = useRef<HTMLCanvasElement>(null);
+    const front = useRef<HTMLCanvasElement>(null);
     const origin = useMapOrigin(visual, phase, progress >= 1.96);
+    const three = useFilmWorld(visual, back, front, { opening, progress, consultTravel, origin });
     const open = smooth(opening);
     const approach = smooth(progress / 0.34);
     const enteringPin = consultTravel >= 0.24;
@@ -408,10 +297,14 @@ export default function FilmVisual({ phase, progress, opening, consultTravel, ch
     const travel = smooth((progress - 2) / 0.83);
     const pinInFlight = progress > 2.001 && progress < 2.65;
     const style: Variables = {
-        '--hole-u': pinAperture.poster[0] / 100,
-        '--hole-v': pinAperture.poster[1] / 100,
+        '--hole-u': PIN_HOLE[0] / 100,
+        '--hole-v': PIN_HOLE[1] / 100,
         '--consult-scale': 0.86 + 0.14 * frameConsult,
         '--consult-offset': 1 - frameConsult,
+        // With three.js the white sheet only frames the conversation inside the pin.
+        '--fv-chat-sheet': 1 - smooth((progress - 0.7) / 0.13),
+        // ...and the map's backdrop leaves with the map chapter instead of being covered.
+        '--fv-map-exit': 1 - smooth((progress - 3.45) / 0.43),
         '--fv-reviews-fade': smooth((progress - 5.18) / 0.64),
         '--fv-likes-fade': smooth((progress - 6.18) / 0.64),
         '--fv-art-scale': (1 + 0.11 * open) * 160 ** smooth(progress / 0.83),
@@ -435,9 +328,14 @@ export default function FilmVisual({ phase, progress, opening, consultTravel, ch
             style={style}
             data-pin-in-flight={pinInFlight || undefined}
             data-through-pin={throughPin || undefined}
+            data-three={three === 'off' ? undefined : three}
         >
             <div className="fv-backdrops" aria-hidden="true">
-                <OpeningMap visible={progress < 0.73} />
+                <div
+                    className="fv-opening-ground"
+                    style={{ backgroundImage: `url(${STREET_MAP})` }}
+                />
+                <canvas ref={back} className="fv-three fv-three-world" />
                 <div className="fv-sheet fv-chat">
                     <i className="fv-chat-frequency" />
                 </div>
@@ -465,7 +363,7 @@ export default function FilmVisual({ phase, progress, opening, consultTravel, ch
                 <div className="fv-sheet fv-reviews" />
                 <div className="fv-sheet fv-likes" />
             </div>
-            <IntroSculpture visible={progress < 0.83} zooming={enteringPin} visual={visual} />
+            <IntroPoster visible={progress < 0.83} />
             <div
                 className="fv-frame"
                 inert={progress < 0.75}
@@ -476,6 +374,7 @@ export default function FilmVisual({ phase, progress, opening, consultTravel, ch
             <div className="fv-pin-transfer" aria-hidden="true" hidden={!pinInFlight}>
                 <i />
             </div>
+            <canvas ref={front} className="fv-three fv-three-front" aria-hidden="true" />
         </div>
     );
 }

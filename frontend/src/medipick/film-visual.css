@@ -85,48 +85,16 @@
             )
             scale(var(--consult-scale));
     }
-    .fv-sculpture-film :is(img, video) {
+    .fv-sculpture-film img {
         position: absolute;
         inset: 0;
         display: block;
         width: 100%;
         height: 100%;
         object-fit: contain;
-    }
-    .fv-sculpture-film :is(canvas, img) {
-        /* Grade the film, poster and zoom stills together. Their lit blue midtone
-     (#2c65c8) becomes the interface accent (#365f96), keeping the highlights. */
+        /* Grade the poster's lit blue midtone (#2c65c8) toward the interface accent
+     (#365f96), keeping the highlights. */
         filter: hue-rotate(-5deg) saturate(0.64) brightness(0.94);
-    }
-    .fv-sculpture-film video {
-        opacity: 0;
-    }
-    .fv-sculpture-film canvas {
-        position: absolute;
-        inset: 0 25%;
-        width: 50%;
-        height: 100%;
-        opacity: 0;
-    }
-    .fv-sculpture-film canvas[data-painted] {
-        opacity: 1;
-    }
-    .fv-sculpture-film canvas[data-painted] + img {
-        opacity: 0;
-    }
-    .fv-sculpture-film .fv-pin-detail {
-        inset: calc(6.25% + var(--pin-register-y, 0%)) auto auto
-            calc(25% + var(--pin-register-x, 0%));
-        width: 50%;
-        height: 87.5%;
-        visibility: hidden;
-    }
-    .fv-sculpture-film[data-detail] .fv-pin-detail {
-        visibility: visible;
-    }
-    .fv-sculpture-film[data-detail] canvas,
-    .fv-sculpture-film[data-detail] canvas + img {
-        visibility: hidden;
     }
 
     .fv-chat {
@@ -349,12 +317,6 @@
         .fv-clinic-light,
         .fv-chat-frequency {
             transform: none;
-        }
-        .fv-sculpture-film canvas[data-painted] {
-            opacity: 0;
-        }
-        .fv-sculpture-film canvas[data-painted] + img {
-            opacity: 1;
         }
         .fv-paper i {
             transform: translate(var(--paper-x), var(--paper-y)) rotate(var(--paper-angle));

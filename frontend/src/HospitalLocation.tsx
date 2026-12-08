@@ -48,6 +48,7 @@ function HospitalLocationView({ hospital }: { hospital: Hospital }) {
         let map: KakaoMap | undefined;
         let marker: KakaoMarker | undefined;
         let observer: ResizeObserver | undefined;
+        let markerObserver: MutationObserver | undefined;
         let tileTimer: number | undefined;
         let addressTimer: number | undefined;
         let cancelAddress: () => void = () => {};
@@ -108,6 +109,22 @@ function HospitalLocationView({ hospital }: { hospital: Hospital }) {
                 const center = new maps.LatLng(position.latitude, position.longitude);
                 map = new maps.Map(element, { center, level: 3 });
                 marker = new maps.Marker({ map, position: center, title: hospital.name });
+                // The home animation temporarily owns the pin. Keep the SDK marker for
+                // normal maps and restore it when the animation ends or falls back.
+                const frame = element.closest('.hospital-map-frame');
+                const syncMarker = () => {
+                    if (active && map && marker) {
+                        marker.setMap(frame?.hasAttribute('data-film-pin') ? null : map);
+                    }
+                };
+                if (frame) {
+                    markerObserver = new MutationObserver(syncMarker);
+                    markerObserver.observe(frame, {
+                        attributes: true,
+                        attributeFilter: ['data-film-pin']
+                    });
+                }
+                syncMarker();
                 tilesLoaded = () => {
                     if (active) {
                         window.clearTimeout(tileTimer);
@@ -153,6 +170,7 @@ function HospitalLocationView({ hospital }: { hospital: Hospital }) {
             window.clearTimeout(addressTimer);
             window.clearTimeout(tileTimer);
             observer?.disconnect();
+            markerObserver?.disconnect();
             window.removeEventListener('resize', resized);
             if (map && maps) maps.event.removeListener(map, 'tilesloaded', tilesLoaded);
             marker?.setMap(null);
