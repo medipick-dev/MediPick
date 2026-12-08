@@ -26,6 +26,12 @@
         visibility: hidden;
     }
 
+    /* Do not flash the legacy opening while three.js loads. Leave the stage's
+       dimensions available for the pin placement and keep the live content usable. */
+    .film-visual[data-three='loading'] :is(.fv-sculpture-film, .fv-opening-ground) {
+        visibility: hidden;
+    }
+
     /* After the first real-time frame, three.js replaces the poster pin, the static
        street map, the CSS backdrops and the flat transfer pin. The map keeps its
        pre-rendered unfolding sequence and backdrop. */

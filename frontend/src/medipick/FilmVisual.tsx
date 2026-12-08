@@ -198,8 +198,8 @@ function useMapOrigin(
 const PIN_HOLE = [53.23, 34.374];
 const STREET_MAP = '/medipick/opening-street-map.webp';
 
-// The poster is the first frame, and the fallback when WebGL or motion is unavailable.
-// Its stage also tells the three.js pin where to stand.
+// The poster is only a fallback when WebGL or motion is unavailable.
+// Keep its stage mounted so the three.js pin can measure where to stand.
 function IntroPoster({ visible }: { visible: boolean }) {
     return (
         <div className="fv-sculpture-stage" aria-hidden="true" hidden={!visible}>
@@ -228,7 +228,7 @@ function useFilmWorld(
 ) {
     const environment = usePreviewEnvironment();
     const motion = environment !== 'reduced';
-    const [status, setStatus] = useState<ThreeStatus>('off');
+    const [status, setStatus] = useState<ThreeStatus>('loading');
     const world = useRef<FilmWorld | null>(null);
     const latest = useRef(state);
     latest.current = state;
@@ -243,7 +243,7 @@ function useFilmWorld(
             world.current?.dispose();
             world.current = null;
         }
-        // Load three.js after the poster so the first screen does not wait for it.
+        // Keep the page usable while three.js prepares its first real-time frame.
         import('./filmWorld')
             .then(({ createFilmWorld }) => {
                 if (!active) return;
@@ -269,7 +269,7 @@ function useFilmWorld(
         return () => {
             active = false;
             stop();
-            setStatus('off');
+            setStatus('loading');
         };
     }, [motion, visual, back, front]);
     useEffect(() => {
@@ -278,7 +278,7 @@ function useFilmWorld(
     useLayoutEffect(() => {
         world.current?.update(state);
     });
-    return status;
+    return motion ? status : 'off';
 }
 
 export default function FilmVisual({ phase, progress, opening, consultTravel, children }: Props) {
