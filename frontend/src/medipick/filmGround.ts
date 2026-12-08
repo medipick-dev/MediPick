@@ -13,7 +13,7 @@ import {
 
 // The opening street map as a small white city. It is laid out like the earlier
 // street-map render: curving streets, avenues every fifth street, a river and parks.
-// It holds still; only the pin above it moves.
+// A shared wave moves the streets and city together while the opening is idle.
 export const GROUND_TILT = (58 * Math.PI) / 180;
 
 // The sun comes from the far left, so shadows fall to the right and a little forward.
@@ -23,17 +23,32 @@ const PIN_REACH = 0.5; // the pin's streak is drawn a little longer, as in the o
 
 const vertexShader = /* glsl */ `
   attribute vec3 tint;
+  uniform float uWaveTime, uWaveStrength, uWaveScale, uWaveHeight, uPinScale;
   varying vec2 vPlane;
   varying vec3 vNormal;
   varying vec3 vTint;
   varying float vHeight;
   varying float vDepth;
   void main() {
-    vNormal = normal;
+    vec2 p = position.xy / uWaveScale;
+    float a = dot(p, vec2(5., 3.)) - uWaveTime * .85;
+    float b = dot(p, vec2(-3., 4.5)) - uWaveTime * .58;
+    float wave = sin(a) + .42 * sin(b);
+    vec2 gradient = (cos(a) * vec2(5., 3.) + .42 * cos(b) * vec2(-3., 4.5)) / uWaveScale;
+    // Keep the pin's contact point still, with a smooth slope around its shadow.
+    float quiet = max(uPinScale * 1.4, 1.);
+    float calm = exp(-dot(position.xy, position.xy) / (quiet * quiet));
+    vec2 envelopeGradient = 2. * position.xy * calm / (quiet * quiet);
+    float strength = uWaveHeight * uWaveStrength;
+    vec3 displaced = position;
+    displaced.z += strength * (1. - calm) * wave;
+    vec2 slope = strength * ((1. - calm) * gradient + wave * envelopeGradient);
+    // Inverse-transpose of the height-field deformation keeps lighting attached.
+    vNormal = normalize(vec3(normal.xy - normal.z * slope, normal.z));
     vPlane = position.xy;
     vTint = tint;
     vHeight = position.z;
-    vec4 view = modelViewMatrix * vec4(position, 1.);
+    vec4 view = modelViewMatrix * vec4(displaced, 1.);
     vDepth = -view.z;
     gl_Position = projectionMatrix * view;
   }
@@ -285,7 +300,12 @@ function buildCity(width: number, height: number) {
     flat.tint = water.tint.concat(ground.tint, shade.tint);
 
     // The streets: one sheet under everything.
-    const streets = new PlaneGeometry(across * 2, below + above);
+    const streets = new PlaneGeometry(
+        across * 2,
+        below + above,
+        Math.ceil((across * 2) / (block * 0.5)),
+        Math.ceil((below + above) / (block * 0.5))
+    );
     streets.translate(0, (above - below) / 2, 0);
     streets.deleteAttribute('uv');
     const road = new Float32Array(streets.getAttribute('position').count * 3);
@@ -302,6 +322,10 @@ export function createGround(): Ground {
         uYaw: { value: 0 },
         uFar: { value: 6000 },
         uWall: { value: 30 },
+        uWaveTime: { value: 0 },
+        uWaveStrength: { value: 0 },
+        uWaveScale: { value: 800 },
+        uWaveHeight: { value: 12 },
         uFog: { value: new Color('#eef2f5') }
     };
     const common = { vertexShader, uniforms, side: DoubleSide };
@@ -351,6 +375,8 @@ export function createGround(): Ground {
             add(solid, color, 2);
             uniforms.uFar.value = height * 9;
             uniforms.uWall.value = block * 0.3;
+            uniforms.uWaveScale.value = Math.max(480, Math.min(width, height) * 1.2);
+            uniforms.uWaveHeight.value = Math.min(14, Math.max(7, height * 0.016));
         },
         place(tip, pinScale) {
             object.position.copy(tip);

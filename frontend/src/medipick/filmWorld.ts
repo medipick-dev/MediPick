@@ -7,7 +7,6 @@ import {
     CylinderGeometry,
     DirectionalLight,
     DoubleSide,
-    Euler,
     Group,
     HemisphereLight,
     LineBasicMaterial,
@@ -22,7 +21,6 @@ import {
     Plane,
     PlaneGeometry,
     PMREMGenerator,
-    Quaternion,
     RingGeometry,
     Scene,
     ShaderMaterial,
@@ -772,9 +770,6 @@ export function createFilmWorld({
     };
     let time = 0;
     let yaw = 0;
-    // Where a mouse is over the film, from -1 to 1 on each axis.
-    const lean = new Vector2();
-    const leanTarget = new Vector2();
     let sway = 1;
     let lastPhase = -1;
     let announced = false;
@@ -810,18 +805,21 @@ export function createFilmWorld({
         heroPin.position.copy(tip).add(new Vector3(0, hover + PIN_TIP * radius, 0));
         heroPin.scale.setScalar(radius);
         // Like the original film it turns back and forth on a seven-second loop and
-        // nods a little, glancing toward a mouse; it settles facing the camera before
-        // the fly-through.
+        // nods a little on its own; it settles facing the camera before the fly-through.
         const turn = (time * Math.PI * 2) / 7;
         heroPin.rotation.set(
-            0.04 + sway * (0.09 * Math.sin(turn + 1.2) + 0.12 * lean.y),
-            yaw + sway * 0.3 * lean.x,
+            0.04 + sway * 0.09 * Math.sin(turn + 1.2),
+            yaw,
             0.05 * sway * Math.sin(turn * 0.5 + 0.3)
         );
         heroPin.visible = progress < 0.83;
         const uniforms = ground.uniforms;
         uniforms.uLift.value = hover / radius;
         uniforms.uYaw.value = yaw;
+        uniforms.uWaveTime.value = time;
+        // Settle the city before the camera magnifies the cross. Returning to the
+        // opening brings the wave back continuously, without rebuilding the city.
+        uniforms.uWaveStrength.value = 1 - smooth(0, 0.18, progress);
         uniforms.uOpacity.value = (1 - 0.12 * ease(opening)) * (1 - smooth(0.55, 0.73, progress));
         ground.object.visible = progress < 0.73;
 
@@ -842,16 +840,10 @@ export function createFilmWorld({
         // Seen from where the flying camera started, points at the pin's depth (its tip
         // among them) only grow about the hole, so the zoomed picture, turned the way the
         // flying camera turns, puts them where that camera does and the pin keeps
-        // standing on its tip. A mouse leans the city by turning its camera about the tip.
+        // standing on its tip. Keep this camera independent of the mouse so the
+        // background only moves with the city wave and the scroll transition.
         groundCam.position.set(0, 0, distance);
         groundCam.quaternion.identity();
-        if (lean.lengthSq() > 1e-6) {
-            const tilt = new Quaternion().setFromEuler(
-                new Euler(-lean.y * 0.05, -lean.x * 0.08, 0, 'YXZ')
-            );
-            groundCam.position.sub(tip).applyQuaternion(tilt).add(tip);
-            groundCam.quaternion.copy(tilt);
-        }
         groundCam.updateMatrixWorld();
         groundCam.updateProjectionMatrix();
         const lens = groundCam.projectionMatrix.clone();
@@ -898,9 +890,6 @@ export function createFilmWorld({
         const settle = 1 - Math.exp(-delta * (entering ? 5 : 3));
         yaw += (target - yaw) * settle;
         sway += ((entering ? 0 : 1) - sway) * settle;
-        // The mouse leans the opening shot only; once the camera starts toward the
-        // cross, the city keeps the lean it has instead of turning back while it zooms.
-        if (progress < 0.001) lean.lerp(leanTarget, 1 - Math.exp(-delta * 3.5));
         placeHero(progress, opening);
 
         // AI consultation.
@@ -1132,22 +1121,6 @@ export function createFilmWorld({
     }
     host.addEventListener('pointerdown', grab, true);
     host.addEventListener('wheel', grab, { capture: true, passive: true });
-    // Only a mouse leans the opening; touch keeps it still.
-    const finePointer = matchMedia('(hover: hover) and (pointer: fine)');
-    function pointer(event: PointerEvent) {
-        if (event.pointerType !== 'mouse' || !finePointer.matches) return;
-        const area = host.getBoundingClientRect();
-        if (!area.width || !area.height) return;
-        const x = ((event.clientX - area.x) / area.width) * 2 - 1;
-        const y = ((event.clientY - area.y) / area.height) * 2 - 1;
-        leanTarget.set(Math.max(-1, Math.min(1, x)), Math.max(-1, Math.min(1, y)));
-    }
-    function release() {
-        leanTarget.set(0, 0);
-    }
-    window.addEventListener('pointermove', pointer, { passive: true });
-    document.documentElement.addEventListener('mouseleave', release);
-    window.addEventListener('blur', release);
 
     schedule();
 
@@ -1171,9 +1144,6 @@ export function createFilmWorld({
             front.removeEventListener('webglcontextlost', lost);
             host.removeEventListener('pointerdown', grab, true);
             host.removeEventListener('wheel', grab, true);
-            window.removeEventListener('pointermove', pointer);
-            document.documentElement.removeEventListener('mouseleave', release);
-            window.removeEventListener('blur', release);
             for (const property of ['--portal-x', '--portal-y', '--portal-r']) {
                 host.style.removeProperty(property);
             }
