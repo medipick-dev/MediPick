@@ -126,7 +126,7 @@ flowchart LR
 | 자료 | 위치 |
 | --- | --- |
 | 기획서·차수별 보고서 원본 | [기획서](docs/reports/기획서.pdf) · [1차](docs/reports/1차%20보고서.pdf) · [2차](docs/reports/2차%20보고서.pdf) · [3차](docs/reports/3차%20보고서.pdf), [자료 안내](docs/reports/README.md). 1~3차 보고서 작성: 박다윗 |
-| 결과보고서 | [결과보고서.pdf](docs/reports/결과보고서.pdf) (2026-12-03, 18쪽), 작성: 박다윗 |
+| 결과보고서 | [결과보고서.pdf](docs/reports/결과보고서.pdf) (2026-12-09 개정, 20쪽), 작성: 박다윗·김도형 |
 | 기준 기획서 | [노션 서비스 기획과 범위 및 첨부 PDF](https://app.notion.com/p/879b8822a70f82f789298129ce73194d), 팀 접근 권한 필요 |
 | 저장소 계획서 | [docs/project-plan.md](docs/project-plan.md) |
 | 발표자료 | [메디픽 발표.html](docs/presentation/메디픽%20발표.html) · [자료 안내](docs/presentation/README.md), 작성: 박다윗 |
