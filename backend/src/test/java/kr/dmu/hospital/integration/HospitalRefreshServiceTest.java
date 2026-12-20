@@ -33,14 +33,15 @@ class HospitalRefreshServiceTest {
         assertEquals("2026-12-01", result.getString("fromDate"));
         assertEquals("2026-12-07", result.getString("toDate"));
         assertEquals("Asia/Seoul", result.getString("timezone"));
-        assertEquals("00:00", result.getString("scheduledTime"));
+        assertNull(result.getString("scheduledTime"));
         assertEquals(List.of("월", "일", "토", "금", "목", "수", "화"),
             days.stream().map(day -> day.getString("weekday")).toList());
         assertEquals(List.of("2026-12-07", "2026-12-06", "2026-12-05", "2026-12-04",
             "2026-12-03", "2026-12-02", "2026-12-01"),
             days.stream().map(day -> day.getString("date")).toList());
         assertEquals("NO_RECORD", days.getFirst().getString("status"));
-        assertEquals("00:00", days.getFirst().getString("scheduledTime"));
+        assertNull(days.getFirst().getString("scheduledTime"));
+        assertEquals(List.of(), days.getFirst().getList("regions", String.class));
         assertEquals("NO_RECORD", days.get(1).getString("status"));
         assertEquals(List.of(), days.get(1).getList("regions", String.class));
         ArgumentCaptor<Query> captured = ArgumentCaptor.forClass(Query.class);
@@ -54,24 +55,24 @@ class HospitalRefreshServiceTest {
     }
 
     @Test
-    void midnightStartsANewKstDateWithoutWaitingForEighteen() {
+    void midnightDoesNotScheduleAnotherRefresh() {
         Document before = firstDay(list("2026-12-05T14:59:59Z"));
         Document midnight = firstDay(list("2026-12-05T15:00:00Z"));
         assertEquals("2026-12-05", before.getString("date"));
         assertEquals("2026-12-06", midnight.getString("date"));
         assertEquals("NO_RECORD", before.getString("status"));
         assertEquals("NO_RECORD", midnight.getString("status"));
-        assertEquals("00:00", midnight.getString("scheduledTime"));
+        assertNull(midnight.getString("scheduledTime"));
         assertEquals("NO_RECORD", firstDay(list("2026-12-05T08:59:59Z")).getString("status"));
     }
 
     @Test
-    void storedOneAndEighteenOClockRecordsKeepTheirOriginalSchedule() {
+    void storedRecordsKeepTheirOriginalSchedule() {
         for (String recordedTime : List.of("00:00", "01:00", "18:00")) {
             stored(row("COMPLETED", 1).append("scheduledTime", recordedTime));
             Document result = list("2026-12-05T10:00:00Z");
             Document day = firstDay(result);
-            assertEquals("00:00", result.getString("scheduledTime"));
+            assertNull(result.getString("scheduledTime"));
             assertEquals(recordedTime, day.getString("scheduledTime"));
             assertEquals(recordedTime, day.getList("records", Document.class).getFirst().getString("scheduledTime"));
         }
@@ -137,6 +138,7 @@ class HospitalRefreshServiceTest {
             assertTrue(record.containsKey(field));
             assertNull(record.get(field));
         }
+        assertEquals(List.of("서울"), day.getList("regions", String.class));
         assertEquals(List.of("서울"), record.getList("regions", String.class));
         assertEquals(List.of("110000"), record.getList("regionCodes", String.class));
         assertEquals("2026-12-05T09:05:00Z", record.getString("startedAt"));

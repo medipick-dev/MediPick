@@ -320,7 +320,7 @@ test('workflow installs and records before planning; reconciliation checks out t
     assert.match(companion, /types: \[completed\]/);
     assert.match(companion, /ref: main/);
     assert.match(companion, /head_repository\.id == 1465066975/);
-    assert.match(companion, /workflow_run\.event == 'schedule'/);
+    assert.doesNotMatch(companion, /workflow_run\.event == 'schedule'/);
     assert.match(companion, /workflow_run\.event == 'workflow_dispatch'/);
     assert.doesNotMatch(companion, /download-artifact|ref:.*head_sha|pull_request_target/);
 });

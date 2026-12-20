@@ -9,7 +9,6 @@ export function refreshStatus(status: HospitalRefreshStatus) {
         CANCELED: { label: '취소됨', tone: 'neutral' },
         QUOTA_STOPPED: { label: '호출 한도로 중단', tone: 'warning' },
         DRY_RUN: { label: '사전 점검', tone: 'neutral' },
-        WAITING: { label: '실행 대기', tone: 'neutral' },
         NO_RECORD: { label: '기록 없음', tone: 'neutral' }
     };
     return labels[status] || { label: '상태 미확인', tone: 'neutral' };
@@ -79,7 +78,7 @@ export function refreshRegions(regions: string[], day: string | null) {
 }
 
 export function refreshNeedsPolling(days: HospitalRefreshDay[]) {
-    return days.length > 0;
+    return days.some((day) => day.records.some((record) => record.status === 'RUNNING'));
 }
 
 export function refreshReason(record: Pick<HospitalRefreshRecord, 'status' | 'reason' | 'apply'>) {
@@ -100,7 +99,7 @@ export function refreshReason(record: Pick<HospitalRefreshRecord, 'status' | 're
         refresh_run_metadata_unavailable: '실행 정보를 확인하지 못해 갱신을 시작하지 못했어요.',
         registered_refresh_failed: '갱신을 처리하는 중 문제가 생겼어요.',
         hospital_requests_failed: '일부 병원의 정보 조회에 실패했어요.',
-        hospital_failures_pending: '이전 실행에서 실패한 병원이 남아 있어요. 일요일에 한 번 재시도해요.',
+        hospital_failures_pending: '이전 실행에서 실패한 병원이 남아 있어요. 자동으로 재시도하지 않아요.',
         refresh_incomplete: '계획에 미해결 대상이 남아 있어요. 이번 실행의 실패 수와 별도로 확인해 주세요.',
         refresh_result_unavailable: '실행 결과의 상세 집계를 확인할 수 없어요.',
         workflow_setup_failed: '갱신 실행을 준비하는 중 문제가 생겼어요.',

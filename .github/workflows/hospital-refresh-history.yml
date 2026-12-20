@@ -23,8 +23,7 @@ jobs:
       github.event.repository.id == 1465066975 &&
       github.event.workflow_run.head_repository.id == 1465066975 &&
       github.event.workflow_run.head_branch == 'main' &&
-      (github.event.workflow_run.event == 'schedule' ||
-       github.event.workflow_run.event == 'workflow_dispatch')
+      github.event.workflow_run.event == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:

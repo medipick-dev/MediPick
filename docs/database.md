@@ -249,18 +249,18 @@ TTL 정리는 정확히 만료 시각에 즉시 끝난다고 가정하지 않는
 | `apiFields` | object | 심평원 기본 API가 제공한 원본. `ykiho`, `yadmNm`, `addr`, `postNo`, `telno` 등을 포함한다. `yadmNm`은 법인·재단 명칭까지 원문 그대로 보존한다. |
 | `location`, `latitude`, `longitude` | object/double, 선택 | 유효한 좌표가 있는 병원의 위치 |
 | `source`, `sourceUrl`, `basicFetchedAt`, `fetchedAt` | string/date | 기본정보의 출처와 조회 시점 |
-| `basicSourceHash` | string, 선택 | 정기 갱신으로 확인한 기본 API 원본의 SHA-256 해시 |
+| `basicSourceHash` | string, 선택 | 기본정보 갱신으로 확인한 기본 API 원본의 SHA-256 해시 |
 | `departments`, `departmentCodes` | array | 등록된 활성 의료진의 진료과 목록과 코드 |
 | `managementVersion` | int, 선택 | 병원 관리 트랜잭션 간 충돌 감지 |
 | `createdAt` | date | 병원 가입 완료 시각 |
 
 원본 `apiFields`는 내부에서 보관한다. 공개 응답에는 병원의 기본 표시 필드만 포함한다. 계정번호, 사업자번호 및 의료진이 직접 설정한 진료과와 원본 정보는 각 용도에 맞는 필드로 구분한다.
 
-가입·정기 갱신·대량 생성·자료 입력은 같은 시설명 규칙으로 `name`을 저장한다. 공개 병원명, 병원 로그인 후보·세션, 예약·리뷰 응답도 이 규칙을 적용한다. 새 예약은 시설명을 사본에 기록하며 기존 예약·리뷰와 예약 사본의 원본 이름은 보존하고 응답에서만 정리한다. 이름 정규화로 병원·회원·의료진·예약·리뷰·좋아요의 ID나 참조를 바꾸지 않는다. [시설명 규칙](hospital-catalog.md#병원명-저장과-표시)
+가입·기본정보 갱신·대량 생성·자료 입력은 같은 시설명 규칙으로 `name`을 저장한다. 공개 병원명, 병원 로그인 후보·세션, 예약·리뷰 응답도 이 규칙을 적용한다. 새 예약은 시설명을 사본에 기록하며 기존 예약·리뷰와 예약 사본의 원본 이름은 보존하고 응답에서만 정리한다. 이름 정규화로 병원·회원·의료진·예약·리뷰·좋아요의 ID나 참조를 바꾸지 않는다. [시설명 규칙](hospital-catalog.md#병원명-저장과-표시)
 
-한국시간 매일 00시의 등록 병원 갱신은 월~토 지역별로 이름·지역을 조회하고 기존 `externalId`와 응답 `ykiho`가 일치할 때 기본정보만 갱신한다. 반영 필드는 `name`, `address`, `tel`, `postalCode`, `location`, `latitude`, `longitude`, `apiFields`, `basicSourceHash`, `basicFetchedAt`, `source`, `sourceUrl`이다. 응답에 없는 선택 연락처·좌표는 기존 값을 유지한다. `fetchedAt` 및 병원 ID·소유 계정·사업자번호·가입 상태·운영 진료과와 연결된 회원·의료진·일정·예약·리뷰·좋아요는 이 작업에서 변경하지 않는다.
+수동으로 등록 병원을 갱신할 때는 월~토 지역별로 이름·지역을 조회하고 기존 `externalId`와 응답 `ykiho`가 일치할 때 기본정보만 갱신한다. 반영 필드는 `name`, `address`, `tel`, `postalCode`, `location`, `latitude`, `longitude`, `apiFields`, `basicSourceHash`, `basicFetchedAt`, `source`, `sourceUrl`이다. 응답에 없는 선택 연락처·좌표는 기존 값을 유지한다. `fetchedAt` 및 병원 ID·소유 계정·사업자번호·가입 상태·운영 진료과와 연결된 회원·의료진·일정·예약·리뷰·좋아요는 이 작업에서 변경하지 않는다.
 
-기본정보를 저장할 때 조회 당시 소유 계정·가입 시점·기존 `basicFetchedAt`이 여전히 같은지 확인한다. 탈퇴·재가입 또는 다른 갱신이 먼저 반영된 병원은 이전 조회 결과로 덮어쓰지 않는다. 기본정보와 처리 완료 기록을 한 트랜잭션으로 반영하며 상세 캐시와 과거 예약에 저장된 병원명 사본은 보존한다. [지역·재시도 정책](hospital-catalog.md#등록-병원-기본정보-정기-갱신)
+기본정보를 저장할 때 조회 당시 소유 계정·가입 시점·기존 `basicFetchedAt`이 여전히 같은지 확인한다. 탈퇴·재가입 또는 다른 갱신이 먼저 반영된 병원은 이전 조회 결과로 덮어쓰지 않는다. 기본정보와 처리 완료 기록을 한 트랜잭션으로 반영하며 상세 캐시와 과거 예약에 저장된 병원명 사본은 보존한다. [지역·재시도 정책](hospital-catalog.md#등록-병원-기본정보-수동-갱신)
 
 사업자번호·상태 조회 인덱스는 유일 제약이 없는 `hospital_registration_business_status_v2`, 계정번호 유일 인덱스는 `hospital_registration_owner_v1`이다. `_id`의 유일 제약으로 같은 병원은 두 번 등록할 수 없다. 병원 계정 생성과 이 등록 문서 생성은 하나의 트랜잭션으로 처리한다. 활성 의료진이 없으면 운영 진료과 목록도 비어 있다. 의료진 등록·수정과 운영 진료과 갱신 역시 같은 트랜잭션이다.
 
@@ -272,7 +272,7 @@ TTL 정리는 정확히 만료 시각에 즉시 끝난다고 가정하지 않는
 
 ### `hospitalImportRuns` — 저장 구조 전환과 기본정보 갱신 기록
 
-기존 `hospital-registered-storage-v2` 문서는 `phase`·`collection` 등 병원 저장 구조의 전환 상태를 보존한다. 정기 갱신은 같은 컬렉션에 아래 병원·예약 날짜·실제 호출 날짜별 문서를 추가하며 회원·예약 데이터와는 구분한다.
+기존 `hospital-registered-storage-v2` 문서는 `phase`·`collection` 등 병원 저장 구조의 전환 상태를 보존한다. 기본정보 갱신은 같은 컬렉션에 아래 병원·예약 날짜·실제 호출 날짜별 문서를 추가하며 회원·예약 데이터와는 구분한다.
 
 | 구분 | 필드·보관 내용 |
 | --- | --- |
@@ -310,7 +310,7 @@ Actions 실행·재실행 시도당 `github:{runId}:{attempt}` 한 문서를 저
 
 `hospital_refresh_history_ttl_v1`은 `expiresAt`의 `expireAfterSeconds:0` 인덱스다. TTL 삭제가 지연돼도 조회 API가 최근 7일과 만료 시각을 함께 검사한다. API 응답 원문·병원 목록·비밀값·전체 로그는 보관하지 않아 진행 중 갱신 횟수에 비례해 문서 수가 늘지 않는다. 실행 성공이어도 병원 실패 건수가 있으면 `PARTIAL`, 점검은 `DRY_RUN`이다. [관리자 조회 API](api-contract.md#관리자-병원-갱신-기록)
 
-미해결·재시도 대기 수는 저장된 병원별 최신 상태로 계산한다. 중복된 계획과 배치에서 같은 병원을 반복 합산하지 않으며, 이전 실패가 남아 있는 재실행은 `PARTIAL`을 유지한다. 매일 00시 실행과 일요일 재시도 규칙은 같다.
+미해결·재시도 대기 수는 저장된 병원별 최신 상태로 계산한다. 중복된 계획과 배치에서 같은 병원을 반복 합산하지 않으며, 이전 실패가 남아 있는 재실행은 `PARTIAL`을 유지한다. 실패 기록이 남아 있어도 자동으로 재시도하지 않는다.
 
 <a id="hospitalSignupVerifications"></a>
 

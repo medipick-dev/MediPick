@@ -107,7 +107,6 @@ export type HospitalRefreshStatus =
     | 'CANCELED'
     | 'QUOTA_STOPPED'
     | 'DRY_RUN'
-    | 'WAITING'
     | 'NO_RECORD';
 export type HospitalRefreshRecord = {
     id: string;
@@ -144,14 +143,14 @@ export type HospitalRefreshRecord = {
 export type HospitalRefreshDay = {
     date: string;
     weekday: string;
-    scheduledTime: string;
+    scheduledTime: string | null;
     regions: string[];
     status: HospitalRefreshStatus;
     records: HospitalRefreshRecord[];
 };
 export type HospitalRefreshHistory = {
     timezone: 'Asia/Seoul';
-    scheduledTime: string;
+    scheduledTime: string | null;
     fromDate: string;
     toDate: string;
     days: HospitalRefreshDay[];

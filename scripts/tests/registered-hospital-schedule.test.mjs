@@ -401,21 +401,18 @@ test('selection diagnostics expose safe codes and context without leaking raw fa
     );
 });
 
-test('workflow only schedules registered refresh at midnight KST and never invokes retired nationwide sync', async () => {
+test('registered refresh only accepts manual dispatch on main', async () => {
     const workflow = await readFile(
         new URL('../../.github/workflows/hospital-catalog-sync.yml', import.meta.url),
         'utf8'
     );
-    const crons = [...workflow.matchAll(/cron: '([^']+)'/g)].map((match) => match[1]);
-    assert.deepEqual(
-        crons,
-        Array.from({ length: 7 }, (_, index) => `0 15 * * ${index}`)
-    );
+    assert.doesNotMatch(workflow, /^\s*(?:schedule:|- cron:)/m);
+    assert.match(workflow, /^on:\s+workflow_dispatch:/m);
+    assert.match(workflow, /github\.event_name == 'workflow_dispatch'/);
+    assert.match(workflow, /github\.ref == 'refs\/heads\/main'/);
     assert.match(workflow, /run-registered-hospital-refresh\.mjs/);
     assert.match(workflow, /--batch-size 50/);
     assert.match(workflow, /scheduled_date:/);
-    assert.match(workflow, /00:00 KST/);
-    assert.doesNotMatch(workflow, /18:00 KST/);
     assert.doesNotMatch(workflow, /(?:run|collect|sync)-hospital-catalog\.(?:py|mjs)/);
     assert.doesNotMatch(workflow, /^  (?:push|pull_request):/m);
     assert.match(workflow, /github\.repository_id == '1465066975'/);

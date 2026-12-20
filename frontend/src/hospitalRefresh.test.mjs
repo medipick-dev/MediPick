@@ -70,8 +70,7 @@ test('day summary preserves the newest applied run even when a later dry run exi
     );
 });
 
-test('loaded history keeps polling for scheduled runs, manual reruns and the next KST date', () => {
-    assert.equal(refreshNeedsPolling([{ status: 'WAITING', records: [] }]), true);
+test('only a running refresh needs polling', () => {
     assert.equal(
         refreshNeedsPolling([{ status: 'COMPLETED', records: [{ status: 'RUNNING' }] }]),
         true
@@ -80,13 +79,9 @@ test('loaded history keeps polling for scheduled runs, manual reruns and the nex
         refreshNeedsPolling([
             { status: 'COMPLETED', records: [{ status: 'COMPLETED' }, { status: 'DRY_RUN' }] }
         ]),
-        true
+        false
     );
-    assert.equal(
-        refreshNeedsPolling([{ status: 'DRY_RUN', records: [{ status: 'DRY_RUN' }] }]),
-        true
-    );
-    assert.equal(refreshNeedsPolling([{ status: 'NO_RECORD', records: [] }]), true);
+    assert.equal(refreshNeedsPolling([{ status: 'NO_RECORD', records: [] }]), false);
     assert.equal(refreshNeedsPolling([]), false);
 });
 
@@ -125,7 +120,7 @@ test('human status and reasons never expose unknown error text', () => {
     assert.equal(refreshStatus('UNRECOGNIZED').label, '상태 미확인');
     assert.match(
         refreshReason({ status: 'PARTIAL', apply: true, reason: 'hospital_failures_pending' }),
-        /이전 실행.*일요일/
+        /이전 실행.*자동으로 재시도하지 않아요/
     );
     assert.match(
         refreshReason({ status: 'COMPLETED', apply: false, reason: null }),
