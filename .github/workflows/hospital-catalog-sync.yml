@@ -1,20 +1,11 @@
 name: Registered hospital basic refresh
 
-# Retain the former weekday regions, but update registered hospitals only.
-# 15:00 UTC on Sunday-Saturday is 00:00 KST on the following weekday.
+# Only explicit requests on main may refresh registered hospitals.
 on:
-  schedule:
-    - cron: '0 15 * * 0' # Monday KST: Seoul
-    - cron: '0 15 * * 1' # Tuesday KST: Gyeonggi
-    - cron: '0 15 * * 2' # Wednesday KST: Busan, Jeonnam/Gwangju, Gyeongnam
-    - cron: '0 15 * * 3' # Thursday KST: Daegu, Incheon, Gyeongbuk
-    - cron: '0 15 * * 4' # Friday KST: Jeonbuk, Chungnam, Daejeon
-    - cron: '0 15 * * 5' # Saturday KST: Chungbuk, Gangwon, Ulsan, Jeju, Sejong, Gwangju
-    - cron: '0 15 * * 6' # Sunday KST: failed requests only, one retry
   workflow_dispatch:
     inputs:
       day:
-        description: 'Most recent due KST 00:00 group; sunday retries recorded failures only'
+        description: 'Select a KST weekday group. Sunday retries recorded failures only.'
         type: choice
         required: true
         default: today
@@ -49,7 +40,10 @@ concurrency:
 jobs:
   refresh:
     name: Refresh registered hospital basics
-    if: github.repository_id == '1465066975' && github.ref == 'refs/heads/main'
+    if: >-
+      github.repository_id == '1465066975' &&
+      github.event_name == 'workflow_dispatch' &&
+      github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 120
     steps:
@@ -106,7 +100,7 @@ jobs:
           from pathlib import Path
           result_path = Path('.runtime/registered-basic-refresh/result.json')
           with open(os.environ['GITHUB_STEP_SUMMARY'], 'a', encoding='utf-8') as output:
-              output.write('Registered hospital basic refresh · 00:00 KST\n\n')
+              output.write('Registered hospital basic refresh · manual\n\n')
               if not result_path.is_file():
                   output.write('No refresh result was produced. Check the failed or canceled step.\n')
               else:
@@ -119,5 +113,5 @@ jobs:
                           output.write(f'- {field}: {json.dumps(value, ensure_ascii=False)}\n')
                   for plan in result.get('plans', []):
                       output.write(f"- Plan: {json.dumps(plan, ensure_ascii=False)}\n")
-              output.write('\nEach batch makes at most 50 API requests. Saved progress resumes on rerun or the next weekday run. Failed requests wait until Sunday; each is retried once.\n')
+              output.write('\nEach batch makes at most 50 API requests. To resume, run the workflow manually. Select Sunday to retry recorded failures once.\n')
           PY

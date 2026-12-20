@@ -3,7 +3,6 @@ package kr.dmu.hospital.integration;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
-import java.time.LocalTime;
 import java.time.ZoneId;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
@@ -24,20 +23,9 @@ public class HospitalRefreshService {
 
     private static final String COLLECTION = "hospitalRefreshHistory";
     private static final ZoneId KST = ZoneId.of("Asia/Seoul");
-    private static final String SCHEDULED_TIME = "00:00";
     private static final List<String> WEEKDAYS = List.of("월", "화", "수", "목", "금", "토", "일");
     private static final List<String> DAYS = List.of(
         "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"
-    );
-    // The same weekday groups as scripts/registered-hospital-schedule.mjs.
-    private static final List<List<String>> REGIONS = List.of(
-        List.of("110000"),
-        List.of("310000"),
-        List.of("210000", "360000", "380000"),
-        List.of("230000", "220000", "370000"),
-        List.of("350000", "340000", "250000"),
-        List.of("330000", "320000", "260000", "390000", "410000", "240000"),
-        List.of()
     );
     private static final Map<String, String> REGION_NAMES = Map.ofEntries(
         Map.entry("110000", "서울"), Map.entry("210000", "부산"), Map.entry("220000", "인천"),
@@ -92,9 +80,9 @@ public class HospitalRefreshService {
                 if (date.toString().equals(row.get("displayDate")))
                     records.add(record(row));
             }
-            String status = date.equals(today) && now.atZone(KST).toLocalTime().isBefore(LocalTime.parse(SCHEDULED_TIME))
-                ? "WAITING" : "NO_RECORD";
-            String scheduledTime = SCHEDULED_TIME;
+            String status = "NO_RECORD";
+            String scheduledTime = null;
+            List<String> regions = List.of();
             if (!records.isEmpty()) {
                 status = "DRY_RUN";
                 Document selected = records.getFirst();
@@ -105,19 +93,18 @@ public class HospitalRefreshService {
                         break;
                     }
                 }
-                String recordedTime = selected.getString("scheduledTime");
-                if (recordedTime != null)
-                    scheduledTime = recordedTime;
+                scheduledTime = selected.getString("scheduledTime");
+                regions = selected.getList("regions", String.class);
             }
             days.add(new Document("date", date.toString())
                 .append("weekday", WEEKDAYS.get(weekday))
                 .append("scheduledTime", scheduledTime)
-                .append("regions", regionNames(REGIONS.get(weekday)))
+                .append("regions", regions)
                 .append("status", status)
                 .append("records", records));
         }
         return new Document("timezone", KST.getId())
-            .append("scheduledTime", SCHEDULED_TIME)
+            .append("scheduledTime", null)
             .append("fromDate", first.toString())
             .append("toDate", today.toString())
             .append("days", days);
@@ -158,7 +145,7 @@ public class HospitalRefreshService {
             .append("status", status)
             .append("displayDate", date(row.get("displayDate")))
             .append("scheduledDate", date(row.get("scheduledDate")))
-            .append("scheduledTime", choice(row.get("scheduledTime"), Set.of("01:00", "18:00", SCHEDULED_TIME)))
+            .append("scheduledTime", choice(row.get("scheduledTime"), Set.of("00:00", "01:00", "18:00")))
             .append("day", choice(row.get("day"), Set.copyOf(DAYS)))
             .append("regions", regionNames(regionCodes))
             .append("regionCodes", regionCodes)

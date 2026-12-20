@@ -2,7 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import {
     AlertCircle,
     ChevronLeft,
-    Clock3,
+    CalendarOff,
     ExternalLink,
     LoaderCircle,
     RefreshCw,
@@ -91,12 +91,12 @@ function RefreshCounts({ record }: { record: HospitalRefreshRecord }) {
                     <dd>{refreshCount(record.unresolvedCount)}</dd>
                 </div>
                 <div>
-                    <dt>재시도 대기</dt>
+                    <dt>재시도 대상</dt>
                     <dd>{refreshCount(record.pendingRetryCount)}</dd>
                 </div>
             </dl>
             <p className="refresh-state-note">
-                미해결은 이전 실행을 포함한 계획의 상태이며, 재시도 대기도 포함해요.
+                미해결은 이전 실행을 포함한 계획의 상태이며, 재시도 대상도 포함해요.
             </p>
         </>
     );
@@ -131,7 +131,7 @@ function RefreshRun({ record }: { record: HospitalRefreshRecord }) {
             <p className="refresh-run-regions">{refreshRegions(record.regions, record.day)}</p>
             <dl className="refresh-run-times">
                 <div>
-                    <dt>예약 시각</dt>
+                    <dt>{record.event === 'schedule' ? '예약 시각' : '기준 시각'}</dt>
                     <dd>
                         {record.scheduledDate || '날짜 미확인'}{' '}
                         {record.scheduledTime || '시각 미확인'}
@@ -184,10 +184,7 @@ function RefreshDay({ day }: { day: HospitalRefreshDay }) {
                     <h2 id={`refresh-day-${day.date}`}>
                         <time dateTime={day.date}>{day.date}</time> <span>({day.weekday})</span>
                     </h2>
-                    <p>
-                        <Clock3 size={14} aria-hidden="true" /> 예약 {day.scheduledTime}{' '}
-                        <span>·</span> {refreshRegions(day.regions, day.weekday)}
-                    </p>
+                    {latest && <p>{refreshRegions(latest.regions, latest.day)}</p>}
                 </div>
                 <RefreshStatus status={day.status} />
             </div>
@@ -215,11 +212,7 @@ function RefreshDay({ day }: { day: HospitalRefreshDay }) {
                     </details>
                 </>
             ) : (
-                <p className="refresh-empty">
-                    {day.status === 'WAITING'
-                        ? `정기 실행을 기다리고 있어요. 예약 시각은 ${day.scheduledTime}예요.`
-                        : '이 날짜에 저장된 실행 기록이 없어요.'}
-                </p>
+                <p className="refresh-empty">이 날짜에 저장된 실행 기록이 없어요.</p>
             )}
         </section>
     );
@@ -291,8 +284,8 @@ export default function HospitalRefreshPage({
             <div className="refresh-toolbar panel">
                 <div>
                     <strong>
-                        <Clock3 size={18} aria-hidden="true" />
-                        매일 {history.data?.scheduledTime || '00:00'} 정기 갱신
+                        <CalendarOff size={18} aria-hidden="true" />
+                        병원 정보 자동 갱신 중지
                     </strong>
                     <p>모든 날짜·시각은 한국 시간(KST) 기준이에요.</p>
                 </div>
